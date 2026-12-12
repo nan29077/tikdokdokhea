@@ -1,0 +1,470 @@
+.dash {
+  --ink: #6446ae;
+  background: #f6f6fb;
+  min-height: 100dvh;
+  color: #27263a;
+  font-size: 15px;
+}
+.dash aside {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: 250px;
+  display: flex;
+  flex-direction: column;
+  padding: 28px 17px 12px;
+  background: #fff;
+  border-right: 1px solid #eae9f2;
+  z-index: 11;
+}
+.dash .logo {
+  margin: 0 10px;
+  font-size: 23px;
+}
+.identity,
+.bottom a,
+.bottom button,
+.dash nav a,
+.toolbar,
+.heading,
+.record summary,
+.dash .area button,
+.overview a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.identity {
+  padding: 18px 9px;
+  margin: 16px 0;
+  border-block: 1px solid #eee;
+}
+.identity img,
+.profile .toolbar img {
+  width: 50px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.identity small,
+.themeGrid small,
+.themeGrid strong {
+  display: block;
+}
+.dash small,
+.dash p {
+  color: #706f81;
+}
+.dash nav {
+  overflow: auto;
+  scrollbar-width: thin;
+  flex: 1;
+}
+.dash nav a,
+.bottom a,
+.bottom button {
+  padding: 11px 13px;
+  font-size: 14px;
+  color: #555569;
+  font-weight: 600;
+  border-radius: 10px;
+  margin-bottom: 2px;
+}
+.dash nav a:hover,
+.dash nav .chosen,
+.dash .area button:hover {
+  background: #f1edff;
+  color: var(--ink);
+}
+.bottom {
+  border-top: 1px solid #eee;
+  padding-top: 8px;
+}
+.workspace {
+  padding: 34px 3vw 90px;
+  margin-left: 250px;
+}
+.heading {
+  margin-bottom: 28px;
+}
+.heading button {
+  display: none;
+}
+.heading h1 {
+  font-size: 27px;
+}
+.heading mark {
+  margin-left: auto;
+}
+.dash mark {
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: #eee9ff;
+  color: #6042a5;
+  font-size: 13px;
+  font-weight: 650;
+}
+.area {
+  display: flow-root;
+}
+.metrics,
+.overview {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(4, 1fr);
+  margin-bottom: 22px;
+}
+.metrics article,
+.overview article,
+.records,
+.area > section,
+.editor {
+  border: 1px solid #ebeaf2;
+  border-radius: 20px;
+  background: white;
+  padding: 24px;
+}
+.metrics h2 {
+  font-size: clamp(20px, 1.8vw, 36px);
+  margin-top: 8px;
+}
+.overview {
+  grid-template-columns: 1.4fr 1fr;
+}
+.overview article {
+  padding: 30px;
+  background: #e9e2fb;
+  color: #473475;
+}
+.overview article:first-child {
+  background:
+    linear-gradient(90deg, #161227, #16122760),
+    url(/img/s6.webp) center/cover;
+  color: white;
+}
+.overview p {
+  color: white;
+}
+.overview h3 {
+  font-size: 15px;
+  margin: 12px 0;
+}
+.overview a {
+  margin-top: 20px;
+  font-size: 14px;
+}
+.toolbar {
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-bottom: 20px;
+}
+.toolbar input,
+.toolbar select {
+  width: auto;
+  max-width: 100%;
+  font-size: 14px;
+  padding: 9px;
+}
+.toolbar h2 {
+  flex: 1;
+  font-size: 19px;
+}
+.records {
+  margin-top: 15px;
+}
+.records .toolbar small {
+  margin-left: auto;
+}
+.record {
+  border-top: 1px solid #eeedf4;
+}
+.record summary {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
+  min-height: 64px;
+  padding: 12px 30px 12px 0;
+  position: relative;
+}
+.record summary > svg {
+  position: absolute;
+  right: 0;
+}
+.record[open] summary > svg {
+  transform: rotate(90deg);
+}
+.record summary img {
+  width: 58px;
+  height: 58px;
+  border-radius: 12px;
+}
+.record mark {
+  width: fit-content;
+}
+.recordBody {
+  padding: 18px;
+  background: #f7f7fb;
+  border-radius: 14px;
+  margin-bottom: 15px;
+  line-height: 2;
+}
+.dash .area button {
+  display: inline-flex;
+  justify-content: center;
+  color: #504663;
+  padding: 10px 14px;
+  background: white;
+  border: 1px solid #dedde7;
+  font-size: 14px;
+  border-radius: 11px;
+  font-weight: 650;
+  gap: 5px;
+  margin: 3px;
+}
+.dash .area .solid,
+.dash .area > button:first-child {
+  color: white;
+  background: var(--ink);
+}
+.dash .area button:hover {
+  filter: brightness(0.95);
+}
+.variant {
+  margin-top: 15px;
+  border-top: 1px solid #e4deec;
+  padding-top: 12px;
+}
+.noData {
+  text-align: center;
+  padding: 35px 0;
+}
+.profile {
+  max-width: 720px;
+}
+.avatars {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 6px;
+}
+.dash .avatars button {
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  border: 0;
+}
+.dash .profile .toolbar img {
+  width: 82px;
+}
+.editor details {
+  padding: 16px;
+  background: #f7f6fb;
+  margin: 12px 0;
+  border-radius: 12px;
+}
+.editor summary {
+  font-weight: bold;
+}
+.editor label {
+  margin: 15px 0;
+}
+.editor h3 {
+  margin: 24px 0 12px;
+}
+.viewBox {
+  overflow: hidden;
+  width: 100%;
+  background: #efedf5;
+  border-radius: 12px;
+  position: relative;
+}
+.viewBox iframe {
+  border: none;
+  position: absolute;
+  inset: 0 auto auto 0;
+}
+.themeGrid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 10px;
+}
+.dash .themeGrid button {
+  white-space: normal;
+  display: block;
+  position: relative;
+  overflow: hidden;
+  padding: 0;
+  text-align: left;
+  margin: 0;
+  border: 2px solid #eee;
+}
+.themeGrid img {
+  width: 100%;
+  aspect-ratio: 16/9;
+}
+.themeGrid span {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  border-radius: 50%;
+  background: #fff9;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+}
+.dash .themeGrid .selected {
+  border-color: var(--ink);
+}
+.selected span {
+  background: var(--ink);
+  color: white;
+}
+.themeGrid strong {
+  padding: 9px 8px 0;
+}
+.themeGrid small {
+  font-weight: 400;
+  padding: 5px 8px 13px;
+  font-size: 12px;
+}
+.toast {
+  background: #242038f5;
+  color: white;
+  position: fixed;
+  bottom: 5%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 15px 24px;
+  border-radius: 15px;
+  z-index: 12;
+  max-width: 94%;
+}
+@media (max-width: 1550px) {
+  .themeGrid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+@media (max-width: 1150px) {
+  .themeGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .metrics article {
+    padding: 16px;
+  }
+  .metrics {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+@media (max-width: 940px) {
+  .dash aside {
+    transform: translateX(-100%);
+    transition: 0.2s;
+  }
+  .dash .open {
+    transform: none;
+  }
+  .veil {
+    position: fixed;
+    inset: 0;
+    background: #09091970;
+    z-index: 10;
+  }
+  .heading button {
+    display: block;
+  }
+  .workspace {
+    margin: 0;
+    padding: 22px 4vw 60px;
+  }
+  .heading h1 {
+    font-size: 21px;
+  }
+  .heading {
+    margin-bottom: 18px;
+  }
+  .heading mark {
+    font-size: 11px;
+  }
+}
+@media (max-width: 700px) {
+  .dash {
+    font-size: 14px;
+  }
+  .themeGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .overview {
+    grid-template-columns: 1fr;
+  }
+  .metrics,
+  .overview {
+    gap: 10px;
+  }
+  .metrics h2 {
+    font-size: 18px;
+  }
+  .metrics article,
+  .overview article,
+  .area > section,
+  .records,
+  .editor {
+    padding: 14px;
+    border-radius: 14px;
+    min-width: 0;
+  }
+  .records {
+    padding: 12px;
+  }
+  .records .toolbar input {
+    width: 120px;
+    flex: 1;
+  }
+  .records .toolbar select {
+    max-width: 105px;
+  }
+  .record summary {
+    grid-template-columns: 1fr 1fr;
+    padding-right: 17px;
+    font-size: 13px;
+  }
+  .record summary img {
+    grid-row: span 2;
+    width: 100%;
+    height: 85px;
+  }
+  .recordBody {
+    padding: 10px;
+  }
+  .dash .area button {
+    font-size: 13px;
+    padding: 9px;
+  }
+  .avatars {
+    grid-template-columns: repeat(5, 1fr);
+  }
+  .dash .themeGrid button,
+  .dash .avatars button {
+    padding: 0;
+  }
+  .toolbar h2 {
+    font-size: 16px;
+  }
+  .dash .inside {
+    padding: 16px;
+  }
+  .heading h1 {
+    font-size: 19px;
+  }
+  .dash .area .toolbar button {
+    margin: 0;
+  }
+  .dash dialog {
+    width: 94vw;
+  }
+  .dash .toolbar {
+    gap: 6px;
+  }
+  .dash form,
+  .dash .stack,
+  .dash label {
+    min-width: 0;
+  }
+}

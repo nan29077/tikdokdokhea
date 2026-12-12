@@ -1,0 +1,162 @@
+import { createServer } from 'node:http'
+import express, { type ErrorRequestHandler } from 'express'
+import helmet from 'helmet'
+import { rateLimit } from 'express-rate-limit'
+import sharp from 'sharp'
+import { resolve } from 'node:path'
+import { z } from 'zod'
+import { demo, dev, folder, token, transaction, run, account } from './db.ts'
+import { auth, claim, origin, providers, user } from './auth.ts'
+import { change, check, dashboard, publicData } from './commerce.ts'
+const app = express()
+app.use(
+  helmet({
+    contentSecurityPolicy: dev
+      ? false
+      : {
+          directives: {
+            'img-src': ["'self'", 'data:', 'https:'],
+            'frame-src': ["'self'", 'https://www.tiktok.com'],
+            'frame-ancestors': ["'self'"],
+          },
+        },
+    crossOriginEmbedderPolicy: false,
+  }),
+)
+app.use(
+  ['/api', '/auth'],
+  (req, res, next) => {
+    res.set('Cache-Control', 'no-store')
+    if (req.method === 'POST')
+      check(
+        req.get('origin') === origin ||
+          (dev && req.get('origin') === origin.replace('localhost', '127.0.0.1')),
+      )
+    next()
+  },
+  rateLimit({ windowMs: 60000, limit: dev ? 1000 : 150 }),
+  express.json({ limit: '512kb' }),
+)
+auth(app)
+app.get('/api/public', (req, res) => res.json({ ...publicData(user(req)), providers }))
+app.get('/api/dashboard', (req, res) => {
+  const u = user(req)
+  check(u)
+  res.json(dashboard(u))
+})
+app.post('/api/apply', rateLimit({ windowMs: 60000, limit: dev ? 80 : 6 }), (req, res) => {
+  const text = z.string().trim().min(1).max(200)
+  const common = {
+    kind: z.enum(['brand', 'creator', 'agency', '문의']),
+    contact: text.min(5),
+    consent: z.literal(true),
+  }
+  const company = { company: text, manager: text }
+  const fields = {
+    brand: {
+      ...company,
+      link: z.url({ protocol: /^https?$/ }),
+      quantity: z.coerce.number().positive().int(),
+    },
+    agency: { ...company, size: z.coerce.number().positive().int(), channel: text },
+    creator: { handle: text, field: text, experience: text },
+    문의: { category: text, message: text.max(2500) },
+  }
+  const kind = common.kind.parse(req.body.kind)
+  const { contact, consent, ...details } = z.object({ ...common, ...fields[kind] }).parse(req.body)
+  const u = user(req)
+  const c = !u && !demo ? claim(req, res) : null
+  const id = transaction(() => {
+    const uid =
+      kind === '문의'
+        ? u?.id
+        : demo
+          ? account(String(req.body.company || req.body.handle).slice(0, 40))
+          : u?.id
+    return run(
+      'INSERT INTO requests(kind,uid,claim,contact,detail) VALUES(?,?,?,?,?)',
+      kind,
+      uid || null,
+      c,
+      contact,
+      JSON.stringify({ ...details, consent }),
+    )
+  })
+  res.json({ id })
+})
+app.post(
+  '/api/upload',
+  express.raw({ type: ['image/png', 'image/webp', 'image/jpeg'], limit: '5mb' }),
+  async (req, res) => {
+    check(user(req))
+    check(Buffer.isBuffer(req.body), 'JPG, PNG, WebP 이미지만 업로드할 수 있습니다.', 400)
+    const file = token() + '.webp'
+    const img = sharp(req.body, { limitInputPixels: 20000000 })
+    check(
+      ['jpeg', 'png', 'webp'].includes((await img.metadata()).format || ''),
+      '이미지를 확인해 주세요.',
+      400,
+    )
+    await img
+      .rotate()
+      .resize({ width: 2000, height: 2000, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 87 })
+      .toFile(folder + '/uploads/' + file)
+    res.json({ url: '/uploads/' + file })
+  },
+)
+app.post('/api/action/:action', (req, res) => {
+  const u = user(req)
+  check(u && u.role !== 'guest')
+  res.json(
+    transaction(() => {
+      const result = change(u, req.params.action, req.body)
+      run(
+        'INSERT INTO audit(uid,action,target) VALUES(?,?,?)',
+        u.id,
+        req.params.action,
+        String(req.body.id || req.body.campaign || req.body.external || '').slice(0, 100),
+      )
+      return result
+    }),
+  )
+})
+app.use(['/api', '/auth'], (_, res) => res.status(404).json({ error: '경로가 없습니다.' }))
+app.use('/uploads', express.static(folder + '/uploads', { fallthrough: false }))
+const handle: ErrorRequestHandler = (err, req, res, next) => {
+  if (err instanceof z.ZodError)
+    return res
+      .status(400)
+      .json({ error: '입력 형식과 필수 항목을 확인해 주세요. ' + err.issues[0].path.join('.') })
+  if (typeof err.code === 'number') return res.status(err.code).json({ error: err.message })
+  if (err.errcode === 2067) return res.status(409).json({ error: '이미 등록된 정보입니다.' })
+  console.error(err.code, err.name)
+  res
+    .status(err.status || 500)
+    .json({ error: '처리하지 못했습니다. 입력 내용과 파일 크기를 확인해 주세요.' })
+}
+app.use(handle)
+const server = createServer(app)
+if (dev) {
+  const vite = await import('vite')
+  app.use(
+    (
+      await vite.createServer({
+        root: resolve('web'),
+        cacheDir: resolve('node_modules/.vite-' + (process.env.PORT || 3098)),
+        server: {
+          middlewareMode: true,
+          ws: { server },
+          fs: { allow: [resolve('web'), resolve('node_modules')] },
+        },
+        appType: 'spa',
+      })
+    ).middlewares,
+  )
+} else {
+  app.use(express.static('dist'))
+  app.get('/{*path}', (_, res) => res.sendFile(resolve('dist/index.html')))
+}
+server.listen(Number(process.env.PORT || 3098), '127.0.0.1', () =>
+  console.log('틱+똑똑해', origin, folder),
+)

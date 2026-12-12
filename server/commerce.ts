@@ -1,0 +1,480 @@
+import { z } from 'zod'
+import { config, demo, one, rows, run } from './db.ts'
+import { statuses, type Row } from '../web/src/catalog.ts'
+export function check(test: unknown, msg = '접근 권한이 없습니다.', code = 403): asserts test {
+  if (!test) throw Object.assign(new Error(msg), { code })
+}
+const valid = (test: unknown, msg = '입력값을 확인해 주세요.') => check(test, msg, 400)
+const id = z.coerce.number().int().positive().max(1e9)
+const amount = z.coerce.number().int().min(0).max(1e9)
+const str = z.string().trim().min(1).max(500)
+const maybe = z.string().trim().max(500).default('')
+const url = z.union([z.url({ protocol: /^https$/ }), z.literal('')]).default('')
+const tik = url.refine((s) => !s || /(^|\.)tiktok\.com$/.test(new URL(s).hostname))
+export const image = z.union([url, z.string().regex(/^\/(img|uploads)\/[\w-]+\.webp$/)])
+const configSchema = z.object({
+  theme: id.max(15),
+  version: z.enum(['v1', 'v2']),
+  studio: z.enum(['준비 중', '이용 가능']),
+  stats: z.array(str.max(15)).length(3),
+  texts: z.array(str).length(9),
+  images: z.array(image).length(9),
+  building: image,
+  mobile: image,
+  link: tik,
+  docs: z.array(z.string().min(1).max(30000)).length(4),
+  positions: z
+    .array(
+      z
+        .array(z.number().min(0).max(100))
+        .length(9)
+        .refine((a) => a.every((n, i) => !i || n > a[i - 1])),
+    )
+    .length(15),
+})
+export function publicData(u?: Row) {
+  return {
+    user: u || null,
+    demo,
+    config: config(),
+    alerts: u
+      ? rows('SELECT kind,status FROM requests WHERE uid=? ORDER BY id DESC LIMIT 10', u.id)
+          .map((r) => r.kind + ' · ' + r.status)
+          .concat(
+            u.role === 'creator'
+              ? rows(
+                  'SELECT p.name,c.accepted FROM campaigns c JOIN products p ON p.id=c.product WHERE c.creator=?',
+                  u.id,
+                ).map((r) => r.name + (r.accepted ? ' · 수락' : ' · 제휴 제안'))
+              : [],
+          )
+      : [],
+    brands: rows("SELECT id,name,bio FROM users WHERE role='brand' AND visible=1"),
+    products: rows(
+      "SELECT p.id,p.name,p.image,p.link,p.info,min(s.price) price FROM products p JOIN current_skus s ON s.product=p.id WHERE p.visible=1 AND p.status='승인' GROUP BY p.id",
+    ),
+    lives: rows(
+      'SELECT l.*,u.name creator FROM lives l JOIN campaigns c ON l.campaign=c.id JOIN users u ON c.creator=u.id WHERE l.visible=1 ORDER BY priority,at DESC',
+    ),
+  }
+}
+export function dashboard(u: Row) {
+  const a = u.role === 'admin',
+    brand = u.role === 'brand',
+    agency = u.role === 'agency'
+  check(a || brand || agency || u.role === 'creator')
+  const who = agency ? 'c.creator IN (SELECT id FROM users WHERE agency=?)' : 'c.creator=?'
+  const where = a ? '1' : brand ? 'p.brand=?' : who
+  const args = a ? [] : [u.id]
+  const scope = a
+    ? '1'
+    : brand
+      ? 'p.brand=?'
+      : 'p.id IN (SELECT c.product FROM campaigns c WHERE ' + who + ')'
+  const joins = ' FROM campaigns c JOIN products p ON p.id=c.product JOIN users u ON u.id=c.creator '
+  const items = rows(
+    `SELECT i.id,o.external,o.created,o.source,i.status,i.qty,s.name optionName,p.name,t.price,${a ? 'i.tracking,' : ''}${brand ? 't.cost,t.cost*i.qty supply' : 'u.name creator,t.rate,i.actual,i.payment,round(t.price*t.rate*i.qty/100) estimate'}${a ? ',t.cost,t.cost*i.qty supply' : ''} FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN skus s ON s.id=i.sku JOIN campaigns c ON c.id=i.campaign JOIN users u ON u.id=c.creator JOIN products p ON p.id=c.product WHERE ${where} ORDER BY i.id DESC`,
+    ...args,
+  )
+  for (const item of items)
+    if (['반품', '취소'].includes(item.status)) {
+      if (!brand) item.estimate = 0
+      if (a || brand) item.supply = 0
+    }
+  return {
+    items,
+    products: rows(
+      'SELECT p.*' +
+        (a || brand ? ',(SELECT description FROM evidence WHERE product=p.id) evidence' : '') +
+        ' FROM products p WHERE ' +
+        scope +
+        ' ORDER BY id DESC',
+      ...args,
+    ),
+    skus: rows(
+      'SELECT s.id,s.product,s.name,s.price,s.stock,s.external' +
+        (a || brand ? ',s.cost' : '') +
+        (!brand ? ',s.rate' : '') +
+        ' FROM current_skus s JOIN products p ON p.id=s.product WHERE ' +
+        scope,
+      ...args,
+    ),
+    campaigns: rows('SELECT c.*,p.name,u.name person' + joins + 'WHERE ' + where, ...args),
+    lives: rows(
+      'SELECT l.*,u.name person' +
+        joins +
+        'JOIN lives l ON l.campaign=c.id WHERE ' +
+        where +
+        ' ORDER BY l.at DESC',
+      ...args,
+    ),
+    people: a
+      ? rows('SELECT id,name,role,agency,visible,bio FROM users')
+      : agency
+        ? rows('SELECT id,name,role,bio FROM users WHERE agency=?', u.id)
+        : [],
+    invites:
+      agency || u.role === 'creator'
+        ? rows(
+            'SELECT i.*,a.name team,c.name person FROM invites i JOIN users a ON a.id=i.agency JOIN users c ON c.id=i.creator WHERE ' +
+              (agency ? 'i.agency' : 'i.creator') +
+              '=?',
+            u.id,
+          )
+        : [],
+    identities: rows('SELECT provider,expires,scope,updated FROM identities WHERE uid=?', u.id),
+    ...(a
+      ? {
+          requests: rows('SELECT * FROM requests ORDER BY id DESC').map(({ claim, ...r }) => r),
+          logs: rows(
+            'SELECT a.*,u.name FROM audit a JOIN users u ON u.id=a.uid ORDER BY a.id DESC LIMIT 500',
+          ),
+          draft: config(1),
+          history: rows('SELECT id,created FROM revisions WHERE draft=0 ORDER BY id DESC'),
+          settlementLog: rows('SELECT * FROM settlement_log ORDER BY id DESC'),
+          shops: rows(
+            'SELECT s.*,g.market,g.grants,g.updated FROM shops s LEFT JOIN shop_scopes g ON s.id=g.shop',
+          ),
+          terms: rows('SELECT * FROM terms ORDER BY id DESC'),
+          sync: one('SELECT * FROM sync ORDER BY id DESC LIMIT 1'),
+        }
+      : {}),
+  }
+}
+const terms = z.object({
+  cost: amount,
+  price: amount.positive(),
+  rate: z.coerce.number().min(0).max(100),
+})
+function newTerms(sku: number, b: Row) {
+  const t = terms.parse(b)
+  run('INSERT INTO terms(sku,cost,price,rate) VALUES(?,?,?,?)', sku, t.cost, t.price, t.rate)
+}
+export function change(u: Row, action: string, b: Row) {
+  const admin = u.role === 'admin'
+  const needAdmin = () => check(admin)
+  const owner = (product: unknown) =>
+    check(
+      admin ||
+        (u.role === 'brand' &&
+          one('SELECT 1 FROM products WHERE id=? AND brand=?', id.parse(product), u.id)),
+    )
+  const key = () => id.parse(b.id)
+  const campaign = () => {
+    const c = one('SELECT * FROM campaigns WHERE id=?', id.parse(b.campaign))
+    check(c && (admin || c.creator === u.id))
+    return c
+  }
+  switch (action) {
+    case 'profile': {
+      const custom = image.parse(b.custom)
+      valid(!custom || /^\/(uploads\/[a-f0-9]+|img\/a([1-9]|[1-4]\d|50))\.webp$/.test(custom))
+      run(
+        "UPDATE users SET name=?,bio=?,custom=?,visible=CASE WHEN role='brand' THEN 0 ELSE visible END WHERE id=?",
+        str.max(40).parse(b.name),
+        maybe.parse(b.bio),
+        custom,
+        u.id,
+      )
+      break
+    }
+    case 'request': {
+      needAdmin()
+      const r = one('SELECT * FROM requests WHERE id=?', key())
+      check(r)
+      const status = z
+        .enum(
+          r.kind === '문의'
+            ? ['접수', '검토', '답변 완료']
+            : ['접수', '검토', '보완 요청', '승인', '보류'],
+        )
+        .parse(b.status)
+      if (r.kind !== '문의' && status === '승인') {
+        valid(r.uid, '신청자가 로그인으로 신청을 연결해야 합니다.')
+        const person = one('SELECT role FROM users WHERE id=?', r.uid)
+        valid(person?.role === 'guest' || person?.role === r.kind, '기존 권한과 일치하지 않습니다.')
+        run('UPDATE users SET role=? WHERE id=?', r.kind, r.uid)
+      }
+      valid(r.status !== '승인' || status === '승인', '승인된 내역은 변경할 수 없습니다.')
+      run('UPDATE requests SET status=? WHERE id=?', status, key())
+      break
+    }
+    case 'publish':
+    case 'save':
+    case 'restore': {
+      needAdmin()
+      const data =
+        action === 'restore'
+          ? one('SELECT settings FROM revisions WHERE draft=0 AND id=?', key())?.settings
+          : JSON.stringify(configSchema.parse(b.config))
+      valid(data)
+      run('DELETE FROM revisions WHERE draft=1')
+      run('INSERT INTO revisions(settings,draft) VALUES(?,?)', data, Number(action === 'save'))
+      break
+    }
+    case 'brand':
+      needAdmin()
+      run("UPDATE users SET visible=? WHERE id=? AND role='brand'", b.visible ? 1 : 0, key())
+      break
+    case 'invite': {
+      check(u.role === 'agency')
+      const c = one("SELECT id FROM users WHERE id=? AND role='creator' AND agency IS NULL", key())
+      valid(c, '초대 가능한 크리에이터 번호를 입력해 주세요.')
+      run('INSERT INTO invites(agency,creator) VALUES(?,?)', u.id, key())
+      break
+    }
+    case 'join': {
+      check(u.role === 'creator' && !u.agency)
+      const i = one("SELECT * FROM invites WHERE id=? AND creator=? AND status='초대'", key(), u.id)
+      check(i)
+      run('UPDATE users SET agency=? WHERE id=?', i.agency, u.id)
+      run("UPDATE invites SET status='수락' WHERE id=?", key())
+      break
+    }
+    case 'scope': {
+      needAdmin()
+      const grants = z.array(z.enum(['상품', '재고', '주문', '배송', '정산', '제휴'])).parse(b.grants)
+      run(
+        'INSERT INTO shop_scopes(shop,market,grants) VALUES(?,?,?) ON CONFLICT(shop) DO UPDATE SET market=excluded.market,grants=excluded.grants,updated=CURRENT_TIMESTAMP',
+        key(),
+        'KR',
+        grants.join(','),
+      )
+      break
+    }
+    case 'shop':
+      needAdmin()
+      run(
+        'INSERT INTO shops(name,external,brand) VALUES(?,?,?)',
+        str.parse(b.name),
+        str.parse(b.external),
+        id.parse(b.brand),
+      )
+      break
+    case 'product': {
+      check(admin || u.role === 'brand')
+      const brand = admin ? id.parse(b.brand) : u.id
+      const shop = admin ? id.parse(b.shop || 1) : 1
+      check(
+        one("SELECT 1 FROM users WHERE role='brand' AND id=?", brand) &&
+          one('SELECT 1 FROM shops WHERE id=? AND (brand IS NULL OR brand=?)', shop, brand),
+      )
+      const product = run(
+        'INSERT INTO products(shop,brand,name,image,link,external,info) VALUES(?,?,?,?,?,?,?)',
+        shop,
+        brand,
+        str.parse(b.name),
+        image.parse(b.image),
+        tik.parse(b.link),
+        maybe.parse(b.external) || null,
+        str.parse(b.info),
+      )
+      run('INSERT INTO evidence VALUES(?,?)', product, maybe.parse(b.evidence))
+      break
+    }
+    case 'review':
+      needAdmin()
+      run(
+        'UPDATE products SET status=?,visible=? WHERE id=?',
+        z.enum(['검토', '승인', '보류']).parse(b.status),
+        b.visible ? 1 : 0,
+        key(),
+      )
+      break
+    case 'sku':
+      needAdmin()
+      newTerms(
+        run(
+          'INSERT INTO skus(product,name,stock,external) VALUES(?,?,?,?)',
+          id.parse(b.product),
+          str.parse(b.name),
+          amount.parse(b.stock),
+          maybe.parse(b.external) || null,
+        ),
+        b,
+      )
+      break
+    case 'terms':
+      needAdmin()
+      newTerms(key(), b)
+      break
+    case 'stock':
+      owner(one('SELECT product FROM skus WHERE id=?', key())?.product)
+      run('UPDATE skus SET stock=? WHERE id=?', amount.parse(b.stock), key())
+      break
+    case 'offer': {
+      needAdmin()
+      check(
+        one(
+          "SELECT 1 FROM products p JOIN current_skus s ON s.product=p.id WHERE p.status='승인' AND p.id=?",
+          key(),
+        ) && one("SELECT 1 FROM users WHERE role='creator' AND id=?", id.parse(b.creator)),
+        '승인 및 SKU 설정 후 제안해 주세요.',
+        400,
+      )
+      run('INSERT INTO campaigns(product,creator) VALUES(?,?)', key(), b.creator)
+      break
+    }
+    case 'accept':
+      check(campaign().creator === u.id)
+      run('UPDATE campaigns SET accepted=1 WHERE id=?', b.campaign)
+      break
+    case 'confirm':
+      needAdmin()
+      run('UPDATE campaigns SET confirmed=? WHERE id=?', b.confirmed ? 1 : 0, key())
+      break
+    case 'training': {
+      const c = campaign()
+      valid(c.accepted)
+      run(
+        'UPDATE campaigns SET sample=?,lesson=? WHERE id=?',
+        z.enum(['준비', '발송', '수령']).parse(b.sample),
+        z.enum(['교육 전', '교육 중', '교육 완료', '리허설 완료']).parse(b.lesson),
+        c.id,
+      )
+      break
+    }
+    case 'live': {
+      const c = campaign()
+      valid(c.accepted, '수락한 제휴만 편성할 수 있습니다.')
+      const l = z
+        .object({
+          title: str,
+          at: str.regex(/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d)?$/),
+          status: z.enum(statuses),
+          image,
+          link: tik,
+          post: z
+            .string()
+            .regex(/^([0-9]{10,24})?$/)
+            .default(''),
+          priority: amount,
+        })
+        .parse(b)
+      const fields = [
+        c.id,
+        l.title,
+        l.at,
+        l.status,
+        l.image,
+        l.link,
+        l.post,
+        admin && b.visible ? 1 : 0,
+        l.priority,
+        demo || b.test ? 1 : 0,
+      ]
+      if (b.id) {
+        check(
+          admin ||
+            one(
+              'SELECT 1 FROM lives l JOIN campaigns c ON c.id=l.campaign WHERE l.id=? AND c.creator=? AND l.visible=0',
+              key(),
+              u.id,
+            ),
+        )
+        run(
+          'UPDATE lives SET campaign=?,title=?,at=?,status=?,image=?,link=?,post=?,visible=?,priority=?,test=? WHERE id=?',
+          ...fields,
+          key(),
+        )
+      } else
+        run(
+          'INSERT INTO lives(campaign,title,at,status,image,link,post,visible,priority,test) VALUES(?,?,?,?,?,?,?,?,?,?)',
+          ...fields,
+        )
+      break
+    }
+    case 'order': {
+      needAdmin()
+      const c = campaign(),
+        ext = str.parse(b.external)
+      valid(c.accepted && c.confirmed, '제휴 수락 및 Shop 확인이 필요합니다.')
+      const p = one('SELECT * FROM products WHERE id=?', c.product)!
+      if (one('SELECT id FROM orders WHERE external=? AND shop=?', ext, p.shop))
+        return { duplicate: true }
+      const oid = run(
+        'INSERT INTO orders(shop,external,source) VALUES(?,?,?)',
+        p.shop,
+        ext,
+        demo ? '시연' : '수동',
+      )
+      for (const line of z
+        .array(z.object({ sku: id, qty: id.max(9999) }))
+        .min(1)
+        .max(50)
+        .parse(b.lines || [b])) {
+        const s = one('SELECT * FROM current_skus WHERE id=? AND product=?', line.sku, c.product)
+        check(s && s.stock >= line.qty, '해당 상품의 옵션 또는 재고를 확인해 주세요.', 400)
+        run('UPDATE skus SET stock=stock-? WHERE id=?', line.qty, s.id)
+        run(
+          'INSERT INTO items(oid,sku,terms,campaign,qty) VALUES(?,?,?,?,?)',
+          oid,
+          s.id,
+          s.term,
+          c.id,
+          line.qty,
+        )
+      }
+      break
+    }
+    case 'shipping': {
+      needAdmin()
+      const item = one('SELECT * FROM items WHERE id=?', key())
+      check(item)
+      const transitions: Record<string, string[]> = {
+        주문: ['배송 중', '취소'],
+        '배송 중': ['배송 완료', '반품'],
+        '배송 완료': ['반품'],
+      }
+      if (item.status === b.status) break
+      valid(transitions[item.status]?.includes(b.status), '주문 상태를 확인해 주세요.')
+      if (['반품', '취소'].includes(b.status))
+        run('UPDATE skus SET stock=stock+? WHERE id=?', item.qty, item.sku)
+      if (item.actual != null)
+        run(
+          'INSERT INTO settlement_log(item,amount,method) VALUES(?,?,?)',
+          item.id,
+          -item.actual,
+          item.payment + ' 반품 차감',
+        )
+      run(
+        'UPDATE items SET status=?,tracking=?,actual=NULL,payment=NULL WHERE id=?',
+        b.status,
+        maybe.parse(b.tracking) || item.tracking,
+        key(),
+      )
+      break
+    }
+    case 'settle': {
+      needAdmin()
+      const item = one("SELECT * FROM items WHERE id=? AND status='배송 완료' AND actual IS NULL", key())
+      valid(item, '배송 완료 후 한 번만 확정할 수 있습니다.')
+      run(
+        'UPDATE items SET payment=?,actual=? WHERE id=?',
+        z.enum(['플랫폼', '별도 계약']).parse(b.payment),
+        amount.parse(b.actual),
+        key(),
+      )
+      run(
+        'INSERT INTO settlement_log(item,amount,method) VALUES(?,?,?)',
+        key(),
+        amount.parse(b.actual),
+        b.payment,
+      )
+      break
+    }
+    case 'retry': {
+      needAdmin()
+      const scopes = one("SELECT count(*) n FROM shop_scopes WHERE grants<>''")!.n
+      run(
+        'INSERT INTO sync(status) VALUES(?)',
+        (scopes ? '권한 기록 ' + scopes + '개 상점' : '승인 대기') +
+          ' · Shop API 미연결, 기존 자료 유지',
+      )
+      break
+    }
+    default:
+      check(false, '지원하지 않는 작업입니다.', 404)
+  }
+  return { ok: true }
+}
