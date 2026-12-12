@@ -396,7 +396,7 @@ export function Floor({ index: i, d, open }: Props & { index: number }) {
   ][i]
   useEffect(() => {
     if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView()
-    document.title = title + ' · ' + name + ' | 틱+똑똑해'
+    document.title = title + ' · ' + name + ' | TikTok똑해'
   }, [title, name])
   return (
     <main className={'floorPage space space' + i + ' theme' + t}>

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="51 0 217 48" width="217" height="48">
+  <title>TikTok똑해</title>
+  <g id="wordmark" transform="translate(51 0)">
+    <g stroke-width="8.4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4.5 12h15.8M12.4 13V36M32 22V36M45 11V36M59 20L46 29M51 26L60 36M67 12h18M76 13V36"/>
+      <path stroke="#18e6e3" d="M89.5 30a8.5 8.5 0 1 0 17 0 8.5 8.5 0 1 0-17 0"/>
+      <circle cx="100" cy="28" r="8.5"/>
+      <path d="M120 11V36M135 20L121 29M126 26L136 36"/>
+    </g>
+    <path fill="#ff2858" d="M27 5.2Q27 2.8 29.2 4L38.1 9Q39.9 10 38.1 11L29.2 16Q27 17.2 27 14.8Z"/>
+    <rect fill="#18e6e3" x="145" y="5" width="69" height="41" rx="8"/>
+    <rect fill="#ff2858" x="148" y="2" width="69" height="41" rx="8"/>
+    <g transform="translate(154 3.7) scale(.77 .78) translate(-194 0)" fill="#fff"><!-- 똑 -->
+      <path d="M197 6.5h14v5h-7.4V15h7.7v5H197Zm16 0h14v5h-7.6V15h7.9v5H213Z"/>
+      <path d="M208.5 21.2h7v3H230v5.1h-36v-5.1h14.5ZM197 31.5h30V43h-7v-6.2h-23Z"/>
+      <!-- 해 -->
+      <path d="M236 7h12v5h-12ZM232 14h20v5.2h-20Z"/>
+      <path fill-rule="evenodd" d="M232.5 30a9.5 9.5 0 1 0 19 0 9.5 9.5 0 1 0-19 0m6.1 0a3.4 3.9 0 1 0 6.8 0 3.4 3.9 0 1 0-6.8 0"/>
+      <path d="M253.5 7h5.8v14h2.9V5.5h5.8V42h-5.8V27.3h-2.9V41h-5.8Z"/>
+    </g>
+  </g>
+</svg>

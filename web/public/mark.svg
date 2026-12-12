@@ -1,1 +1,18 @@
-<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg"><defs><path id="d" d="M5 39V20a16 16 0 0 1 32 0v19q0 3-3 3H8q-3 0-3-3Z"/></defs><use href="#d" x="-3" y="-2" fill="#25f4ee"/><use href="#d" x="4" y="3" fill="#ff2856"/><use href="#d" fill="#181822"/><path d="M17 16Q15 15 15 18V31Q15 34 18 32L28 25Q30 24 28 23Z" fill="white"/><path stroke="#ff3057" stroke-width="5" stroke-linecap="round" d="M38 5V17M32 11H44"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <title>쇼핑 플레이</title>
+  <style>
+    #inverse:target { color: #fff }
+    #inverse:target .play { fill: #101018 }
+  </style>
+  <g id="inverse" color="#101018">
+    <g fill="none" stroke-width="4.8">
+      <path stroke="#18e6e3" d="M13 18v-6a9 9 0 1 1 18 0v6"/>
+      <path stroke="#ff2858" d="M17 18v-6a9 9 0 1 1 18 0v6"/>
+      <path stroke="currentColor" d="M15 18v-6a9 9 0 1 1 18 0v6"/>
+    </g>
+    <path d="M7 15h33l3 22q1 7-6 7H9q-7 0-6-7Z" fill="#18e6e3" transform="translate(-1.6 -1)"/>
+    <path d="M8 15h33l3 22q1 7-6 7H10q-7 0-6-7Z" fill="#ff2858" transform="translate(2 2)"/>
+    <path d="M7 14h34l2.3 22.5Q44 44 37 44H11q-7 0-6.3-7.5Z" fill="currentColor"/>
+    <path class="play" fill="#ffffff" d="M19 22q0-2.7 2.5-1.4l11 6.7q2.3 1.5 0 3l-11 6.6Q19 38.3 19 35.5Z"/>
+  </g>
+</svg>

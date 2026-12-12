@@ -29,7 +29,7 @@ function Login({ data: d }: { data: PublicData }) {
   return (
     <main className="login">
       <div className="loginArt">
-        <Logo />
+        <Logo inverse />
         <div>
           <small>SELLERBRICKS</small>
           <h1>
@@ -306,7 +306,7 @@ function App({ data: original }: { data: PublicData }) {
       className={v2 ? 'village' : 'stage'}
     >
       <header>
-        <Logo href={v2 ? '/v2' : '/v1'} />
+        <Logo href={v2 ? '/v2' : '/v1'} inverse={!v2} />
         {!v2 && (
           <nav>
             {['서비스 소개', '브랜드', 'MCN·에이전시', '크리에이터', '라이브'].map((n, i) => (

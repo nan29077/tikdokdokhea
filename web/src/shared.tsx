@@ -16,10 +16,13 @@ export async function api(path: string, body?: Row | File) {
 }
 export const money = (n: number) => Number(n || 0).toLocaleString('ko-KR') + '원'
 export const avatar = (u: Row) => u.custom || '/img/a' + u.avatar + '.webp'
-export function Logo({ href = '/' }: { href?: string }) {
+export function Logo({ href = '/', inverse = false }: { href?: string; inverse?: boolean }) {
   return (
-    <a href={href} aria-label="틱+똑똑해" className="logo">
-      <img src="/mark.svg" alt="" />틱<i>+</i>똑똑해
+    <a href={href} aria-label="TikTok똑해" className="logo">
+      <img src={inverse ? '/mark.svg#inverse' : '/mark.svg'} alt="" />
+      <svg viewBox="51 0 217 48" aria-hidden="true">
+        <use href="/wordmark.svg#wordmark" />
+      </svg>
     </a>
   )
 }

@@ -52,15 +52,28 @@ try {
     await locator('.done').waitFor()
     await close()
   }
+  async function checkLogo() {
+    await page.waitForFunction(() => {
+      const logo = document.querySelector('.logo[aria-label="TikTok똑해"] use')
+      const icons = [...document.querySelectorAll('.logo img')]
+      return icons.length > 0 && icons.every((img) => {
+        const inverse = img.closest('.stage, .loginArt')
+        return img.naturalWidth > 0 && img.getAttribute('src') === (inverse ? '/mark.svg#inverse' : '/mark.svg')
+      }) && logo?.getBBox().width > 0
+    })
+  }
   async function demo(name) {
     await goto('/login', '.demos')
+    await checkLogo()
     await button(name + ' 체험').click()
     await locator('.metrics').waitFor()
+    await checkLogo()
     await widthCheck()
   }
   for (const mobile of [false, true]) {
     await page.setViewportSize(mobile ? { width: 360, height: 800 } : { width: 1440, height: 900 })
     await goto('/', '.slides')
+    await checkLogo()
     assert.equal(await page.locator('.rail button').count(), 9)
     await widthCheck()
     await form('브랜드 입점 신청', {
@@ -81,6 +94,7 @@ try {
       () => document.querySelector('.current')?.textContent === '라이브 스튜디오',
     )
     await goto('/v2', '.floorCard')
+    await checkLogo()
     await widthCheck()
     if (mobile) {
       await button('LIVE').click()

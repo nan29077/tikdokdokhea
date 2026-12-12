@@ -109,11 +109,7 @@
     font-size: 13px;
   }
   .logo {
-    font-size: 20px;
-  }
-  .logo img {
-    width: 31px;
-    margin-right: 5px;
+    width: clamp(128px, 40vw, 162px);
   }
   .links {
     gap: 12px;
@@ -385,15 +381,13 @@
   }
   .tower:after {
     position: absolute;
-    content: '틱+똑똑해';
-    font-size: 21px;
-    font-weight: 900;
-    color: var(--ink);
-    left: 6vw;
-    bottom: 68px;
-    text-shadow:
-      -1px -1px #25f4ee90,
-      1px 1px #ff285890;
+    content: '';
+    width: min(31vw, 118px);
+    aspect-ratio: 217 / 48;
+    background: url(/wordmark.svg) left center / contain no-repeat;
+    left: 4vw;
+    bottom: 72px;
+    pointer-events: none;
   }
   .floorInner {
     padding-top: 20px;
@@ -423,9 +417,6 @@
   }
 }
 @media (max-width: 390px) {
-  .village .logo {
-    font-size: 17px;
-  }
   .village .links {
     font-size: 12px;
     gap: 7px;

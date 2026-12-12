@@ -127,21 +127,21 @@ header nav a:hover,
   color: var(--pink);
 }
 .logo {
-  font-size: 25px;
-  letter-spacing: -0.075em;
-  font-weight: 950;
-  gap: 0;
-  white-space: nowrap;
-  line-height: 1;
+  width: 194px;
+  gap: 2.5%;
+  max-width: 100%;
+  color: #101018;
 }
 .logo img {
-  width: 39px;
-  margin-right: 8px;
+  width: 19%;
 }
-.logo i {
-  color: var(--pink);
-  font-style: normal;
-  margin: 0 2px;
+.logo svg {
+  width: 78.5%;
+  height: auto;
+}
+.stage .logo,
+.loginArt .logo {
+  color: white;
 }
 .links {
   gap: 24px;
