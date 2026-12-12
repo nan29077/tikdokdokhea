@@ -73,7 +73,7 @@ export const labels: Record<string, string> = {
   quantity: '공급 가능 수량',
   size: '소속 크리에이터 수',
   channel: '대표 채널',
-  handle: '틱톡 계정',
+  handle: '틱톡 계정 (@아이디)',
   field: '활동 분야',
   experience: '라이브 경험',
   category: '문의 유형',

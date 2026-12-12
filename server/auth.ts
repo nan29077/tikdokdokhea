@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import type { Express, Request, Response } from 'express'
 import { account, dev, demo, hash, one, rows, run, token, transaction } from './db.ts'
 import { check } from './commerce.ts'
+import { saveVerified } from './tiktok.ts'
 import type { Row } from '../web/src/catalog.ts'
 const env = process.env
 export const origin = env.ORIGIN || 'http://localhost:3098'
@@ -66,6 +67,8 @@ const endpoints: Record<string, string[]> = {
     '',
   ],
 }
+// 계정 연결(link=1)에서만 숏폼 권한을 추가로 요청합니다. Developer Portal 앱 심사에 같은 권한이 필요합니다.
+const tiktokLinkScope = env.TIKTOK_SCOPES || 'user.info.basic,user.info.profile,video.list'
 const appId = (p: string) => env[p.toUpperCase() + '_ID'] || ''
 const secret = (p: string) => env[p.toUpperCase() + '_SECRET'] || ''
 export const providers = Object.keys(endpoints).filter(
@@ -96,6 +99,43 @@ async function exchange(url: string, params: Record<string, string>) {
   check(r.ok, '제공자 응답을 확인해 주세요.', 400)
   return (await r.json()) as Row
 }
+/** 저장된 TikTok 토큰을 꺼내고, 만료되었으면 refresh_token으로 갱신합니다. */
+export async function tiktokToken(uid: number) {
+  const identity = one("SELECT * FROM identities WHERE provider='tiktok' AND uid=?", uid)
+  check(identity?.secret, '먼저 TikTok 계정을 연결해 주세요.', 400)
+  const data = open(identity.secret)
+  if (identity.expires < Date.now() + 60000) {
+    const fresh = await exchange(endpoints.tiktok[1], {
+      client_key: appId('tiktok'),
+      client_secret: secret('tiktok'),
+      grant_type: 'refresh_token',
+      refresh_token: data.refresh_token,
+    })
+    check(fresh.access_token, '다시 연결해 주세요.', 400)
+    Object.assign(data, fresh)
+    run(
+      "UPDATE identities SET secret=?,expires=? WHERE uid=? AND provider='tiktok'",
+      seal(data),
+      Date.now() + Number(data.expires_in) * 1000,
+      uid,
+    )
+  }
+  return String(data.access_token)
+}
+/** user.info.profile 권한이 있으면 공식 아이디(username)로 크리에이터 계정을 확정합니다. */
+async function verifyProfile(uid: number, accessToken: string, scope: string) {
+  if (!scope.includes('user.info.profile')) return
+  try {
+    const r = await fetch(
+      'https://open.tiktokapis.com/v2/user/info/?fields=open_id,username,display_name',
+      { headers: { Authorization: 'Bearer ' + accessToken }, signal: AbortSignal.timeout(10000) },
+    )
+    const info = ((await r.json()) as Row).data?.user
+    if (r.ok && info?.username) saveVerified(uid, info.username, String(info.display_name || ''))
+  } catch {
+    // 프로필 확인이 실패해도 로그인은 유지하고, 연동 메뉴에서 다시 연결하도록 안내합니다.
+  }
+}
 export function auth(app: Express) {
   app.post('/api/logout', (req, res) => {
     logout(req, res)
@@ -113,7 +153,8 @@ export function auth(app: Express) {
     check(providers.includes(p), '로그인 설정 대기 중입니다.', 404)
     const uid = req.query.link === '1' ? user(req)?.id : null
     if (req.query.link) check(p === 'tiktok' && uid)
-    const [url, , , scope] = endpoints[p],
+    const [url, , , base] = endpoints[p],
+      scope = p === 'tiktok' && uid ? tiktokLinkScope : base,
       state = token()
     run('DELETE FROM oauth WHERE expires<?', Date.now())
     run('INSERT INTO oauth VALUES(?,?,?,?)', hash(state), p, uid || null, Date.now() + 600000)
@@ -172,7 +213,7 @@ export function auth(app: Express) {
         sub = info.sub || info.id || info.response?.id
       }
       check(sub)
-      transaction(() => {
+      const owner = transaction(() => {
         const existing = one('SELECT uid FROM identities WHERE provider=? AND subject=?', p, String(sub))
         check(!record.uid || !existing || existing.uid === record.uid)
         const uid = existing?.uid || record.uid || account('파트너')
@@ -186,8 +227,10 @@ export function auth(app: Express) {
           data.scope || '',
         )
         login(req, res, uid)
+        return uid
       })
-      res.redirect('/dashboard')
+      if (t) await verifyProfile(owner, data.access_token, String(data.scope || ''))
+      res.redirect(record.uid ? '/dashboard#connect' : '/dashboard')
     } catch {
       res.redirect('/login?error=oauth')
     }
@@ -201,29 +244,17 @@ export function auth(app: Express) {
     )
     const identity = one("SELECT * FROM identities WHERE provider='tiktok' AND uid=?", u.id)
     check(identity)
-    const data = open(identity.secret)
-    const creds = { client_key: appId('tiktok'), client_secret: secret('tiktok') }
-    if (identity.expires < Date.now()) {
-      const fresh = await exchange(endpoints.tiktok[1], {
-        ...creds,
-        grant_type: 'refresh_token',
-        refresh_token: data.refresh_token,
-      })
-      check(fresh.access_token, '다시 연결해 주세요.', 400)
-      Object.assign(data, fresh)
-      run(
-        "UPDATE identities SET secret=?,expires=? WHERE uid=? AND provider='tiktok'",
-        seal(data),
-        Date.now() + Number(data.expires_in) * 1000,
-        u.id,
-      )
-    }
     const result = await exchange('https://open.tiktokapis.com/v2/oauth/revoke/', {
-      ...creds,
-      token: data.access_token,
+      client_key: appId('tiktok'),
+      client_secret: secret('tiktok'),
+      token: await tiktokToken(u.id),
     })
     check(!result.error, '철회에 실패했습니다.', 400)
-    run("DELETE FROM identities WHERE uid=? AND provider='tiktok' AND subject=?", u.id, identity.subject)
+    transaction(() => {
+      run("DELETE FROM identities WHERE uid=? AND provider='tiktok' AND subject=?", u.id, identity.subject)
+      run("UPDATE tiktok_accounts SET verified=0,name='',synced=NULL WHERE uid=?", u.id)
+      run("UPDATE tiktok_clips SET visible=0 WHERE uid=? AND source='API'", u.id)
+    })
     res.json({ ok: true })
   })
 }

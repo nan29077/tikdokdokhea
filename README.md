@@ -18,8 +18,9 @@ npm run dev
 |---|---|
 | [기본 메인](http://localhost:3098/) | 관리자가 게시한 버전. 최초 V1 |
 | [V1](http://localhost:3098/v1) | 첫 화면과 8개 주제. 진행 점·휠·터치·방향키·Home·End |
-| [V2](http://localhost:3098/v2) | 눈꽃 마을 기본. LIVE, 문의, 약관, 8개 층 |
+| [V2](http://localhost:3098/v2) | 눈꽃 마을 기본. LIVE·숏폼, 문의, 약관, 15개 테마와 8개 층 |
 | [옥상](http://localhost:3098/floor/0) ~ [1층](http://localhost:3098/floor/7) | 크리에이터, 브랜드, MCN, 쇼룸, 편집숍, 아카데미, 스튜디오, 회사 소개 순 |
+| [5층 쇼룸](http://localhost:3098/floor/3?view=creators#visit) | 승인된 브랜드와 크리에이터 검색 |
 | [로그인](http://localhost:3098/login) | 최고 관리자, 에이전시, 틱톡 크리에이터, 브랜드 체험 |
 | [운영 현황](http://localhost:3098/dashboard) | 로그인한 역할과 소속에 맞는 데이터 |
 | [사이트 관리](http://localhost:3098/dashboard#site) | 최고 관리자 체험 후 편집·미리보기·게시·복원 |
@@ -48,7 +49,7 @@ npm run dev
 
 | 제공자 | 환경변수 | 콜백 경로 |
 |---|---|---|
-| [TikTok Login Kit](https://developers.tiktok.com/docs/en/login-kit-web) | TIKTOK_ID에 client key, TIKTOK_SECRET, user.info.basic 승인 | /auth/tiktok/callback |
+| [TikTok Login Kit](https://developers.tiktok.com/docs/en/login-kit-web) | TIKTOK_ID에 client key, TIKTOK_SECRET. 로그인은 user.info.basic, 크리에이터 계정 연결은 user.info.profile·video.list(Display API) 심사 필요. 다른 범위가 필요하면 TIKTOK_SCOPES | /auth/tiktok/callback |
 | [카카오](https://developers.kakao.com/docs/ko/kakaologin/rest-api) | KAKAO_ID에 REST API 키, KAKAO_SECRET | /auth/kakao/callback |
 | [네이버](https://developers.naver.com/docs/login/devguide) | NAVER_ID, NAVER_SECRET | /auth/naver/callback |
 | [Google](https://developers.google.com/identity/openid-connect/openid-connect) | GOOGLE_ID, GOOGLE_SECRET | /auth/google/callback |
@@ -58,9 +59,10 @@ npm run dev
 
 ## 공식 연동 범위와 출시 전 작업
 
-- [공식 게시물 플레이어](https://developers.tiktok.com/docs/en/embed-player)는 종료·하이라이트에 숫자 게시물 ID를 등록해 사용합니다. 자동재생과 소리는 꺼 둡니다. LIVE는 관리자 확인 상태와 공식 링크를 표시합니다. 웹 실시간 재생 권한과 전용 플레이어는 미연결입니다.
+- 크리에이터 TikTok 연동: 가입 신청서의 @아이디가 기본 계정이 되고, 대시보드 TikTok 연동에서 저장합니다. 공식 연결 시 user.info.profile의 username으로 확정하고 video.list로 최근 공개 영상을 불러옵니다(tiktok_accounts, tiktok_clips). 키가 없으면 본인 계정의 게시물 링크를 직접 등록하고, 운영에서는 공개 oEmbed로 작성자를 확인합니다. LIVE는 공식 방송 링크로 연결합니다.
+- [공식 게시물 플레이어](https://developers.tiktok.com/docs/en/embed-player)는 종료·하이라이트에 숫자 게시물 ID를 등록해 사용합니다. 자동재생과 소리는 꺼 둡니다. 관리자가 공개한 편성은 담당 크리에이터 또는 에이전시가 LIVE 링크를 확인해 시작하고 종료합니다. 공식 연결된 계정은 링크가 비어 있으면 주소를 제안합니다. 일반 숏폼은 TikTok 연동에서, 상품을 연결한 숏폼은 라이브·숏폼 메뉴에서 등록합니다. 숏폼 커머스는 관리자 공개 후 표시됩니다. 웹 실시간 재생 권한과 전용 플레이어는 미연결입니다.
 - [상점 권한](https://partner.tiktokshop.com/docv2/page/authorization-overview-202407)과 [제휴 연동](https://partner.tiktokshop.com/docv2/page/affiliate-integration)은 Login Kit과 별도로 신청합니다. 한국 상점별 승인 범위를 관리자 TikTok 연동 메뉴에 기록할 수 있습니다. 이는 내부 기록입니다. 연결 설정 점검은 로컬 기록만 조회합니다.
 - 제공된 [한국 출시 안내](https://newsroom.tiktok.com/tiktokshopkr-launch-2026?lang=ko-KR) 본문과 Partner Center의 상세 계약 명세는 이번 환경에서 확인할 수 없었습니다. 실제 승인 계정에서 시장·기능·서명 규격을 확인하세요. SHOP_* 변수는 후속 개발용입니다. 현재 Shop 토큰 교환, 자동 수집·재시도, 서명 웹훅, CSV 수입은 구현하지 않았습니다. 수동·시연으로 동작합니다.
 - 실제 소셜 계정 인증, 권한 철회, 공식 게시물 재생과 상점 거래는 외부 계정으로 검증해야 합니다. 운영 전 약관·개인정보 문구, 회사 정보와 신고 번호, 보유기간 및 삭제 절차, 정산 계약과 범위를 확정하세요. 기본 문서는 시연용 초안입니다.
 
-개발 구조와 후속 작업은 [Claude 인수인계서](CLAUDE.md), 생성 이미지와 원본 프롬프트는 [이미지 제작 기록](IMAGE-PROMPTS.md)을 참고하세요.
+개발 구조와 후속 작업은 [Claude 인수인계서](CLAUDE.md), 생성 이미지와 원본 프롬프트는 [건물 제작 기록](IMAGE-PROMPTS.md)과 [실내 제작 기록](ROOM-ART.md)을 참고하세요.

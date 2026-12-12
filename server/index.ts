@@ -5,9 +5,11 @@ import { rateLimit } from 'express-rate-limit'
 import sharp from 'sharp'
 import { resolve } from 'node:path'
 import { z } from 'zod'
-import { demo, dev, folder, token, transaction, run, account } from './db.ts'
-import { auth, claim, origin, providers, user } from './auth.ts'
-import { change, check, dashboard, publicData } from './commerce.ts'
+import type { Row } from '../web/src/catalog.ts'
+import { demo, dev, folder, token, transaction, run, account, one } from './db.ts'
+import { auth, claim, origin, providers, tiktokToken, user } from './auth.ts'
+import { normalizeHandle, publicClips, tiktok } from './tiktok.ts'
+import { change, check, dashboard, publicData, publicLives } from './commerce.ts'
 const app = express()
 app.use(
   helmet({
@@ -38,11 +40,39 @@ app.use(
   express.json({ limit: '512kb' }),
 )
 auth(app)
-app.get('/api/public', (req, res) => res.json({ ...publicData(user(req)), providers }))
+tiktok(app, user, tiktokToken, providers.includes('tiktok'))
+function feed() {
+  const lives = publicLives()
+  const clips = publicClips()
+  return { lives, clips }
+}
+app.get('/api/public', (req, res) => {
+  const pd = publicData(user(req))
+  const creators = pd.creators.map((creator) => ({
+    ...creator,
+    ...one('SELECT handle,verified FROM tiktok_accounts WHERE uid=? AND handle IS NOT NULL', creator.id),
+  }))
+  res.json({ ...pd, creators, clips: publicClips(), providers })
+})
+app.get('/api/lives', (_req, res) => res.json(feed()))
 app.get('/api/dashboard', (req, res) => {
   const u = user(req)
   check(u)
-  res.json(dashboard(u))
+  const data = dashboard(u)
+  // Only suggest a URL for authorized broadcasts with a connected, verified account.
+  if (['admin', 'agency', 'creator'].includes(u.role)) {
+    for (const live of data.lives) {
+      if (!live.visible || live.link || live.status !== '방송 예정') continue
+      const profile = one(
+        `SELECT t.handle FROM campaigns c JOIN tiktok_accounts t ON t.uid=c.creator
+         JOIN identities i ON i.uid=t.uid AND i.provider='tiktok'
+         WHERE c.id=? AND t.verified=1`,
+        live.campaign,
+      )
+      if (profile?.handle) live.suggestedLink = 'https://www.tiktok.com/@' + profile.handle + '/live'
+    }
+  }
+  res.json(data)
 })
 app.post('/api/apply', rateLimit({ windowMs: 60000, limit: dev ? 80 : 6 }), (req, res) => {
   const text = z.string().trim().min(1).max(200)
@@ -59,7 +89,11 @@ app.post('/api/apply', rateLimit({ windowMs: 60000, limit: dev ? 80 : 6 }), (req
       quantity: z.coerce.number().positive().int(),
     },
     agency: { ...company, size: z.coerce.number().positive().int(), channel: text },
-    creator: { handle: text, field: text, experience: text },
+    creator: {
+      handle: text.transform(normalizeHandle).refine(Boolean, '틱톡 아이디(@아이디)를 확인해 주세요.'),
+      field: text,
+      experience: text,
+    },
     문의: { category: text, message: text.max(2500) },
   }
   const kind = common.kind.parse(req.body.kind)

@@ -85,6 +85,14 @@ try {
     if (mobile) {
       await button('LIVE').click()
       await locator('dialog .player').waitFor()
+    }
+    await page.locator('.playerTabs button').last().click()
+    await locator('.demoStory').waitFor()
+    await button('다음 숏폼').click()
+    assert.match(await locator('.clipMeta h3').textContent(), /스튜디오/)
+    await button('이전 숏폼').click()
+    await locator('.clipMeta a').waitFor()
+    if (mobile) {
       await close()
     }
     await form('문의하기', { message: '테스트 문의' })
@@ -97,6 +105,11 @@ try {
       await page.locator('.floorCard').nth(i).click()
       await locator('.chapter').waitFor()
       assert.ok(page.url().endsWith('/floor/' + i))
+      assert.ok((await page.getAttribute('.roomArt img', 'src')).endsWith('-' + i + '.webp'))
+      if (i === 3) {
+        await page.locator('.directory .roomOptions button').last().click()
+        await locator('.profileCard').waitFor()
+      }
       await widthCheck()
       await goto('/v2', '.floorCard')
     }
@@ -104,17 +117,37 @@ try {
   }
   for (const name of ['브랜드', '에이전시', '틱톡 크리에이터', '최고 관리자']) {
     await demo(name)
+    for (const width of [1280, 360]) {
+      await page.setViewportSize({ width, height: 390 })
+      if (width === 360) {
+        await page.locator('.heading button').click()
+        await locator('aside.open').waitFor()
+      }
+      const fixed = await page.evaluate(() => {
+        const box = (s) => document.querySelector(s).getBoundingClientRect()
+        const nav = document.querySelector('aside nav')
+        const positions = () => [box('.identity img').top, box('aside .bottom').bottom]
+        const before = positions()
+        nav.scrollTop = nav.scrollHeight
+        const after = positions()
+        return { before, after, scrolled: nav.scrollTop > 0 }
+      })
+      assert.deepEqual(fixed.before, fixed.after)
+      assert.ok(fixed.scrolled && fixed.after[0] >= 0 && fixed.after[1] <= 390)
+    }
+    await page.setViewportSize({ width: 360, height: 800 })
+    await goto('/dashboard', '.metrics')
     const menus = await page.locator('aside nav a').evaluateAll((nodes) => nodes.map((n) => n.hash))
     for (const hash of menus) {
       await page.evaluate((h) => (location.hash = h), hash)
-      await locator('nav .chosen[href="' + hash + '"]').waitFor()
+      await locator('aside nav .chosen[href="' + hash + '"]').waitFor({ state: 'attached' })
       await widthCheck()
     }
     if (name !== '최고 관리자') await post('action/publish', {}, 403)
     if (name === '틱톡 크리에이터') {
       await page.click('.avatars button:nth-child(20)')
       await button('프로필 저장').click()
-      await page.waitForSelector('.identity img[src="/img/a20.webp"]')
+      await page.waitForSelector('.identity img[src="/img/a20.webp"]', { state: 'attached' })
       await post('logout', {})
       await demo(name)
       assert.match(await page.getAttribute('.identity img', 'src'), /a20.webp/)

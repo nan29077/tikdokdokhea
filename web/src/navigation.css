@@ -1,0 +1,219 @@
+.dash aside {
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+  padding: 22px 15px max(10px, env(safe-area-inset-bottom));
+  box-shadow: 3px 0 24px #34305304;
+}
+.dash aside > .logo,
+.dash .identity,
+.dash aside .bottom {
+  flex: none;
+}
+.dash aside > .logo {
+  margin-left: 9px;
+}
+.dash .identity {
+  background: linear-gradient(132deg, #f2ecff, #f6f5fa);
+  padding: 14px 12px;
+  border: 1px solid #eeeaf5;
+  border-radius: 17px;
+  gap: 12px;
+  margin: 22px 0 14px;
+}
+.dash .identity img {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border: 2px solid white;
+  box-shadow: 0 2px 6px #31204014;
+}
+.dash .identity div {
+  min-width: 0;
+}
+.dash .identity strong {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+}
+.dash .identity small {
+  margin-top: 3px;
+  color: #63597b;
+  font-size: 12px;
+}
+.dash aside nav {
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-color: #d7d3e6 transparent;
+  flex: 1 1 auto;
+  padding: 0 4px 4px 0;
+}
+.dash aside nav a {
+  line-height: 20px;
+  padding: 10px 12px;
+  gap: 12px;
+}
+.dash aside nav a.chosen {
+  background: #efeafd;
+  color: #573b9f;
+}
+.dash aside nav a.chosen:after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin-left: auto;
+  background: #8667dc;
+}
+.dash .bottom {
+  padding: 10px 0 0;
+  margin-top: 6px;
+  background: white;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  border-top: 1px solid #e8e6ef;
+}
+.dash .bottom a,
+.dash .bottom button {
+  display: flex;
+  gap: 6px;
+  padding: 11px 4px;
+  align-items: center;
+  justify-content: center;
+  background: #f5f5fa;
+  color: #49455c;
+  font-size: 13px;
+  letter-spacing: -0.04em;
+  border-radius: 12px;
+  white-space: nowrap;
+}
+.dash .bottom :is(a, button):hover {
+  background: #f0e9ff;
+  color: var(--ink);
+}
+.dash .bottom button:hover {
+  background: #fff0f3;
+  color: #ba264b;
+}
+.broadcastDesk,
+.liveQueue article {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 22px;
+  background: #fff;
+  border-radius: 16px;
+  margin-bottom: 12px;
+}
+.broadcastDesk {
+  background: linear-gradient(113deg, #211937, #46357b);
+  color: white;
+}
+.broadcastDesk > div:last-child {
+  flex-shrink: 0;
+}
+.broadcastDesk p {
+  max-width: 520px;
+  margin-top: 7px;
+  font-size: 14px;
+  color: #e2defc;
+}
+.broadcastDesk h3 svg {
+  margin-right: 6px;
+  color: #6cf4ec;
+}
+.liveQueue article {
+  justify-content: flex-start;
+}
+.liveQueue img {
+  width: 65px;
+  height: 65px;
+  border-radius: 13px;
+}
+.liveQueue .goLive {
+  margin-left: auto;
+}
+.dash .liveQueue .goLive button:first-child {
+  background: #d91949;
+  color: white;
+  border-color: #d91949;
+}
+.dash .shortConnect {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 16px 0 6px;
+  color: var(--ink);
+  font-weight: 700;
+}
+@media (max-width: 940px) {
+  .dash aside {
+    width: min(82vw, 290px);
+    visibility: hidden;
+    transition:
+      transform 0.2s,
+      visibility 0.2s;
+  }
+  .dash aside.open {
+    visibility: visible;
+  }
+  .dash .heading > button {
+    width: 38px;
+    height: 40px;
+    display: grid;
+    place-items: center;
+  }
+  .dash:has(.open) {
+    touch-action: pan-y;
+  }
+  body:has(.dash aside.open) {
+    overflow: hidden;
+  }
+}
+@media (max-width: 760px) {
+  .broadcastDesk,
+  .liveQueue article {
+    flex-wrap: wrap;
+    padding: 16px;
+    gap: 10px;
+  }
+  .broadcastDesk > div:last-child {
+    flex-shrink: 1;
+  }
+  .liveQueue .goLive {
+    margin-left: 0;
+  }
+  .liveQueue img + div {
+    width: calc(100% - 80px);
+  }
+}
+@media (max-height: 600px) {
+  .dash aside {
+    padding-top: 10px;
+  }
+  .dash aside .logo {
+    font-size: 18px;
+  }
+  .dash aside .logo img {
+    width: 30px;
+  }
+  .dash .identity {
+    margin: 10px 0 8px;
+    padding: 8px;
+  }
+  .dash .identity img {
+    width: 36px;
+    height: 36px;
+  }
+  .dash aside .bottom {
+    margin: 2px 0 0;
+    padding-top: 6px;
+  }
+}

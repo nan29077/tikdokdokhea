@@ -1,0 +1,734 @@
+/* The facade and both scenery strips use one cached image. */
+@media (min-width: 761px) {
+  .tower {
+    --front: min(36.5vw, 73vh);
+    --center: calc(var(--front) * var(--facadeRatio));
+  }
+  .facade {
+    display: grid;
+    grid-template-columns: 1fr var(--center) 1fr;
+    position: absolute;
+    inset: 0;
+  }
+  .facade > div {
+    position: relative;
+    overflow: hidden;
+  }
+  .facade img {
+    height: 100%;
+    position: absolute;
+    top: 0;
+    max-width: none;
+    display: block;
+  }
+  .tower .room {
+    width: var(--front);
+  }
+  .mini {
+    left: clamp(24px, 5.3vw, 140px);
+    width: min(20vw, 320px, 34vh);
+  }
+  .floorCard {
+    right: 4.5%;
+    width: min(23%, 345px);
+  }
+}
+@media (min-width: 761px) and (max-width: 1100px) {
+  .mini {
+    width: 25%;
+    left: 3%;
+  }
+  .floorCard {
+    width: 25%;
+    right: 3%;
+  }
+}
+.space {
+  --deep: color-mix(in srgb, var(--ink) 52%, #18141c);
+  --soft: color-mix(in srgb, var(--ink) 14%, transparent);
+  --paper: #fffdf9;
+  --curve: 26px;
+  --accent: var(--ink);
+  background: linear-gradient(180deg, var(--mist), var(--paper) 48%, var(--mist));
+  color: var(--deep);
+}
+.space:is(.theme1, .theme6, .theme13) {
+  --curve: 38px;
+}
+.space:is(.theme5, .theme11, .theme14) {
+  --curve: 8px;
+}
+.space:is(.theme3, .theme7, .theme10) {
+  --curve: 14px;
+  --paper: #fffaf0;
+}
+.space:is(.theme9, .theme15) {
+  --paper: #faf8ff;
+}
+.space .floorInner {
+  width: min(1180px, 89vw);
+  padding: 24px 0 36px;
+}
+.space .breadcrumb {
+  margin: 0 0 22px;
+}
+.space .breadcrumb a:hover {
+  transform: translateY(-2px);
+}
+.space .breadcrumb div {
+  background: color-mix(in srgb, var(--paper) 75%, transparent);
+  border-radius: 30px;
+  padding: 4px;
+  box-shadow: 0 3px 12px #28253207;
+}
+.space .breadcrumb div a:not(.here, :hover) {
+  background: none;
+}
+.spaceHero {
+  display: grid;
+  grid-template-columns: 0.9fr 1.1fr;
+  align-items: center;
+  gap: 5%;
+  position: relative;
+  isolation: isolate;
+  border-radius: var(--curve);
+  padding: 48px 4%;
+  background: color-mix(in srgb, var(--mist) 50%, white);
+  box-shadow:
+    inset 0 0 0 1px #ffffffb5,
+    0 16px 42px #2920330a;
+}
+.spaceHero:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: -1;
+  background: radial-gradient(ellipse at 82% 96%, var(--soft), transparent 58%);
+}
+.spaceIntro {
+  padding: 12px 0;
+  z-index: 1;
+}
+.spaceIntro small,
+.spaceLinks,
+.roomArt figcaption,
+.neighbors a,
+.benefits article > div,
+.workshop small,
+.roomOptions,
+.space .collection a,
+.scheduleBoard article,
+.space .collection .between button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.spaceIntro small {
+  color: var(--accent);
+  font-weight: 800;
+  font-size: 15px;
+  letter-spacing: -0.02em;
+}
+.spaceIntro small i {
+  width: 1px;
+  height: 13px;
+  background: currentColor;
+  opacity: 0.45;
+  margin: 0 3px;
+}
+.spaceHero h1 {
+  font-size: clamp(35px, 3.65vw, 54px);
+  font-weight: 870;
+  letter-spacing: -0.068em;
+  line-height: 1.25;
+  margin: 21px 0 17px;
+  text-wrap: balance;
+}
+.spaceHero p {
+  color: inherit;
+  opacity: 0.85;
+  line-height: 1.8;
+  font-size: clamp(16px, 1.38vw, 18px);
+  max-width: 400px;
+}
+.spaceLinks {
+  margin-top: 28px;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.spaceLinks .btn,
+.questions .btn {
+  font-size: 15px;
+  border-radius: 100px;
+  padding: 14px 22px;
+}
+.spaceLinks > :not(.btn, .recruit) {
+  font-size: 14px;
+  font-weight: 650;
+}
+.spaceLinks > a:hover,
+.spaceLinks > button:hover,
+.space .collection a:hover {
+  text-decoration: underline;
+}
+.roomArt {
+  position: relative;
+  isolation: isolate;
+}
+.roomArt img {
+  border-radius: var(--curve);
+  width: 100%;
+  aspect-ratio: 1.36;
+  object-fit: cover;
+  box-shadow: 0 16px 28px #1c19331e;
+}
+.roomArt figcaption {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--deep);
+  background: var(--paper);
+  padding: 10px 16px;
+  border-radius: 30px;
+  position: absolute;
+  bottom: 16px;
+  left: 16px;
+  box-shadow: 0 4px 20px #2419381a;
+}
+.roomArt .glyph {
+  margin: 0;
+  display: grid;
+}
+.space0 .roomArt img,
+.space7 .roomArt img {
+  border-radius: 48% 48% 20px 20px / 35% 35% 20px 20px;
+}
+.space0 .roomArt:before,
+.space7 .roomArt:before {
+  content: '';
+  position: absolute;
+  inset: -10px;
+  border-radius: 48% 48% 28px 28px / 35% 35% 28px 28px;
+  border: 1px solid var(--soft);
+}
+.space0 .spaceHero {
+  padding-block: 38px;
+  background: none;
+  box-shadow: none;
+}
+.space:is(.space1, .space5, .space7) .spaceHero {
+  grid-template-columns: 1.1fr 0.9fr;
+}
+.space:is(.space1, .space5, .space7) .roomArt {
+  order: -1;
+}
+.space1 .roomArt img {
+  border-radius: var(--curve) 26% var(--curve) var(--curve);
+}
+.space1 .spaceHero,
+.space4 .spaceHero {
+  background: var(--paper);
+}
+.space2 .spaceHero {
+  background: linear-gradient(110deg, var(--paper) 61%, var(--ink) 61%);
+}
+.space2 .roomArt {
+  transform: rotate(2deg);
+  padding: 10px;
+  background: white;
+  border-radius: calc(var(--curve) + 8px);
+  box-shadow: 0 18px 35px #1113;
+}
+.space2 .roomArt img {
+  box-shadow: none;
+}
+.space:is(.space3, .space6) .spaceHero {
+  background: var(--deep);
+  color: #fff;
+  --accent: var(--mist);
+  grid-template-columns: 1fr 1fr;
+  overflow: hidden;
+  padding: 0;
+  gap: 0;
+}
+.space:is(.space3, .space6) .spaceIntro {
+  padding: 48px 9%;
+}
+.space:is(.space3, .space6) .roomArt {
+  height: 100%;
+  min-height: 380px;
+}
+.space:is(.space3, .space6) .roomArt img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+}
+.space:is(.space3, .space6) .spaceHero .btn {
+  background: var(--mist);
+  color: var(--deep);
+}
+.space6 .spaceIntro small {
+  color: var(--mint);
+}
+.space6 .roomArt figcaption {
+  background: #161125da;
+  color: #fff;
+}
+.space4 .roomArt img {
+  border-radius: 42px 45% 45% 42px;
+}
+.space4 .spaceHero:before {
+  background: radial-gradient(closest-side at 77% 60%, var(--soft) 75%, transparent);
+}
+.space5 .roomArt {
+  transform: rotate(-2deg);
+  border: 9px solid white;
+  box-shadow: 0 8px 24px #2b214022;
+}
+.space5 .roomArt img {
+  border-radius: 0;
+}
+.space5 .spaceHero:before {
+  background: repeating-linear-gradient(transparent 0 36px, var(--soft) 37px);
+}
+.space .stats {
+  margin: 45px 0;
+}
+.space h2 {
+  font-size: clamp(23px, 2vw, 32px);
+  letter-spacing: -0.055em;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+.space h3 {
+  font-size: clamp(19px, 1.55vw, 24px);
+  line-height: 1.4;
+  letter-spacing: -0.05em;
+}
+#visit {
+  scroll-margin-top: 25px;
+}
+.services,
+.collection,
+.workshop,
+.space .chapter,
+.neighbors {
+  margin-top: 44px;
+}
+.workshop,
+.space .chapter {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4%;
+  align-items: center;
+  padding: 34px 4%;
+  border-radius: var(--curve);
+}
+.workshop {
+  background: #fffefa;
+  box-shadow: inset 0 0 0 1px var(--soft);
+}
+.workshop p,
+.benefits p,
+.exhibits p,
+.scheduleBoard p,
+.directory p {
+  color: #595660;
+  margin-top: 9px;
+  font-size: 15px;
+  line-height: 1.8;
+}
+.workshop article {
+  padding: 26px;
+  border-radius: calc(var(--curve) * 0.7);
+  background: var(--mist);
+}
+.workshop small,
+.benefits article > div,
+.space .collection a,
+.space .collection button {
+  color: var(--ink);
+  font-weight: 700;
+}
+.workshop h3,
+.benefits h3,
+.exhibits h3 {
+  margin-top: 12px;
+}
+.roomOptions {
+  margin-top: 20px;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.roomOptions button {
+  background: var(--paper);
+  color: var(--ink);
+  padding: 10px 17px;
+  border: 1px solid var(--soft);
+  border-radius: 22px;
+  font-weight: 700;
+  font-size: 14px;
+}
+.roomOptions button[aria-pressed='true'] {
+  background: var(--ink);
+  color: white;
+}
+.notebook label {
+  display: flex;
+  gap: 10px;
+  padding: 9px 0;
+  line-height: 1.6;
+  font-size: 15px;
+  align-items: center;
+}
+.notebook input {
+  flex-shrink: 0;
+}
+.notebook progress {
+  accent-color: var(--ink);
+  margin: 22px 10px 0 0;
+  width: 50%;
+}
+.notebook strong {
+  font-size: 14px;
+}
+.benefits,
+.exhibits,
+.peopleGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 20px;
+}
+.benefits article,
+.exhibits article,
+.profileCard {
+  background: white;
+  padding: 26px;
+  border: 1px solid var(--soft);
+  border-radius: var(--curve);
+  box-shadow: 0 10px 28px #24203806;
+}
+.benefits article > div {
+  justify-content: space-between;
+}
+.benefits article small {
+  font: 650 13px Arial;
+  letter-spacing: 0.08em;
+}
+.benefits em {
+  font-size: 12px;
+  background: var(--mist);
+  border-radius: 10px;
+  color: var(--ink);
+  padding: 4px 9px;
+  margin-left: 7px;
+  font-style: normal;
+  display: inline-block;
+}
+.space .collection a,
+.space .collection .between button {
+  font-size: 14px;
+  gap: 5px;
+}
+.exhibits {
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+}
+.exhibits article {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  scroll-margin-top: 35px;
+}
+.exhibits img {
+  width: min(42%, 190px);
+  aspect-ratio: 1;
+  border-radius: calc(var(--curve) * 0.7);
+}
+.exhibits small,
+.neighbors small,
+.directory small {
+  color: var(--ink);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.exhibits strong,
+.exhibits small {
+  display: block;
+  margin-top: 8px;
+}
+.exhibits a {
+  margin-top: 8px;
+}
+.scheduleBoard article {
+  margin-top: 12px;
+  background: #fff;
+  border-radius: var(--curve);
+  padding: 14px;
+  gap: 20px;
+}
+.scheduleBoard img {
+  width: 90px;
+  aspect-ratio: 1;
+  border-radius: 16px;
+}
+.scheduleBoard article a {
+  margin-left: auto;
+}
+.scheduleBoard small {
+  color: var(--ink);
+  font-weight: bold;
+}
+.space .chapter {
+  gap: 4%;
+  border: 1px solid var(--soft);
+}
+.space .chapter button > b {
+  flex: none;
+  white-space: nowrap;
+}
+.space .chapter button {
+  border-radius: 16px;
+  font-size: 16px;
+}
+.space .chapter h2 {
+  margin-top: 10px;
+}
+.space .questions {
+  max-width: 850px;
+}
+.space .questions h2 {
+  margin-bottom: 20px;
+}
+.questions .btn {
+  margin: 28px auto;
+}
+.neighbors {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 18px;
+}
+.neighbors a {
+  gap: 18px;
+  background: #fffd;
+  border-radius: var(--curve);
+  padding: 12px;
+  border: 1px solid var(--soft);
+}
+.neighbors a:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 9px 25px var(--soft);
+}
+.neighbors img {
+  width: 30%;
+  aspect-ratio: 1.5;
+  border-radius: calc(var(--curve) * 0.7);
+}
+.neighbors h3 {
+  margin-top: 5px;
+}
+.neighbors svg {
+  margin-left: auto;
+  margin-right: 14px;
+}
+.directory .between {
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.directory .roomOptions {
+  margin: 0;
+}
+.directory input {
+  width: min(320px, 100%);
+  border-radius: 24px;
+  padding: 12px 18px;
+  font-size: 14px;
+}
+.peopleGrid {
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+}
+.profileCard {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+}
+.profileCard img,
+.brandArt {
+  width: clamp(75px, 8vw, 118px);
+  flex-shrink: 0;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.brandArt {
+  background: var(--mist);
+  font-size: 42px;
+  display: grid;
+  place-items: center;
+  font-weight: 850;
+  color: var(--ink);
+}
+.profileCard h3 {
+  margin-top: 6px;
+}
+.profileCard a {
+  display: inline-flex;
+  margin-top: 12px;
+}
+@media (max-width: 1000px) {
+  .spaceHero {
+    padding: 32px 4%;
+    gap: 4%;
+  }
+  .spaceLinks {
+    margin-top: 19px;
+  }
+  .benefits article,
+  .exhibits article {
+    padding: 18px;
+  }
+  .workshop article {
+    padding: 19px;
+  }
+  .roomArt figcaption {
+    font-size: 11px;
+    padding: 8px 12px;
+    left: 10px;
+    bottom: 10px;
+  }
+  .space .breadcrumb div {
+    gap: 2px;
+  }
+}
+@media (max-width: 760px) {
+  .space .floorInner {
+    width: 90vw;
+    padding-top: 18px;
+  }
+  .space .breadcrumb {
+    margin-bottom: 16px;
+    gap: 12px;
+  }
+  .space .breadcrumb div a {
+    width: 34px;
+    height: 34px;
+  }
+  .space .spaceHero,
+  .space.space0 .spaceHero,
+  .space:is(.space3, .space6) .spaceHero {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+  .space .roomArt,
+  .space:is(.space3, .space6) .roomArt {
+    order: -1;
+    min-height: 0;
+    transform: none;
+    border: none;
+    padding: 0;
+    box-shadow: none;
+  }
+  .space .roomArt img,
+  .space:is(.space3, .space6) .roomArt img {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1.37;
+    position: static;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .space0 .roomArt img,
+  .space7 .roomArt img {
+    border-radius: 40% 40% 0 0 / 35% 35% 0 0;
+  }
+  .space2 .spaceHero {
+    background: var(--paper);
+  }
+  .space .spaceIntro,
+  .space:is(.space3, .space6) .spaceIntro {
+    padding: 24px 20px 26px;
+  }
+  .space .spaceHero h1 {
+    font-size: clamp(29px, 7.55vw, 38px);
+    margin: 13px 0;
+  }
+  .spaceHero p {
+    font-size: 15px;
+  }
+  .spaceIntro small {
+    font-size: 14px;
+  }
+  .spaceLinks {
+    gap: 13px;
+  }
+  .spaceLinks .btn {
+    padding: 12px 16px;
+    font-size: 14px;
+  }
+  .spaceLinks > :not(.btn, .recruit) {
+    font-size: 13px;
+  }
+  .services,
+  .collection,
+  .workshop,
+  .space .chapter,
+  .neighbors {
+    margin-top: 30px;
+  }
+  .workshop,
+  .space .chapter,
+  .benefits,
+  .neighbors {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  .workshop,
+  .space .chapter,
+  .profileCard {
+    padding: 18px;
+  }
+  .space .chapter button {
+    padding: 14px;
+  }
+  .roomOptions button {
+    padding: 9px 14px;
+  }
+  .scheduleBoard article {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .scheduleBoard img {
+    width: 64px;
+  }
+  .scheduleBoard article div {
+    width: calc(100% - 80px);
+  }
+  .exhibits article,
+  .profileCard {
+    gap: 14px;
+  }
+  .space .collection .between {
+    flex-wrap: wrap;
+  }
+  .directory input {
+    width: 100%;
+  }
+  .exhibits article img {
+    width: 32%;
+  }
+  .space .stats {
+    margin: 20px 0;
+  }
+  .neighbors img {
+    max-width: 112px;
+  }
+  .space .chapter p,
+  .space .questions p {
+    font-size: 15px;
+  }
+}

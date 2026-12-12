@@ -169,7 +169,15 @@ function Form({ kind, d }: { kind: string; d: PublicData }) {
               required
               minLength={k === 'contact' ? 5 : 1}
               maxLength={200}
-              placeholder={k === 'link' ? 'https://' : k === 'contact' ? '전화번호 또는 이메일' : ''}
+              placeholder={
+                k === 'link'
+                  ? 'https://'
+                  : k === 'contact'
+                    ? '전화번호 또는 이메일'
+                    : k === 'handle'
+                      ? '@아이디'
+                      : ''
+              }
               type={k === 'link' ? 'url' : ['quantity', 'size'].includes(k) ? 'number' : 'text'}
               min={1}
             />
@@ -217,6 +225,33 @@ function App({ data: original }: { data: PublicData }) {
       document.removeEventListener('click', block, true)
     }
   }, [])
+  useEffect(() => {
+    if (preview || path === '/dashboard' || path === '/login') return
+    let disposed = false,
+      pending = false
+    const refresh = async () => {
+      if (document.hidden || pending) return
+      pending = true
+      try {
+        const { lives, clips } = await api('lives')
+        if (!disposed && Array.isArray(lives) && Array.isArray(clips))
+          update((old) => ({ ...old, lives, clips }))
+      } catch {
+        // Keep the last published schedule during connection interruptions.
+      } finally {
+        pending = false
+      }
+    }
+    const timer = setInterval(refresh, 15000)
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('focus', refresh)
+    return () => {
+      disposed = true
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [preview])
   const floor = path.startsWith('/floor/') ? Number(path.split('/')[2]) : -1
   const c = d.config
   const v2 = floor >= 0 || path === '/v2' || (path !== '/v1' && c.version === 'v2')
@@ -328,7 +363,10 @@ function App({ data: original }: { data: PublicData }) {
         <Tower d={d} open={open} />
       )}
       {panel && (
-        <Modal title={(apply as Row)[panel] || panel} close={() => set('')}>
+        <Modal
+          title={panel === 'LIVE' ? 'LIVE · 숏폼' : (apply as Row)[panel] || panel}
+          close={() => set('')}
+        >
           {panel === '파트너 모집' ? (
             <Recruit open={open} />
           ) : panel === '알림' ? (
@@ -356,3 +394,4 @@ api('public')
   .then((data) => root.render(<App data={data} />))
   .catch(() => root.render(<button onClick={() => location.reload()}>다시 불러오기</button>))
 import './media.css'
+import './spaces.css'

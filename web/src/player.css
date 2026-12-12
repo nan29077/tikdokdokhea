@@ -1,0 +1,171 @@
+.player.hub {
+  display: flex;
+  flex-direction: column;
+  aspect-ratio: 9/17;
+  max-height: 76dvh;
+  background: #15131e;
+  border: 3px solid #fffc;
+  box-shadow:
+    0 16px 54px #080d273b,
+    0 0 0 1px #372a4b1c;
+}
+.hub .playerTabs {
+  display: flex;
+  position: relative;
+  padding: 6px;
+  gap: 6px;
+}
+.playerTabs button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: #dfdce8;
+  font:
+    bold 14px Arial,
+    sans-serif;
+  height: 36px;
+  border-radius: 16px;
+}
+.playerTabs button[aria-pressed='true'] {
+  background: #ff2b5b;
+  color: white;
+}
+.shorts .playerTabs button[aria-pressed='true'] {
+  background: #5cebe4;
+  color: #0f1321;
+}
+.playerTabs i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fff;
+}
+.hubContent {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.hub .playerNav {
+  position: static;
+  transform: none;
+  min-height: 40px;
+  gap: 12px;
+  border-radius: 0;
+}
+.hub .playerNav button {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  cursor: pointer;
+}
+.hub .playerNav button:disabled {
+  cursor: default;
+  opacity: 0.3;
+}
+.hub .playerInfo {
+  padding: 38% 7% 18px;
+  background: linear-gradient(transparent, #100c1cd9 53%, #15131e);
+}
+.hub .playerInfo a,
+.hub .clipMeta a {
+  color: #66fff7;
+  font-weight: 750;
+}
+.hub .liveTag {
+  background: #100a21b0;
+  border-radius: 10px;
+  padding-right: 8px;
+}
+.byline,
+.clipMeta a {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.hub .byline img {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  position: static;
+}
+.shortFrame {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.hub .clipMeta {
+  padding: 8px 12px 2px;
+}
+.hub .clipMeta small {
+  font-size: 11px;
+  color: #bfc0d6;
+}
+.hub .clipMeta h3 {
+  margin: 3px 0;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hub .clipMeta a {
+  font-size: 12px;
+  padding: 5px 0;
+}
+.demoStory {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.demoStory strong {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(transparent, #100717ce);
+  font-weight: 800;
+  font-size: clamp(15px, 1.22vw, 20px);
+  padding: 26% 6px 16px;
+  text-shadow: 0 2px 8px #000b;
+  text-align: center;
+}
+.demoStory span {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  padding: 8px;
+  background: #191228a8;
+  border-radius: 100%;
+}
+.demoStory i {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  background: #5cebe4;
+}
+.emptyChannel {
+  margin: auto;
+  font-size: 13px;
+  text-align: center;
+}
+dialog .hub {
+  margin: auto;
+  max-width: 350px;
+}
+@media (max-height: 680px) {
+  .hub .clipMeta {
+    padding-top: 1px;
+  }
+  .hub .playerTabs button {
+    height: 30px;
+  }
+  .hub .playerNav {
+    min-height: 34px;
+  }
+}

@@ -934,71 +934,6 @@ details p {
   background: var(--ink);
   color: white;
 }
-.floorHero {
-  display: grid;
-  grid-template-columns: 1fr 1.15fr;
-  align-items: center;
-  gap: 6%;
-  padding: 20px 0 42px;
-}
-.floorHero h1 {
-  text-wrap: balance;
-  font-size: clamp(32px, 3.8vw, 60px);
-  letter-spacing: -0.06em;
-  line-height: 1.25;
-  margin: 20px 0;
-}
-.floorHero p {
-  font-size: 18px;
-  margin-bottom: 28px;
-  color: #4a4650;
-}
-.floorHero small,
-.guides small {
-  font-weight: bold;
-  color: var(--ink);
-  font-size: 16px;
-}
-.floorHero figure {
-  position: relative;
-  isolation: isolate;
-}
-.floorHero figure:before {
-  content: '';
-  position: absolute;
-  inset: 4% -2% -2% 4%;
-  border-radius: 130px 130px 28px 28px;
-  border: 1px solid color-mix(in srgb, var(--ink) 32%, transparent);
-  z-index: -1;
-}
-.floorHero img {
-  width: 100%;
-  aspect-ratio: 1.17;
-  box-shadow: 0 16px 50px #38224924;
-  border-radius: 130px 130px 28px 28px;
-}
-.floorHighlight {
-  position: absolute;
-  left: 13%;
-  right: 13%;
-  border-radius: 14px;
-  box-shadow:
-    inset 0 0 0 2px white,
-    2px 2px #ff2858,
-    -2px -2px #25f4ee;
-  background: #ffffff13;
-  pointer-events: none;
-}
-.floorHero figcaption {
-  position: absolute;
-  bottom: 20px;
-  left: 20px;
-  background: #fffcf6ef;
-  border-radius: 25px;
-  padding: 10px 18px;
-  font-size: 14px;
-  font-weight: 700;
-}
 .glyph {
   filter: drop-shadow(-2px -1px #25f4ee) drop-shadow(2px 1px #ff2858);
   margin-right: 7px;
@@ -1090,69 +1025,12 @@ details p {
     margin: 32px auto;
   }
 }
-.roomStrip {
-  height: clamp(110px, 13vw, 190px);
-  background-size: 205% auto;
-  border-radius: 24px;
-  margin: 25px 0;
-  box-shadow: inset 0 0 15px #43292240;
-}
-.guides,
-.listings {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 18px;
-  margin-bottom: 36px;
-}
-.guides article,
-.listings article {
-  border-radius: 22px;
-  background: #fff;
-  padding: 26px;
-  box-shadow: 0 9px 30px #2416380b;
-}
-.guides small {
-  display: flex;
-  justify-content: space-between;
-}
-.guides h3,
-.listings h3 {
-  margin: 14px 0 8px;
-  font-size: 21px;
-}
-.guides p,
-.listings p {
-  color: #59545e;
-}
-.nextFloor {
-  justify-content: center;
-  font-weight: 800;
-  color: var(--ink);
-  padding: 16px;
-}
 .floorPage .actions {
   position: fixed;
   bottom: 25px;
 }
 .floorPage .liveButton {
   display: flex;
-}
-.listings {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-}
-.listings article {
-  display: flex;
-  align-items: center;
-  gap: 22px;
-}
-.listings img {
-  width: 120px;
-  aspect-ratio: 1;
-  border-radius: 18px;
-}
-.listings a {
-  color: var(--ink);
-  font-weight: bold;
 }
 .floorPage .stats {
   justify-content: center;

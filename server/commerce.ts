@@ -32,6 +32,31 @@ const configSchema = z.object({
     )
     .length(15),
 })
+export function publicLives() {
+  return rows(`SELECT l.*,u.name creator,p.id product,p.name productName,p.link productLink,coalesce(nullif(u.custom,''),'/img/a'||u.avatar||'.webp') portrait
+   FROM lives l JOIN campaigns c ON l.campaign=c.id JOIN users u ON c.creator=u.id
+   LEFT JOIN products p ON p.id=c.product AND p.visible=1 AND p.status='승인'
+   WHERE l.visible=1 ORDER BY CASE l.status WHEN '방송 중' THEN 0 WHEN '방송 예정' THEN 1 WHEN '하이라이트' THEN 2 ELSE 3 END,
+   l.priority, CASE WHEN l.status='방송 예정' THEN replace(l.at,'T',' ') END, l.at DESC,l.id DESC`)
+}
+function liveURL(raw: unknown) {
+  const input = str.parse(raw)
+  const parsed = URL.parse(input)
+  check(
+    parsed && parsed.protocol === 'https:' && !parsed.username && !parsed.password && !parsed.port,
+    'TikTok LIVE의 HTTPS 공유 링크를 입력해 주세요.',
+    400,
+  )
+  const { hostname, pathname } = parsed
+  const direct =
+    ['www.tiktok.com', 'tiktok.com', 'm.tiktok.com'].includes(hostname) &&
+    /^\/@[\w.]+\/live\/?$/.test(pathname)
+  const short =
+    (['vt.tiktok.com', 'vm.tiktok.com'].includes(hostname) && /^\/[\w-]+\/?$/.test(pathname)) ||
+    (hostname === 'www.tiktok.com' && /^\/t\/[\w-]+\/?$/.test(pathname))
+  valid(direct || short, 'https://www.tiktok.com/@계정/live 또는 TikTok 공유 링크를 입력해 주세요.')
+  return parsed.origin + pathname
+}
 export function publicData(u?: Row) {
   return {
     user: u || null,
@@ -49,13 +74,14 @@ export function publicData(u?: Row) {
               : [],
           )
       : [],
-    brands: rows("SELECT id,name,bio FROM users WHERE role='brand' AND visible=1"),
+    brands: rows("SELECT id,name,bio,custom FROM users WHERE role='brand' AND visible=1"),
     products: rows(
-      "SELECT p.id,p.name,p.image,p.link,p.info,min(s.price) price FROM products p JOIN current_skus s ON s.product=p.id WHERE p.visible=1 AND p.status='승인' GROUP BY p.id",
+      "SELECT p.id,p.brand,p.name,p.image,p.link,p.info,min(s.price) price FROM products p JOIN current_skus s ON s.product=p.id WHERE p.visible=1 AND p.status='승인' GROUP BY p.id",
     ),
-    lives: rows(
-      'SELECT l.*,u.name creator FROM lives l JOIN campaigns c ON l.campaign=c.id JOIN users u ON c.creator=u.id WHERE l.visible=1 ORDER BY priority,at DESC',
+    creators: rows(
+      "SELECT id,name,bio,avatar,custom FROM users WHERE role='creator' AND visible=1 ORDER BY name",
     ),
+    lives: publicLives(),
   }
 }
 export function dashboard(u: Row) {
@@ -165,12 +191,26 @@ export function change(u: Row, action: string, b: Row) {
     check(c && (admin || c.creator === u.id))
     return c
   }
+  // Authorize both the existing and destination campaigns on edits.
+  function broadcastCampaign(value: unknown) {
+    const c = one(
+      'SELECT c.*,u.agency FROM campaigns c JOIN users u ON u.id=c.creator WHERE c.id=?',
+      id.parse(value),
+    )
+    check(
+      c &&
+        (admin ||
+          (u.role === 'creator' && c.creator === u.id) ||
+          (u.role === 'agency' && c.agency === u.id)),
+    )
+    return c
+  }
   switch (action) {
     case 'profile': {
       const custom = image.parse(b.custom)
       valid(!custom || /^\/(uploads\/[a-f0-9]+|img\/a([1-9]|[1-4]\d|50))\.webp$/.test(custom))
       run(
-        "UPDATE users SET name=?,bio=?,custom=?,visible=CASE WHEN role='brand' THEN 0 ELSE visible END WHERE id=?",
+        "UPDATE users SET name=?,bio=?,custom=?,visible=CASE WHEN role IN ('brand','creator') THEN 0 ELSE visible END WHERE id=?",
         str.max(40).parse(b.name),
         maybe.parse(b.bio),
         custom,
@@ -214,7 +254,11 @@ export function change(u: Row, action: string, b: Row) {
     }
     case 'brand':
       needAdmin()
-      run("UPDATE users SET visible=? WHERE id=? AND role='brand'", b.visible ? 1 : 0, key())
+      run(
+        "UPDATE users SET visible=? WHERE id=? AND role IN ('brand','creator')",
+        b.visible ? 1 : 0,
+        key(),
+      )
       break
     case 'invite': {
       check(u.role === 'agency')
@@ -334,8 +378,55 @@ export function change(u: Row, action: string, b: Row) {
       )
       break
     }
+    case 'commercePost': {
+      const c = broadcastCampaign(b.campaign)
+      valid(c.accepted, '수락된 제휴 상품을 선택해 주세요.')
+      const raw = str.parse(b.post)
+      const post =
+        raw.match(
+          /^https:\/\/(?:www\.|m\.)?tiktok\.com\/@[\w.]+\/video\/(\d{10,24})\/?(?:\?.*)?$/,
+        )?.[1] || raw
+      valid(/^\d{10,24}$/.test(post), 'TikTok 동영상 전체 주소 또는 게시물 숫자 ID를 입력해 주세요.')
+      valid(!one('SELECT 1 FROM lives WHERE post=?', post), '이미 연결된 게시물입니다.')
+      run(
+        "INSERT INTO lives(campaign,title,at,status,image,link,post,visible,priority,test) VALUES(?,?,datetime('now','+9 hours'),'하이라이트','','',?,?,1,?)",
+        c.id,
+        str.parse(b.title),
+        post,
+        admin && b.visible ? 1 : 0,
+        demo ? 1 : 0,
+      )
+      break
+    }
+    case 'onAir': {
+      const live = one('SELECT * FROM lives WHERE id=?', key())
+      check(live)
+      const c = broadcastCampaign(live.campaign)
+      valid(live.visible && c.accepted, '관리자가 공개한 제휴 방송을 선택해 주세요.')
+      const status = z.enum(['방송 중', '종료']).parse(b.status)
+      if (status === '방송 중') {
+        valid(['방송 예정', '방송 중'].includes(live.status), '예정된 방송을 선택해 주세요.')
+        const link = liveURL(b.link)
+        const other = one(
+          "SELECT 1 FROM lives l JOIN campaigns c ON c.id=l.campaign WHERE c.creator=? AND l.status='방송 중' AND l.visible=1 AND l.id!=?",
+          c.creator,
+          live.id,
+        )
+        valid(!other, '현재 방송을 종료한 뒤 시작해 주세요.')
+        run(
+          "UPDATE lives SET status=?,link=?,at=CASE WHEN status='방송 예정' THEN datetime('now','+9 hours') ELSE at END WHERE id=?",
+          status,
+          link,
+          live.id,
+        )
+      } else {
+        valid(live.status === '방송 중', '방송 중인 편성만 종료할 수 있습니다.')
+        run('UPDATE lives SET status=? WHERE id=?', status, live.id)
+      }
+      break
+    }
     case 'live': {
-      const c = campaign()
+      const c = broadcastCampaign(b.campaign)
       valid(c.accepted, '수락한 제휴만 편성할 수 있습니다.')
       const l = z
         .object({
@@ -357,21 +448,16 @@ export function change(u: Row, action: string, b: Row) {
         l.at,
         l.status,
         l.image,
-        l.link,
+        l.link ? liveURL(l.link) : '',
         l.post,
         admin && b.visible ? 1 : 0,
-        l.priority,
+        admin ? l.priority : 1,
         demo || b.test ? 1 : 0,
       ]
       if (b.id) {
-        check(
-          admin ||
-            one(
-              'SELECT 1 FROM lives l JOIN campaigns c ON c.id=l.campaign WHERE l.id=? AND c.creator=? AND l.visible=0',
-              key(),
-              u.id,
-            ),
-        )
+        const original = one('SELECT campaign,visible FROM lives WHERE id=?', key())
+        check(original && (admin || !original.visible))
+        broadcastCampaign(original.campaign)
         run(
           'UPDATE lives SET campaign=?,title=?,at=?,status=?,image=?,link=?,post=?,visible=?,priority=?,test=? WHERE id=?',
           ...fields,

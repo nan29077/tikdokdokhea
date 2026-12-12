@@ -25,7 +25,10 @@ import {
 import { api, avatar, labels, Logo, Modal, money } from './shared'
 import { type PublicData, type Row, roles, statuses } from './catalog'
 import { Editor, ImageField } from './editor'
+import { TikTokPanel } from './tiktok'
 import './dashboard.css'
+import './navigation.css'
+import './dashboard-mobile.css'
 const pages: Record<string, [string, typeof Menu]> = {
   home: ['운영 현황', LayoutDashboard],
   apply: ['모집 신청', ClipboardList],
@@ -48,6 +51,17 @@ const nav: Record<string, string[]> = {
   brand: ['home', 'products', 'live', 'orders', 'money', 'profile'],
   agency: ['home', 'team', 'training', 'offers', 'products', 'live', 'money', 'profile'],
   creator: ['home', 'offers', 'products', 'training', 'live', 'money', 'connect', 'profile'],
+}
+// 760px 이하 하단 탭. 역할별로 자주 쓰는 4개 메뉴만 둡니다.
+const tabs: Record<string, string[]> = {
+  admin: ['home', 'apply', 'live', 'orders'],
+  brand: ['home', 'products', 'orders', 'money'],
+  agency: ['home', 'team', 'live', 'money'],
+  creator: ['home', 'offers', 'live', 'connect'],
+}
+const tabNames: Record<string, string> = {
+  home: '현황', apply: '신청', live: '라이브', orders: '주문', products: '상품',
+  money: '정산', team: '팀', offers: '제휴', connect: 'TikTok',
 }
 type Options = (string | [string | number, string])[]
 type Field = [string, string, (string | Options)?, any?]
@@ -86,6 +100,7 @@ function DialogForm({
           }
         }}
       >
+        {task.action==='onAir'&&task.base.status==='방송 중'&&<p>실제 방송을 시작한 뒤 링크를 확인하거나 공유 주소를 입력해 주세요. 확인을 누르면 메인에 방송 중으로 표시됩니다.</p>}
         {task.fields.map(([k, n, t = 'text', v]) => {
           const value = v ?? task.base[k] ?? ''
           const optional = n.includes('선택')
@@ -209,7 +224,7 @@ function Profile({ u, run }: { u: Row; run: (a: string, b: Row) => void }) {
         소개
         <textarea value={bio} onChange={(e) => edit(e.target.value)} />
       </label>
-      {u.role === 'brand' && <p>수정 후 쇼룸에 다시 공개하려면 관리자 확인이 필요합니다.</p>}
+      {['brand','creator'].includes(u.role) && <p>수정 후 쇼룸에 다시 공개하려면 관리자 확인이 필요합니다.</p>}
       <button className="solid" onClick={() => run('profile', { name, custom, bio })}>
         프로필 저장
       </button>
@@ -281,12 +296,11 @@ export default function Dashboard({ d }: { d: PublicData }) {
     ['campaign', '제휴 상품 · 크리에이터', options(campaigns.filter((x) => x.accepted))],
     ['title', '방송명'],
     ['at', '방송 시간 (한국)', 'datetime-local'],
-    ['status', '상태', statuses],
+    ['status', '상태', admin?statuses:['방송 예정','하이라이트']],
     ['image', '방송 썸네일', 'image'],
     ['link', '공식 TikTok LIVE URL (선택)', 'url'],
     ['post', '게시물 숫자 ID (선택)'],
-    ['priority', '노출 순서', 'number'],
-    ['test', '시연 방송', 'checkbox'],
+    ...(admin ? [['priority','노출 순서','number'],['test','시연 방송','checkbox']] as Field[] : []),
   ]
   if (admin) liveFields.push(['visible', '공개', 'checkbox'])
   const sum = (k: string) => items.reduce((s, x) => s + (x[k] || 0), 0)
@@ -462,10 +476,10 @@ export default function Dashboard({ d }: { d: PublicData }) {
       details={(x) => (
         <>
           <p>
-            {x.visible ? '공개' : '비공개'} · {x.test ? '시연' : '관리자 확인'} · 순서 {x.priority} ·{' '}
+            {x.visible ? '공개' : '비공개'} · {x.test ? '시연' : '수동 편성'} · 순서 {x.priority} ·{' '}
             {x.link}
           </p>
-          {(admin || (creator && !x.visible)) &&
+          {(admin || ((creator || agency) && !x.visible)) &&
             action('방송 수정', 'live', { ...x, at: x.at.replace(' ', 'T').slice(0, 16) }, liveFields)}
         </>
       )}
@@ -564,7 +578,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
                 <>
                   <p>{x.bio || '등록된 소개가 없습니다.'}</p>
                   {admin &&
-                    x.role === 'brand' &&
+                    ['brand','creator'].includes(x.role) &&
                     action(x.visible ? '쇼룸 비공개' : '쇼룸 공개', 'brand', {
                       id: x.id,
                       visible: !x.visible,
@@ -656,7 +670,27 @@ export default function Dashboard({ d }: { d: PublicData }) {
       case 'live':
         return (
           <>
-            {(admin || creator) && action('방송 등록', 'live', { priority: 1 }, liveFields)}
+            {(admin || creator || agency) && <>
+              <div className="broadcastDesk">
+                <div><h3><Radio size={19}/> TikTok LIVE</h3>
+                <p>공개된 편성에 틱톡 공유 링크를 입력하면 메인에 방송 중으로 표시됩니다. 방송이 끝나면 종료를 눌러 주세요.</p></div>
+                <div>{action('방송 등록','live',{priority:1},liveFields)}
+                 {action('숏폼 커머스 등록','commercePost',{},[
+                   liveFields[0],['title','숏폼 제목'],['post','TikTok 동영상 주소 또는 게시물 숫자 ID'],
+                   ...(admin?[['visible','공개','checkbox']] as Field[]:[])
+                 ])}</div>
+              </div>
+              <div className="liveQueue">
+                {lives.filter(x=>x.visible&&['방송 예정','방송 중'].includes(x.status)).map(x=><article key={x.id}>
+                <img src={x.image||'/img/hero-m.webp'} alt=""/>
+                <div><strong>{x.title}</strong><p>{x.person} · {x.status}{x.test?' · 시연':''}</p></div>
+                <div className="goLive">{action(x.status==='방송 중'?'링크 변경':'LIVE 링크 입력','onAir',{id:x.id,status:'방송 중',link:x.link || x.suggestedLink || ''},[['link','TikTok LIVE 공유 링크','url']])}
+                {x.status==='방송 중'&&action('방송 종료','onAir',{id:x.id,status:'종료'})}</div>
+                </article>)}
+              </div>
+              {!admin&&<p>신규 편성은 관리자 공개 후 시작할 수 있습니다. {agency?'소속 크리에이터의 수락된 제휴만 선택할 수 있습니다.':''}</p>}
+            </>}
+            {creator&&<a className="shortConnect" href="#connect">일반 숏폼 등록 · TikTok 계정 연동 <ArrowUpRight size={16}/></a>}
             {liveList}
           </>
         )
@@ -695,8 +729,10 @@ export default function Dashboard({ d }: { d: PublicData }) {
         )
       case 'connect':
         return (
+          <>
+          <TikTokPanel d={d} notify={notify} />
           <section className="stack">
-            <h3>계정 연동 · TikTok Login Kit</h3>
+            <h3>로그인 연결 상태 · TikTok Login Kit</h3>
             <p>
               {active ? '연결됨' : tiktok ? '만료' : '연결 대기'} · 권한 {tiktok?.scope || '없음'} ·
               마지막 연결 {tiktok?.updated || '없음'}
@@ -740,6 +776,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
             <h3>LIVE · 게시물</h3>
             <p>관리자 상태 표시 · 공식 링크와 게시물 플레이어 사용</p>
           </section>
+          </>
         )
       case 'logs':
         return (
@@ -767,8 +804,8 @@ export default function Dashboard({ d }: { d: PublicData }) {
       {mobile && <button className="veil" aria-label="닫기" onClick={() => show(false)} />}
       <aside className={mobile ? 'open' : ''}>
         <Logo />
-        <a href="#profile" className="identity">
-          <img src={avatar(u)} alt="" />
+        <a href="#profile" className="identity" onClick={()=>show(false)}>
+          <img src={avatar(u)} alt={u.name+' 프로필'} />
           <div>
             <strong>{u.name}</strong>
             <small>
@@ -776,7 +813,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
             </small>
           </div>
         </a>
-        <nav>
+        <nav aria-label="운영 메뉴">
           {nav[role].map((k) => {
             const [name, Icon] = pages[k]
             return (
@@ -810,7 +847,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
       </aside>
       <div className="workspace">
         <div className="heading">
-          <button aria-label="대시보드 메뉴" onClick={() => show(!mobile)}>
+          <button aria-expanded={mobile} aria-label="대시보드 메뉴" onClick={() => show(!mobile)}>
             <Menu />
           </button>
           <h1>{pages[page][0]}</h1>
@@ -822,6 +859,21 @@ export default function Dashboard({ d }: { d: PublicData }) {
           {content()}
         </div>
       </div>
+      <nav className="tabbar" aria-label="빠른 메뉴">
+        {tabs[role].filter((k) => nav[role].includes(k)).map((k) => {
+          const Icon = pages[k][1]
+          return (
+            <a key={k} href={'#' + k} aria-label={pages[k][0]} className={page === k ? 'chosen' : ''} aria-current={page === k ? 'page' : undefined}>
+              <Icon size={20} />
+              <span>{tabNames[k]}</span>
+            </a>
+          )
+        })}
+        <button aria-expanded={mobile} onClick={() => show(true)}>
+          <Menu size={20} />
+          <span>전체 메뉴</span>
+        </button>
+      </nav>
       {message && (
         <div role="status" className="toast">
           {message}

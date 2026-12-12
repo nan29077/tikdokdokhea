@@ -412,51 +412,11 @@
     height: 33px;
     font-size: 12px;
   }
-  .floorHero {
-    display: flex;
-    flex-direction: column-reverse;
-    align-items: stretch;
-    gap: 24px;
-  }
-  .floorHero img {
-    aspect-ratio: 1.45;
-    border-radius: 54px 54px 18px 18px;
-  }
-  .floorHighlight {
-    left: 21%;
-    right: 21%;
-  }
-  .floorHero figcaption {
-    font-size: 12px;
-    bottom: 12px;
-    left: 12px;
-    padding: 6px 10px;
-  }
-  .floorHero h1 {
-    margin: 14px 0;
-  }
-  .floorHero p {
-    font-size: 16px;
-  }
-  .guides {
-    grid-template-columns: 1fr;
-  }
   .floorPage .actions {
     position: static;
     display: flex;
     justify-content: center;
     margin-top: 16px;
-  }
-  .listings article {
-    padding: 14px;
-    gap: 15px;
-  }
-  .listings img {
-    width: 30%;
-  }
-  .roomStrip {
-    min-height: 80px;
-    height: 19vw;
   }
   .floorPage .stats {
     gap: 5vw;

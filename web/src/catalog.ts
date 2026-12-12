@@ -64,10 +64,10 @@ export const floors = [
   ],
   [
     '5F',
-    '브랜드 쇼룸',
-    '브랜드 쇼룸',
+    '브랜드·크리에이터',
+    '브랜드·크리에이터',
     '각자의 색을 가진 파트너들',
-    '라이브에서 만날 수 있는 제휴 브랜드를 소개합니다.',
+    '라이브를 함께 만드는 브랜드와 틱톡 크리에이터를 만나 보세요.',
     '발견|머무는 눈길을 만드는 제품의 첫인상을 소개해요.',
     '경험|실제 사용 장면을 통해 브랜드의 가치를 전해요.',
     '연결|시청자 질문을 모아 다음 캠페인에 반영해요.',
@@ -183,6 +183,8 @@ export type PublicData = {
   config: Config
   products: Row[]
   brands: Row[]
+  creators: Row[]
+  clips: Row[]
   lives: Row[]
   user: Row | null
   demo: boolean

@@ -9,10 +9,8 @@ import {
   MessageCircle,
   Radio,
   ArrowDown,
-  CalendarDays,
   AudioLines,
   Building2,
-  Clapperboard,
   GraduationCap,
   ShoppingBag,
   Mic,
@@ -23,7 +21,10 @@ import {
 } from 'lucide-react'
 import { apply, floors, themes, titles, docs, type Row, type PublicData } from './catalog'
 import { Guide } from './guide'
-import { money, Glyph } from './shared'
+import { Glyph } from './shared'
+import { Inside, roomAlt, roomFile, interiors } from './spaces'
+import { Live } from './Player'
+export { Live }
 type Props = { d: PublicData; open: (p: string) => void }
 export function Recruit({ open, only }: { open: Props['open']; only?: string }) {
   return (
@@ -254,68 +255,6 @@ export function Slides({ d, open }: Props) {
     </>
   )
 }
-export function Live({ d }: { d: PublicData }) {
-  const [j, select] = useState(0),
-    l = d.lives[j]
-  if (!l)
-    return (
-      <div className="emptyLive">
-        <Radio />
-        다음 방송을 준비 중입니다.
-      </div>
-    )
-  const post = l.post && ['종료', '하이라이트'].includes(l.status)
-  const url = post ? 'https://www.tiktok.com/player/v1/' + l.post : l.link || d.config.link
-  return (
-    <article className="player">
-      {post ? (
-        <iframe loading="lazy" title={l.title} src={url + '?autoplay=0&muted=1'} allowFullScreen />
-      ) : (
-        <>
-          <img src={l.image || '/img/hero-m.webp'} alt="" />
-          <div className="playerInfo">
-            <small>@{l.creator}</small>
-            <h3>{l.title}</h3>
-            <span>
-              <CalendarDays size={15} />
-              {l.at.replace('T', ' ').slice(0, 16)}
-            </span>
-            {url ? (
-              <a target="_blank" rel="noreferrer" href={url}>
-                {l.status === '종료' ? 'TikTok 채널 보기' : '틱톡에서 라이브 보기'}
-                <ArrowUpRight size={16} />
-              </a>
-            ) : (
-              <p>{l.status === '종료' ? '다음 방송을 확인해 주세요' : '공식 링크 등록 대기'}</p>
-            )}
-          </div>
-        </>
-      )}
-      <div className="liveTag">
-        <b>
-          <AudioLines size={15} />
-          LIVE
-        </b>
-        {l.status}
-        {l.test ? ' · 시연' : ''}
-      </div>
-      {d.lives.length > 1 && (
-        <div className="playerNav">
-          <button
-            aria-label="이전 방송"
-            onClick={() => select((j + d.lives.length - 1) % d.lives.length)}
-          >
-            <ChevronLeft size={17} />
-          </button>
-          {j + 1} / {d.lives.length}
-          <button aria-label="다음 방송" onClick={() => select((j + 1) % d.lives.length)}>
-            <ChevronRight size={17} />
-          </button>
-        </div>
-      )}
-    </article>
-  )
-}
 function Actions({ open }: { open: Props['open'] }) {
   return (
     <div className="actions">
@@ -330,6 +269,30 @@ function Actions({ open }: { open: Props['open'] }) {
   )
 }
 const widths = [48, 50, 42, 47, 44, 43, 44, 39, 39, 39, 40, 39, 41, 43, 41]
+// Keep the roof, entrance and all vertical hit areas in place. Only the side scenery expands.
+function Facade({ src, width, name }: { src: string; width: number; name: string }) {
+  const mid = width + 2,
+    side = (100 - mid) / 2
+  return (
+    <div className="facade">
+      {['left', 'center', 'right'].map((area, i) => (
+        <div key={area}>
+          <img
+            className={i === 1 ? 'land' : 'street'}
+            src={src}
+            alt={i === 1 ? name : ''}
+            style={{
+              width: 10000 / (i === 1 ? mid : side) + '%',
+              objectFit: 'fill',
+              left: ['0', '50%', '100%'][i],
+              transform: 'translateX(' + -50 * i + '%)',
+            }}
+          />
+        </div>
+      ))}
+    </div>
+  )
+}
 export function Tower({ d, open }: Props) {
   const [focus, hover] = useState(-1)
   const [narrow, resize] = useState(() => matchMedia('(max-width:760px)').matches)
@@ -345,14 +308,23 @@ export function Tower({ d, open }: Props) {
   return (
     <main
       className={'tower ' + (t > 12 ? 'animated' : '')}
-      style={{ '--width': widths[t - 1] + '%' } as CSSProperties}
+      style={
+        {
+          '--width': widths[t - 1] + '%',
+          '--facadeRatio': (widths[t - 1] + 2) / widths[t - 1],
+        } as CSSProperties
+      }
     >
       <div className="scene">
-        <img
-          className="land"
-          src={narrow ? '/img/t' + t + '-small.webp' : c.building || '/img/t' + t + '.webp'}
-          alt={narrow ? '' : themes[t - 1][0]}
-        />
+        {narrow ? (
+          <img className="land" src={'/img/t' + t + '-small.webp'} alt="" />
+        ) : (
+          <Facade
+            width={widths[t - 1]}
+            src={c.building || '/img/t' + t + '.webp'}
+            name={themes[t - 1][0]}
+          />
+        )}
         {narrow && (
           <img className="portrait" src={c.mobile || '/img/t' + t + '-m.webp'} alt={themes[t - 1][0]} />
         )}
@@ -409,12 +381,25 @@ const icons = [Mic, Store, Handshake, Sparkles, ShoppingBag, GraduationCap, Came
 export function Floor({ index: i, d, open }: Props & { index: number }) {
   const [no, title, , head, desc, ...parts] = floors[i]
   const t = d.config.theme,
-    [name, , , bg, street] = themes[t - 1],
+    name = themes[t - 1][0],
     Icon = icons[i]
-  const pos = d.config.positions[t - 1]
-  const photo = d.config.building || '/img/t' + t + '.webp'
+  const photo = roomFile(t, i)
+  const cta = [
+    '',
+    '',
+    '',
+    '파트너 만나기',
+    '상품 둘러보기',
+    '수업 미리보기',
+    '방송 일정 보기',
+    '파트너 모집',
+  ][i]
+  useEffect(() => {
+    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView()
+    document.title = title + ' · ' + name + ' | 틱+똑똑해'
+  }, [title, name])
   return (
-    <main className="floorPage">
+    <main className={'floorPage space space' + i + ' theme' + t}>
       <div className="floorInner">
         <div className="between breadcrumb">
           <a href="/v2">
@@ -429,96 +414,65 @@ export function Floor({ index: i, d, open }: Props & { index: number }) {
             ))}
           </div>
         </div>
-        <div className="floorHero">
-          <div>
+        <section className="spaceHero">
+          <div className="spaceIntro">
             <small>
-              <Icon size={18} /> {no} &nbsp; {title}
+              <Icon size={18} /> {no} <i /> {title}
             </small>
             <h1>{head}</h1>
             <p>{desc}</p>
-            <Recruit only={parts[3]} open={open} />
+            <div className="spaceLinks">
+              {i < 3 ? (
+                <Recruit only={parts[3]} open={open} />
+              ) : i === 7 ? (
+                <button className="btn" onClick={() => open('파트너 모집')}>
+                  {cta}
+                  <ArrowUpRight size={18} />
+                </button>
+              ) : (
+                <a href="#visit" className="btn">
+                  {cta}
+                  <ArrowDown size={17} />
+                </a>
+              )}
+              {i === 0 && (
+                <a href="/floor/3?view=creators#visit">
+                  크리에이터 보기 <ArrowUpRight size={16} />
+                </a>
+              )}
+              {i === 6 && (
+                <button onClick={() => open('LIVE')}>
+                  LIVE · 숏폼 <Radio size={16} />
+                </button>
+              )}
+            </div>
           </div>
-          <figure>
-            <img src={photo} alt={name} />
-            <span
-              aria-hidden
-              className="floorHighlight"
-              style={{ top: pos[i] + '%', height: pos[i + 1] - pos[i] + '%' }}
-            />
+          <figure className="roomArt">
+            <img src={photo} alt={roomAlt(t, i)} fetchPriority="high" />
             <figcaption>
-              <Glyph />
-              {street} · {no}
+              <Glyph /> {name} · {interiors[i]}
             </figcaption>
           </figure>
-        </div>
-        {i === 7 && <Stats d={d} />}
-        {i === 6 && (
-          <div className="listings">
-            {d.lives.length ? (
-              d.lives.map((l) => (
-                <article key={l.id}>
-                  <img src={l.image || '/img/hero-m.webp'} alt="" />
-                  <div>
-                    <small>
-                      {l.status} {l.test ? ' · 시연' : ''}
-                    </small>
-                    <h3>{l.title}</h3>
-                    <p>
-                      {l.at.replace('T', ' ')} · {l.creator}
-                    </p>
-                    {l.post ? (
-                      <a href={'https://www.tiktok.com/player/v1/' + l.post}>하이라이트 보기 ↗</a>
-                    ) : (
-                      l.link && <a href={l.link}>라이브 보기 ↗</a>
-                    )}
-                  </div>
-                </article>
-              ))
-            ) : (
-              <p>방송을 준비 중입니다.</p>
-            )}
-          </div>
-        )}
-        {[3, 4].includes(i) && (
-          <div className="listings">
-            {(i === 3 ? d.brands : d.products).map((x) => (
-              <article key={x.id}>
-                <img src={x.image || photo} alt="" />
-                <div>
-                  <h3>{x.name}</h3>
-                  <p>{x.bio || x.info}</p>
-                  {x.price && <b>{money(x.price)}</b>} {x.link && <a href={x.link}>TikTok Shop ↗</a>}
-                </div>
-              </article>
-            ))}
-            {!(i === 3 ? d.brands : d.products).length && <p>공개 준비 중입니다.</p>}
-          </div>
-        )}
-        <div
-          className="roomStrip"
-          style={{
-            backgroundImage: 'url("' + photo + '")',
-            backgroundPosition: 'center ' + (pos[i] + pos[i + 1]) / 2 + '%',
-          }}
-        />
-        <div className="guides">
-          {parts.slice(0, 3).map((p, j) => (
-            <article key={p}>
-              <small>
-                0{j + 1} <Sparkles size={16} />
-              </small>
-              <h3>
-                {p.split('|')[0]} {i === 6 && j === 2 && d.config.studio}
-              </h3>
-              <p>{p.split('|')[1]}</p>
-            </article>
-          ))}
+        </section>
+        <div id="visit">
+          {i === 7 && <Stats d={d} />}
+          <Inside index={i} d={d} open={open} />
         </div>
         <Guide index={i} open={open} />
-        <a className="nextFloor" href={'/floor/' + ((i + 1) % 8)}>
-          <Glyph /> 다음 공간 &nbsp; {floors[(i + 1) % 8][0]} · {floors[(i + 1) % 8][1]}{' '}
-          <ArrowRight size={20} />
-        </a>
+        <div className="neighbors">
+          {[(i + 7) % 8, (i + 1) % 8].map((other, j) => (
+            <a key={other} href={'/floor/' + other}>
+              <img src={roomFile(t, other)} loading="lazy" alt="" />
+              <div>
+                <small>
+                  {j ? '다음 공간' : '이전 공간'} · {floors[other][0]}
+                </small>
+                <h3>{interiors[other]}</h3>
+              </div>
+              <ArrowUpRight size={23} />
+            </a>
+          ))}
+        </div>
       </div>
       <Footer open={open} />
       <Actions open={open} />

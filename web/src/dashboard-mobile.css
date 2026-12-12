@@ -1,0 +1,303 @@
+/* 대시보드 모바일 전용 배치. 760px 이하에서 목록을 카드로, 동작을 큰 터치 버튼으로 바꿉니다.
+   PC 배치는 dashboard.css가 담당합니다. */
+.tabbar {
+  display: none;
+}
+@media (max-width: 940px) {
+  .dash .heading {
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    margin: -22px -4vw 16px;
+    padding: 12px 4vw;
+    background: #f6f6fbe8;
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid #ebeaf2;
+  }
+  .dash .heading button {
+    width: 40px;
+    height: 40px;
+    display: grid;
+    place-items: center;
+    border-radius: 12px;
+  }
+  .dash .heading h1 {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dash .heading mark {
+    flex: none;
+  }
+  .workspace {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+  .tabbar {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 9;
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    background: #fffffff2;
+    backdrop-filter: blur(14px);
+    border-top: 1px solid #ebeaf2;
+  }
+  .dash .tabbar a,
+  .dash .tabbar button {
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+    padding: 7px 2px;
+    min-height: 52px;
+    border-radius: 12px;
+    color: #77768a;
+    font-size: 11px;
+    font-weight: 650;
+    background: none;
+    border: 0;
+    margin: 0;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .dash .tabbar .chosen {
+    color: var(--ink);
+    background: #f1edff;
+  }
+  .dash .toast {
+    bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 760px) {
+  /* 입력창 글자 16px: iOS 자동 확대를 막습니다. */
+  .dash input,
+  .dash select,
+  .dash textarea {
+    font-size: 16px;
+  }
+  .dash .area > button,
+  .dash .area > .stack > button {
+    min-height: 46px;
+  }
+  .dash .area > button {
+    width: calc(50% - 6px);
+  }
+  .dash .area > button:only-of-type {
+    width: 100%;
+  }
+
+  /* 목록: 테두리 상자 대신 한 건씩 떨어진 카드 */
+  .dash .records {
+    background: none;
+    border: 0;
+    padding: 0;
+  }
+  .dash .records .toolbar {
+    position: sticky;
+    top: 64px;
+    z-index: 4;
+    margin: 0 -4vw 10px;
+    padding: 8px 4vw;
+    background: #f6f6fbf0;
+    flex-wrap: nowrap;
+  }
+  .dash .records .toolbar > svg {
+    display: none;
+  }
+  .dash .records .toolbar input {
+    min-height: 44px;
+    border-radius: 12px;
+  }
+  .dash .records .toolbar select {
+    min-height: 44px;
+    max-width: 112px;
+    border-radius: 12px;
+  }
+  .dash .records .toolbar small {
+    flex: none;
+  }
+  .dash .record {
+    border: 1px solid #ebeaf2;
+    border-radius: 18px;
+    background: white;
+    margin-bottom: 10px;
+    padding: 0 14px;
+    box-shadow: 0 4px 16px #2a225008;
+    transition: border-color 0.15s;
+  }
+  .dash .record[open] {
+    border-color: #cfc3f3;
+    box-shadow: 0 8px 24px #4b2fa014;
+  }
+  .dash .record summary {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 12px;
+    align-items: center;
+    padding: 14px 24px 14px 0;
+    min-height: 0;
+    font-size: 14px;
+  }
+  .dash .record summary:not(:has(> img)) > :nth-child(even):not(svg) {
+    justify-self: end;
+    text-align: right;
+  }
+  .dash .record summary > strong:first-child {
+    font-size: 15px;
+  }
+  .dash .record summary > svg {
+    top: 16px;
+    color: #a3a1b5;
+  }
+  /* 이미지가 있는 카드는 썸네일 왼쪽, 내용 오른쪽 */
+  .dash .record summary:has(> img) {
+    grid-template-columns: 76px minmax(0, 1fr);
+    gap: 4px 14px;
+  }
+  .dash .record summary:has(> img) > img {
+    grid-row: 1 / span 4;
+    width: 76px;
+    height: 76px;
+    object-fit: cover;
+    border-radius: 14px;
+    align-self: start;
+  }
+  .dash .record summary:has(> img) > :not(img):not(svg) {
+    grid-column: 2;
+    justify-self: start;
+    text-align: left;
+  }
+  .dash .record summary mark {
+    font-size: 12px;
+    padding: 4px 9px;
+  }
+  .dash .recordBody {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 -4px 14px;
+    padding: 12px;
+    line-height: 1.6;
+    font-size: 13px;
+    border-radius: 14px;
+  }
+  .dash .recordBody > :not(button) {
+    flex-basis: 100%;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .dash .recordBody > p + p {
+    padding-top: 6px;
+    border-top: 1px dashed #e3e0ee;
+  }
+  .dash .area .recordBody button {
+    flex: 1 1 calc(50% - 8px);
+    min-height: 44px;
+    margin: 0;
+  }
+  .dash .records > button {
+    width: 100%;
+    min-height: 46px;
+  }
+  .dash .noData {
+    background: white;
+    border: 1px dashed #dedde7;
+    border-radius: 18px;
+  }
+
+  /* 요약 수치: 2열 카드 유지, 글자 크기만 정리 */
+  .dash .metrics article {
+    border-radius: 16px;
+  }
+
+  /* 라이브 편성 대기열 */
+  .dash .broadcastDesk {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .dash .liveQueue {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .dash .liveQueue article {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 10px 12px;
+    align-items: center;
+    padding: 12px;
+    border: 1px solid #ebeaf2;
+    border-radius: 18px;
+    background: white;
+  }
+  .dash .liveQueue article > img {
+    width: 64px;
+    height: 64px;
+    object-fit: cover;
+    border-radius: 14px;
+  }
+  .dash .liveQueue p {
+    margin: 2px 0 0;
+    font-size: 13px;
+  }
+  .dash .liveQueue .goLive {
+    grid-column: 1 / -1;
+    display: flex;
+    gap: 8px;
+  }
+  .dash .area .liveQueue .goLive button {
+    flex: 1;
+    min-height: 44px;
+    margin: 0;
+  }
+
+  /* 양식 대화상자: 화면 아래에서 올라오는 시트 */
+  .dash dialog {
+    width: 100vw;
+    max-width: 100vw;
+    max-height: 92dvh;
+    margin: auto 0 0;
+    border-radius: 24px 24px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .dash dialog .inside {
+    padding: 20px 18px 24px;
+  }
+  .dash dialog .inside > .between {
+    position: sticky;
+    top: -20px;
+    z-index: 1;
+    margin: -20px -18px 14px;
+    padding: 16px 18px 12px;
+    background: white;
+    border-bottom: 1px solid #f0eff5;
+  }
+  .dash dialog input,
+  .dash dialog select {
+    min-height: 46px;
+  }
+  .dash dialog .btn.primary {
+    position: sticky;
+    bottom: 0;
+    width: 100%;
+    min-height: 50px;
+    justify-content: center;
+    box-shadow: 0 -10px 20px #fff;
+  }
+
+  /* 프로필 */
+  .dash .profile .toolbar {
+    flex-wrap: nowrap;
+  }
+  .dash .profile > .solid {
+    width: 100%;
+    min-height: 48px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dash .record {
+    transition: none;
+  }
+}

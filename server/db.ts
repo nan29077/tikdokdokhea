@@ -78,6 +78,23 @@ INSERT INTO items(oid,sku,terms,campaign,qty,status,payment,actual) VALUES(1,1,1
         i,
       )
   })
+// Seed the two public demo profiles once, including existing demo installations.
+if (demo && !one("SELECT name FROM sqlite_master WHERE name='demo_directory_v1'")) {
+  transaction(() => {
+    db.exec('CREATE TABLE demo_directory_v1(applied TEXT DEFAULT CURRENT_TIMESTAMP)')
+    run('INSERT INTO demo_directory_v1 DEFAULT VALUES')
+    for (const [uid, bio] of [
+      [3, '뷰티 · 피부 표현과 립 컬러를 직접 비교해요.'],
+      [5, '라이프스타일 · 일상에 어울리는 컬러를 소개해요.'],
+    ] as const) {
+      run(
+        "UPDATE users SET visible=1,bio=? WHERE id=? AND role='creator' AND bio='' AND custom IS NULL",
+        bio,
+        uid,
+      )
+    }
+  })
+}
 export const config = (draft = 0) =>
   JSON.parse(
     one('SELECT settings FROM revisions WHERE draft=? ORDER BY id DESC LIMIT 1', draft)?.settings ||

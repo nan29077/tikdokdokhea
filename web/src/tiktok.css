@@ -1,0 +1,221 @@
+.tiktokPanel {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+.tkCard {
+  background: white;
+  border: 1px solid #ebeaf2;
+  border-radius: 20px;
+  padding: 22px;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.tkHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.tkCard h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 17px;
+}
+.tkCard p {
+  margin: 0;
+  line-height: 1.6;
+}
+.dash .tkCard mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.dash .tkCard mark.ok {
+  background: #defaf3;
+  color: #0b7a64;
+}
+.tkRow {
+  display: flex;
+  gap: 8px;
+}
+.tkRow input {
+  flex: 1;
+  min-width: 0;
+}
+.dash .area .tkRow button {
+  margin: 0;
+  flex: none;
+}
+.tkLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tkLinks a,
+.tkButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 13px;
+  border-radius: 11px;
+  border: 1px solid #dedde7;
+  font-size: 14px;
+  font-weight: 650;
+  color: #504663;
+}
+.tkButton {
+  background: #111;
+  color: white;
+  border-color: #111;
+  width: fit-content;
+}
+.tkOfficial {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 14px;
+  background: #f7f7fb;
+}
+.tkClips {
+  display: grid;
+  gap: 10px;
+}
+.tkClips article {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 8px;
+  border: 1px solid #eeedf4;
+  border-radius: 14px;
+}
+.tkClips article.hidden {
+  opacity: 0.55;
+}
+.tkClips .cover {
+  width: 56px;
+  aspect-ratio: 9/16;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #1b1726;
+  color: #25f4ee;
+  display: grid;
+  place-items: center;
+}
+.tkClips .cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tkClips strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 14px;
+}
+.tkClips small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+}
+.tkActions {
+  display: flex;
+  gap: 4px;
+}
+.dash .area .tkActions button {
+  margin: 0;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+}
+.tkScope,
+.tkAccounts {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 10px;
+}
+.tkScope li {
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  gap: 8px;
+  align-items: start;
+}
+.tkScope li > svg {
+  width: 24px;
+  height: 24px;
+  padding: 4px;
+  border-radius: 50%;
+}
+.tkScope .ok > svg {
+  background: #defaf3;
+  color: #0b7a64;
+}
+.tkScope .no > svg {
+  background: #ffe4ec;
+  color: #c4134a;
+}
+.tkScope p {
+  font-size: 13px;
+}
+.tkAccounts li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.tkAccounts a {
+  color: var(--ink);
+}
+.spin {
+  animation: tkspin 1s linear infinite;
+}
+@keyframes tkspin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.area > .tiktokPanel {
+  margin-bottom: 16px;
+}
+@media (max-width: 1100px) {
+  .tiktokPanel {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 700px) {
+  .tiktokPanel {
+    gap: 12px;
+  }
+  .tkCard {
+    padding: 16px;
+    border-radius: 16px;
+  }
+  .tkRow {
+    flex-direction: column;
+  }
+  .dash .area .tkRow button {
+    width: 100%;
+    min-height: 46px;
+  }
+  .tkRow input {
+    min-height: 46px;
+  }
+  .tkButton {
+    width: 100%;
+    justify-content: center;
+    min-height: 46px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}
