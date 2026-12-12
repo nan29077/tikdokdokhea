@@ -98,6 +98,11 @@ try {
     await goto('/', '.slides')
     await checkLogo()
     assert.equal(await page.locator('.rail button').count(), 9)
+    assert.equal(await page.locator('header nav a').count(), 8)
+    const menus = await page.locator('header nav a').allTextContents()
+    const menuUrls = await page
+      .locator('header nav a')
+      .evaluateAll((links) => links.map((a) => a.pathname))
     assert.equal(await page.getByText('공간 둘러보기').count(), 0)
     await button('LIVE').click()
     await button('예고편 재생').click()
@@ -129,7 +134,52 @@ try {
     await page.waitForFunction(
       () => document.querySelector('.current')?.textContent === '라이브 스튜디오',
     )
+    for (const href of menuUrls) {
+      assert.match(href, /^\/v1\//)
+      await goto(href, '.studioCover')
+      await widthCheck()
+      if (href.endsWith('/creators')) {
+        await locator('.profileCard a[href^="https://www.tiktok.com/"]').waitFor()
+        await button('라이브 셀러').click()
+        await locator('.profileCard').waitFor()
+      }
+      if (href.endsWith('/brands')) {
+        await locator('.profileCard').waitFor()
+        await locator('.exhibits article').waitFor()
+      }
+      if (href.endsWith('/live')) {
+        await page.locator('.channelShelf .roomOptions button').last().click()
+        await page.locator('.channelGrid button').last().click()
+        await locator('dialog video').waitFor()
+        assert.match(await locator('.clipMeta h3').textContent(), /스튜디오/)
+        if (mobile) {
+          const bounds = await locator('.hubContent').boundingBox()
+          const touch = await page.context().newCDPSession(page)
+          for (const delta of [110, -110]) {
+            const x = bounds.x + bounds.width * 0.5,
+              y = bounds.y + bounds.height * 0.5
+            for (const type of ['touchStart', 'touchMove', 'touchEnd']) {
+              await touch.send('Input.dispatchTouchEvent', {
+                type,
+                touchPoints:
+                  type === 'touchEnd' ? [] : [{ x, y: y + (type === 'touchStart' ? 0 : delta) }],
+              })
+            }
+            await page
+              .getByRole('heading', { name: delta > 0 ? '립 컬러 가이드' : '스튜디오의 하루' })
+              .waitFor()
+          }
+          await touch.detach()
+        }
+        await close()
+      }
+    }
     await goto('/v2', '.floorCard')
+    assert.deepEqual(
+      (await page.locator('.floorCard strong').allTextContents()).sort(),
+      menus.sort(),
+    )
+    assert.equal(await page.locator('.tower .actions .logo').count(), 0)
     await checkLogo()
     await widthCheck()
     if (mobile) {
@@ -172,6 +222,26 @@ try {
       await widthCheck()
       await goto('/v2', '.floorCard')
     }
+    // A deep link should retain the chosen theme across menu changes and back to the main page.
+    await goto('/v1/creators?design=2', '.look2 .studioCover')
+    await page.locator('.studioLinks a').first().click()
+    await locator('.look2 .notebook').waitFor()
+    assert.ok(page.url().endsWith('/v1/academy?design=2'))
+    await locator('.studioBack').click()
+    await locator('.look2 .slides').waitFor()
+    assert.ok(page.url().endsWith('/v1?design=2'))
+    await goto('/floor/0?theme=17', '.theme17 .floorDirectory')
+    await button('건물 전경 보기').click()
+    assert.equal(await page.getAttribute('.exteriorPhoto', 'src'), '/img/t17.webp')
+    await button('실내 보기').click()
+    assert.equal(await page.locator('.exteriorPhoto').count(), 0)
+    await page.locator('.liftPanel nav a').first().click()
+    await locator('.theme17 .spaceIntro').waitFor()
+    assert.ok(page.url().endsWith('/floor/1?theme=17'))
+    assert.match(await locator('.liftPanel [aria-current]').textContent(), /브랜드/)
+    await locator('.returnToStreet').click()
+    await locator('.tower .floorCard').waitFor()
+    assert.ok(page.url().endsWith('/v2?theme=17'))
     console.log('public pages passed', mobile)
   }
   for (const name of ['브랜드', '에이전시', '틱톡 크리에이터', '최고 관리자']) {
@@ -290,7 +360,21 @@ try {
   await goto('/dashboard', '.metrics')
   await page.screenshot({ path: folder + '/overview.png' })
   await goto('/dashboard#site', '.themeGrid')
-  for (let i = 1; i <= 15; i++) {
+  assert.equal(await page.locator('.designGrid button').count(), 10)
+  for (let i = 1; i <= 10; i++) {
+    await page
+      .locator('.designGrid button')
+      .nth(i - 1)
+      .click()
+    await page
+      .frameLocator('iframe')
+      .locator('.stage.look' + i + ' .slide.n0')
+      .waitFor()
+  }
+  await page.locator('summary').filter({ hasText: '시안 수정' }).click()
+  await page.locator('.editor details[open] input').first().fill('나의 라이브|시작하는 날')
+  await page.frameLocator('iframe').locator('.n0 h1').filter({ hasText: '시작하는 날' }).waitFor()
+  for (let i = 1; i <= 30; i++) {
     await page
       .locator('.themeGrid button')
       .nth(i - 1)
@@ -301,11 +385,14 @@ try {
       .waitFor()
   }
   await button('모바일').click()
+  await page.frameLocator('iframe').locator('.portrait[src="/img/t30-m.webp"]').waitFor()
+  await page.locator('.themeGrid button').nth(14).click()
   await page.frameLocator('iframe').locator('.portrait[src="/img/t15-m.webp"]').waitFor()
   await page.screenshot({ path: folder + '/editor.png' })
   await button('임시 저장').click()
   await locator('.toast').waitFor()
   assert.equal((await dashboard()).draft.theme, 15)
+  assert.equal((await dashboard()).draft.studioEdits[9].heading, '나의 라이브|시작하는 날')
   await button('게시').click()
   await page.waitForSelector('[aria-label="게시 이력"] option:nth-child(3)', { state: 'attached' })
   await goto('/', '.tower')

@@ -21,11 +21,24 @@ import {
 } from 'lucide-react'
 import { apply, floors, themes, titles, docs, type Row, type PublicData } from './catalog'
 import { Guide } from './guide'
-import { Glyph, Logo } from './shared'
-import { Inside, roomAlt, roomFile, interiors } from './spaces'
-import { Live } from './Player'
+import {
+  buildingFinish,
+  StudioTrail,
+  StudioArt,
+  PageTitle,
+  Streetscape,
+  RoomWindow,
+  RoomLabel,
+  FloorDirectory,
+  FloorDetail,
+  StudioLinks,
+} from './subpages'
+import { Inside } from './spaces'
+import { Live, type OpenPanel } from './Player'
+import { panorama, phoneLayouts, walls } from './panoramas'
+import { pageHref, pages, studioStyle } from './studio'
 export { Live }
-type Props = { d: PublicData; open: (p: string) => void }
+type Props = { d: PublicData; open: OpenPanel }
 export function Recruit({ open, only }: { open: Props['open']; only?: string }) {
   return (
     <div className="recruit">
@@ -136,6 +149,7 @@ const details = [
   '다음 방송 시간을 확인하고 크리에이터의 공식 틱톡 채널에서 함께해 보세요.',
 ]
 export function Slides({ d, open }: Props) {
+  const design = studioStyle(d.config)
   const [active, set] = useState(0),
     root = useRef<HTMLElement>(null)
   const go = (i: number) => document.getElementById('slide' + i)?.scrollIntoView({ block: 'start' })
@@ -172,14 +186,16 @@ export function Slides({ d, open }: Props) {
     <>
       <main className="slides" ref={root}>
         {headline.map((head, i) => {
-          const src = d.config.images[i],
+          const src = i === 0 ? design.photo : d.config.images[i],
             mobile = /^\/img\/(hero|s[2-9])\.webp$/.test(src)
               ? src.replace('.webp', '-m.webp')
               : src
           return (
             <section className={'slide n' + i} id={'slide' + i} key={i}>
               {Math.abs(active - i) <= 1 && (
-                <picture>
+                <picture
+                  style={{ '--backdrop': 'url(' + JSON.stringify(src) + ')' } as CSSProperties}
+                >
                   <source media="(max-width:760px)" srcSet={mobile} />
                   <img src={src} alt="" fetchPriority={i === active ? 'high' : 'low'} />
                 </picture>
@@ -187,10 +203,28 @@ export function Slides({ d, open }: Props) {
               <div className="copy">
                 <div className="kicker">
                   <AudioLines size={19} strokeWidth={2.7} />
-                  {tags[i]}
+                  {i ? tags[i] : design.tag}
                 </div>
-                <h1>{head}</h1>
-                <p>{d.config.texts[i]}</p>
+                <h1>
+                  {i || (design.id === 1 && !d.config.studioEdits?.[0]?.heading)
+                    ? head
+                    : design.heading.split('|').map((line, j) =>
+                        j ? (
+                          <em key={j}>
+                            <br />
+                            {line}
+                          </em>
+                        ) : (
+                          line
+                        ),
+                      )}
+                </h1>
+                <p>{i ? d.config.texts[i] : design.desc}</p>
+                {i === 0 && design.id !== 1 && (
+                  <a className="designLink" href={pageHref(design.destination, '', true)}>
+                    {pages[design.destination][1]} 보기 <ArrowUpRight size={18} />
+                  </a>
+                )}
                 {i === 1 && <Stats d={d} />}
                 {details[i] && <p className="detail">{details[i]}</p>}
                 {i === 8 && (
@@ -199,19 +233,35 @@ export function Slides({ d, open }: Props) {
                     <ArrowRight size={17} />
                   </button>
                 )}
-                {(i === 0 || i === 2 || i === 3 || i === 4 || i === 8) && (
+                {((i === 0 && design.id === 1) || i === 2 || i === 3 || i === 4 || i === 8) && (
                   <Recruit open={open} only={['', '', 'brand', 'agency', 'creator', ''][i]} />
                 )}
                 {i > 0 && (
                   <a
                     className={'explore ' + ([1, 5, 6, 7].includes(i) ? 'btn brand' : '')}
-                    href={'/floor/' + [0, 7, 1, 2, 0, 3, 4, 5, 6][i]}
+                    href={pageHref([0, 7, 1, 2, 0, 3, 4, 5, 6][i], '', true)}
                   >
                     {floors[[0, 7, 1, 2, 0, 3, 4, 5, 6][i]][1]} <ArrowUpRight size={17} />
                   </a>
                 )}
               </div>
-              {i === 0 && (
+              {i === 0 && design.id > 1 && (
+                <aside className="designAccent" aria-hidden>
+                  <span>{design.tag}</span>
+                  <b>0{design.id - 1}</b>
+                  {[4, 6, 8, 10].includes(design.id) && (
+                    <img
+                      src={
+                        d.config.images[
+                          design.id === 10 ? 8 : design.id === 4 ? 4 : design.id === 8 ? 2 : 5
+                        ]
+                      }
+                      alt=""
+                    />
+                  )}
+                </aside>
+              )}
+              {i === 0 && design.id === 1 && (
                 <div className="hearts" aria-hidden>
                   <Heart />
                   <Heart />
@@ -254,10 +304,9 @@ export function Slides({ d, open }: Props) {
     </>
   )
 }
-function Actions({ open, tower = false }: { open: Props['open']; tower?: boolean }) {
+function Actions({ open }: { open: Props['open'] }) {
   return (
     <div className="actions">
-      {tower && <Logo href="/v2" />}
       <button
         className="liveButton"
         aria-label="LIVE"
@@ -280,62 +329,74 @@ function Actions({ open, tower = false }: { open: Props['open']; tower?: boolean
     </div>
   )
 }
-const widths = [48, 50, 42, 47, 44, 43, 44, 39, 39, 39, 40, 39, 41, 43, 41]
-// Keep the roof, entrance and all vertical hit areas in place. Only the side scenery expands.
-function Facade({ src, width, name }: { src: string; width: number; name: string }) {
-  const mid = width + 2,
-    side = (100 - mid) / 2
+function Facade({ src, name }: { src: string; name: string }) {
   return (
     <div className="facade">
-      {['left', 'center', 'right'].map((area, i) => (
-        <div key={area}>
-          <img
-            className={i === 1 ? 'land' : 'street'}
-            src={src}
-            alt={i === 1 ? name : ''}
-            style={{
-              width: 10000 / (i === 1 ? mid : side) + '%',
-              objectFit: 'fill',
-              left: ['0', '50%', '100%'][i],
-              transform: 'translateX(' + -50 * i + '%)',
-            }}
-          />
-        </div>
-      ))}
+      <div className="scenery west">
+        <img src={src} alt="" />
+      </div>
+      <div className="scenery east">
+        <img src={src} alt="" />
+      </div>
+      <div className="sky">
+        <img src={src} alt="" />
+      </div>
+      <img
+        className="land"
+        src={src}
+        alt={name}
+        onLoad={({ currentTarget: img }) => {
+          if (img.naturalHeight)
+            img
+              .closest<HTMLElement>('.scene')
+              ?.style.setProperty('--art-aspect', String(img.naturalWidth / img.naturalHeight))
+        }}
+      />
     </div>
   )
 }
+const portraitScreen = '(max-width:760px), (max-width:1100px) and (aspect-ratio < 11/10)'
 export function Tower({ d, open }: Props) {
   const [focus, hover] = useState(-1)
-  const [narrow, resize] = useState(() => matchMedia('(max-width:760px)').matches)
+  const [narrow, resize] = useState(() => matchMedia(portraitScreen).matches)
   useEffect(() => {
-    const media = matchMedia('(max-width:760px)')
+    const media = matchMedia(portraitScreen)
     const change = () => resize(media.matches)
     media.addEventListener('change', change)
     return () => media.removeEventListener('change', change)
   }, [])
   const c = d.config,
     t = c.theme,
-    pos = c.positions[t - 1]
+    art = panorama(t),
+    [left, right] = walls(t),
+    [phoneLeft, phoneRight, ...mobileLevels] = phoneLayouts[t - 16] || [0, 100],
+    pos = narrow && art ? mobileLevels : c.positions[t - 1] || art.levels
   return (
     <main
-      className={'tower ' + (t > 12 ? 'animated' : '')}
+      className={'tower ' + (art ? 'panorama' : t > 12 ? 'animated' : '')}
       style={
         {
-          '--width': widths[t - 1] + '%',
-          '--facadeRatio': (widths[t - 1] + 2) / widths[t - 1],
+          '--wall-fraction': (right - left) / 100,
+          '--wall-offset': (50 - (right + left) / 2) / 100,
+          '--phone-left': phoneLeft / 100,
+          '--phone-right': phoneRight / 100,
         } as CSSProperties
       }
     >
-      <div className="scene">
+      <div className="scene" key={t}>
         {narrow ? (
-          <img className="land" src={'/img/t' + t + '-small.webp'} alt="" />
+          <div className="mobileBack" aria-hidden>
+            {['left', 'right'].map((side) => (
+              <picture key={side}>
+                {art && (
+                  <source media="(max-aspect-ratio: 11/20)" srcSet={'/img/t' + t + '-m.webp'} />
+                )}
+                <img className="land" src={'/img/t' + t + '.webp'} alt="" />
+              </picture>
+            ))}
+          </div>
         ) : (
-          <Facade
-            width={widths[t - 1]}
-            src={c.building || '/img/t' + t + '.webp'}
-            name={themes[t - 1][0]}
-          />
+          <Facade src={c.building || '/img/t' + t + '.webp'} name={themes[t - 1][0]} />
         )}
         {narrow && (
           <img
@@ -358,30 +419,40 @@ export function Tower({ d, open }: Props) {
             </i>
           ))}
         </div>
-        {floors.map(([no, name, short], i) => {
-          const props = {
-            onMouseEnter: () => hover(i),
-            onMouseLeave: () => hover(-1),
-            onFocus: () => hover(i),
-            onBlur: () => hover(-1),
-            href: '/floor/' + i,
-          }
-          return (
-            <div
-              key={no}
-              className={'level ' + (focus === i ? 'lit' : '')}
-              style={{ top: pos[i] + '%', height: pos[i + 1] - pos[i] + '%' }}
-            >
-              <a className="room" tabIndex={-1} aria-label={no + ' ' + name} {...props} />
-              <a className="floorCard" {...props}>
-                <b>{no}</b>
-                <strong>{name}</strong>
-                <span>{short}</span>
-                <ChevronRight size={17} />
-              </a>
-            </div>
-          )
-        })}
+        <div className="storeys">
+          {floors.map(([no, name], i) => {
+            const props = {
+              onPointerDown: () => hover(i),
+              onPointerCancel: () => hover(-1),
+              onMouseEnter: () => hover(i),
+              onMouseLeave: () => hover(-1),
+              onFocus: () => hover(i),
+              onBlur: () => hover(-1),
+              href: pageHref(i, '', false),
+            }
+            return (
+              <div
+                key={no}
+                className={'level ' + (focus === i ? 'lit' : '')}
+                style={
+                  {
+                    top: pos[i] + '%',
+                    height: pos[i + 1] - pos[i] + '%',
+                    '--mid': (pos[i + 1] + pos[i]) / 200,
+                  } as CSSProperties
+                }
+              >
+                <a className="room" tabIndex={-1} aria-label={no + ' ' + name} {...props} />
+                <a className="floorCard" {...props}>
+                  <b>{no}</b>
+                  <strong>{pages[i][1]}</strong>
+                  <span>{pages[i][1]}</span>
+                  <ChevronRight size={17} />
+                </a>
+              </div>
+            )
+          })}
+        </div>
         {!narrow && (
           <div className="mini">
             <Live d={d} />
@@ -389,17 +460,21 @@ export function Tower({ d, open }: Props) {
         )}
       </div>
       <Footer open={open} />
-      <Actions tower open={open} />
+      <Actions open={open} />
     </main>
   )
 }
 const icons = [Mic, Store, Handshake, Sparkles, ShoppingBag, GraduationCap, Camera, Building2]
-export function Floor({ index: i, d, open }: Props & { index: number }) {
-  const [no, title, , head, desc, ...parts] = floors[i]
+export function Floor({
+  index: i,
+  d,
+  open,
+  studio = false,
+}: Props & { index: number; studio?: boolean }) {
+  const [no, title, , , desc, ...parts] = floors[i]
   const t = d.config.theme,
-    name = themes[t - 1][0],
+    name = studio ? studioStyle(d.config).name : themes[t - 1][0],
     Icon = icons[i]
-  const photo = roomFile(t, i)
   const cta = [
     '',
     '',
@@ -415,27 +490,42 @@ export function Floor({ index: i, d, open }: Props & { index: number }) {
     document.title = title + ' · ' + name + ' | TikTok똑해'
   }, [title, name])
   return (
-    <main className={'floorPage space space' + i + ' theme' + t}>
+    <main
+      className={'floorPage space edition space' + i + (studio ? ' studioPage' : ' theme' + t)}
+      {...(studio ? {} : buildingFinish(d.config))}
+    >
+      {!studio && <Streetscape config={d.config} />}
       <div className="floorInner">
-        <div className="between breadcrumb">
-          <a href="/v2">
-            <ChevronLeft size={17} />
-            {name} 돌아가기
-          </a>
-          <div>
-            {floors.map(([num, n], j) => (
-              <a href={'/floor/' + j} key={j} title={n} className={i === j ? 'here' : ''}>
-                {num}
-              </a>
-            ))}
+        {!studio && (
+          <div className="between breadcrumb">
+            <a href={pageHref(-1, '', false)}>
+              <ChevronLeft size={17} />
+              {name} 돌아가기
+            </a>
+            <div>
+              {floors.map(([num, n], j) => (
+                <a
+                  href={pageHref(j, '', false)}
+                  key={j}
+                  title={n}
+                  aria-label={num + ' ' + pages[j][1]}
+                  aria-current={i === j ? 'page' : undefined}
+                  className={i === j ? 'here' : ''}
+                >
+                  {num}
+                </a>
+              ))}
+            </div>
           </div>
-        </div>
-        <section className="spaceHero">
+        )}
+        {studio && <StudioTrail index={i} config={d.config} />}
+        <section className={studio ? 'studioCover' : 'spaceHero'}>
           <div className="spaceIntro">
             <small>
-              <Icon size={18} /> {no} <i /> {title}
+              <Icon size={18} /> {studio ? tags[pages[i][2]] : no} <i /> {title}
             </small>
-            <h1>{head}</h1>
+            <PageTitle index={i} />
+            {!studio && <RoomLabel index={i} config={d.config} />}
             <p>{desc}</p>
             <div className="spaceLinks">
               {i < 3 ? (
@@ -452,8 +542,13 @@ export function Floor({ index: i, d, open }: Props & { index: number }) {
                 </a>
               )}
               {i === 0 && (
-                <a href="/floor/3?view=creators#visit">
+                <a href="#visit">
                   크리에이터 보기 <ArrowUpRight size={16} />
+                </a>
+              )}
+              {i === 1 && (
+                <a href="#visit">
+                  판매 상품·브랜드 보기 <ArrowDown size={16} />
                 </a>
               )}
               {i === 6 && (
@@ -463,32 +558,24 @@ export function Floor({ index: i, d, open }: Props & { index: number }) {
               )}
             </div>
           </div>
-          <figure className="roomArt">
-            <img src={photo} alt={roomAlt(t, i)} fetchPriority="high" />
-            <figcaption>
-              <Glyph /> {name} · {interiors[i]}
-            </figcaption>
-          </figure>
+          {studio ? (
+            <StudioArt index={i} config={d.config} />
+          ) : (
+            <RoomWindow index={i} config={d.config} />
+          )}
         </section>
         <div id="visit">
           {i === 7 && <Stats d={d} />}
           <Inside index={i} d={d} open={open} />
         </div>
-        <Guide index={i} open={open} />
-        <div className="neighbors">
-          {[(i + 7) % 8, (i + 1) % 8].map((other, j) => (
-            <a key={other} href={'/floor/' + other}>
-              <img src={roomFile(t, other)} loading="lazy" alt="" />
-              <div>
-                <small>
-                  {j ? '다음 공간' : '이전 공간'} · {floors[other][0]}
-                </small>
-                <h3>{interiors[other]}</h3>
-              </div>
-              <ArrowUpRight size={23} />
-            </a>
-          ))}
-        </div>
+        <Guide index={i} open={open}>
+          {!studio && <FloorDetail index={i} config={d.config} />}
+        </Guide>
+        {studio ? (
+          <StudioLinks index={i} config={d.config} />
+        ) : (
+          <FloorDirectory index={i} config={d.config} />
+        )}
       </div>
       <Footer open={open} />
       <Actions open={open} />

@@ -1,0 +1,1782 @@
+/* Public subpages. Shared reading surfaces use the selected edition's tokens. */
+.edition {
+  --line: color-mix(in srgb, var(--deep) 14%, transparent);
+  --surface: #fffe;
+  --sub: color-mix(in srgb, var(--deep) 80%, var(--base));
+  --tint: color-mix(in srgb, var(--ink) 9%, var(--surface));
+  --selected: var(--ink);
+  --on-selected: #fff;
+  --display: inherit;
+  --weight: 800;
+  --frame: var(--curve);
+  --pill: 100px;
+  --headline: var(--ink);
+  --highlight: var(--ink);
+  --type: inherit;
+  background: var(--base);
+  color: var(--deep);
+  isolation: isolate;
+  position: relative;
+  overflow: clip;
+}
+.edition .floorInner {
+  width: min(1200px, 90vw);
+}
+.edition :is(h1, h2, h3) {
+  font-family: var(--display);
+  font-weight: var(--weight);
+}
+.edition h1 em {
+  color: var(--headline);
+  font-style: normal;
+}
+.edition h1 {
+  text-wrap: balance;
+}
+.edition .floorInner :is(.btn, .roomOptions button) {
+  border-radius: var(--pill);
+}
+.edition
+  :is(.questions .btn, .roomOptions button[aria-pressed='true'], .spaceHero .spaceLinks .btn) {
+  background: var(--selected);
+  color: var(--on-selected);
+}
+.edition :is(.spaceLinks .btn, .questions .btn):is(:hover, :focus-visible) {
+  box-shadow:
+    -3px -2px #25f4ee,
+    3px 2px #ff2858;
+  transform: translateY(-2px);
+  text-decoration: none;
+}
+.edition .floorInner > #visit > :first-child {
+  margin-top: clamp(28px, 3.5vw, 56px);
+}
+.edition
+  :is(
+    .workshop,
+    .profileCard,
+    .exhibits article,
+    .benefits article,
+    .chapter,
+    .chapter button,
+    .stats
+  ) {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--deep);
+  border-radius: var(--curve);
+}
+.edition
+  :is(
+    .collection,
+    .workshop,
+    .services,
+    .questions,
+    .channelCard,
+    .chapter > div:first-child,
+    .chapter button
+  )
+  p,
+.edition .channelCard span {
+  color: var(--sub);
+}
+.edition :is(.profileCard, .exhibits article, .benefits article, .workshop) {
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--base) 55%, transparent);
+}
+.edition :is(.profileCard, .exhibits article) > div {
+  min-width: 0;
+}
+.edition .profileCard a {
+  overflow-wrap: anywhere;
+}
+.edition .profileCard a:after {
+  border-radius: var(--curve);
+}
+.edition .profileCard:is(:focus-within, :hover),
+.edition .channelCard:hover > div {
+  box-shadow:
+    -2px -2px #25f4ee,
+    2px 2px #ff2858,
+    0 14px 32px #0002;
+}
+.edition .profileCard img {
+  border-color: var(--surface);
+}
+.edition
+  :is(.workshop article, .benefits em, .brandArt, .roomOptions button:not([aria-pressed='true'])) {
+  background: var(--tint);
+  color: var(--ink);
+}
+.edition .roomOptions button {
+  border-color: var(--line);
+}
+.edition .roomOptions button:hover {
+  border-color: var(--ink);
+}
+.edition input[type='search'] {
+  border-radius: var(--pill);
+  padding: 13px 18px;
+  background: var(--surface);
+  color: var(--deep);
+  border: 1px solid var(--line);
+}
+.edition input[type='search']::placeholder {
+  color: var(--sub);
+  opacity: 0.86;
+}
+.edition input[type='search']:focus {
+  outline: 2px solid var(--ink);
+}
+.edition .stats {
+  padding: clamp(18px, 3vw, 38px) 12px;
+  gap: 0;
+  text-align: center;
+}
+.edition .stats > div {
+  flex: 1;
+  min-width: 0;
+}
+.edition .stats > div + div {
+  border-left: 1px solid var(--line);
+}
+.edition .stats b {
+  font-family: var(--type);
+  font-weight: 850;
+  letter-spacing: -0.065em;
+}
+.edition .chapter {
+  background: var(--tint);
+}
+.edition .chapter > div:first-child small,
+.edition .chapter button b,
+.edition .chapter button svg {
+  color: var(--ink);
+}
+.edition .chapter button {
+  border-radius: min(var(--curve), 16px);
+}
+.edition .chapter button[aria-expanded='true'] {
+  background: var(--surface);
+  color: var(--deep);
+  box-shadow:
+    -2px -1px #25f4ee88,
+    2px 1px #ff285899;
+}
+.edition .questions summary {
+  border-color: var(--line);
+}
+.edition .questions details[open] svg {
+  transform: rotate(45deg);
+  color: var(--ink);
+}
+.edition .questions .btn {
+  margin-bottom: 0;
+}
+.edition footer {
+  color: var(--sub);
+  margin-bottom: 10px;
+}
+.edition .channelCard > div {
+  border: 1px solid var(--line);
+}
+.edition .channelCard > div small {
+  background: #100e16de;
+}
+.edition .exhibits article {
+  scroll-margin-top: calc(var(--bar) + 28px);
+}
+.edition .spaceLinks .btn {
+  white-space: normal;
+}
+.edition .spaceIntro small,
+.edition .chapter small,
+.edition .profileCard small,
+.edition .exhibits small {
+  font-family: var(--type);
+}
+.edition.space4 .exhibits img {
+  width: min(46%, 275px);
+  object-fit: contain;
+}
+.edition.space4 .exhibits strong {
+  font-size: clamp(21px, 2vw, 30px);
+}
+.edition.space5 .benefits article small {
+  font-size: 22px;
+  font-weight: 800;
+}
+.edition.space5 .notebook input {
+  accent-color: var(--ink);
+  width: 18px;
+  height: 18px;
+}
+.edition.space5 .notebook label:has(:checked) {
+  text-decoration: line-through;
+  color: var(--sub);
+}
+.edition.space2 .benefits,
+.edition.space7 .benefits {
+  gap: 0;
+  overflow: hidden;
+  border-radius: var(--curve);
+  border: 1px solid var(--line);
+}
+.edition:is(.space2, .space7) .benefits article {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.edition:is(.space2, .space7) .benefits article + article {
+  border-left: 1px solid var(--line);
+}
+.edition.space3 .peopleGrid {
+  grid-template-columns: repeat(auto-fill, minmax(min(255px, 100%), 1fr));
+}
+.edition.space3 .profileCard {
+  flex-direction: column;
+  text-align: center;
+}
+.edition.space3 .profileCard a {
+  justify-content: center;
+}
+.edition.space3 .profileCard :is(.brandArt, img) {
+  width: 98px;
+}
+.edition .directory h2 small {
+  font-size: 14px;
+  vertical-align: super;
+  margin-left: 4px;
+}
+.edition .directory input {
+  min-width: 0;
+}
+.edition .directory .roomOptions {
+  gap: 7px;
+}
+
+/* Studio editions share the main campaign photos and controls. */
+.studioPage.edition {
+  --base: #08080d;
+  --deep: #fff;
+  --surface: #16161f;
+  --ink: var(--mint);
+  --selected: var(--mint);
+  --on-selected: #0a0910;
+  --type: Arial, sans-serif;
+  --highlight: var(--mint);
+  --headline: var(--mint);
+  --curve: 20px;
+  --title: #fff;
+  --hero-bg: #08080d;
+  --action: var(--pink);
+  --action-text: #fff;
+  --shade: color-mix(in srgb, var(--pink) 16%, var(--hero-bg));
+  background:
+    radial-gradient(
+        ellipse at 90% 0%,
+        color-mix(in srgb, var(--pink) 12%, transparent),
+        transparent 50%
+      )
+      no-repeat 0 0 / 100% 950px,
+    var(--base);
+}
+.studioTrail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 18px;
+  gap: 6px;
+}
+.studioTrail a {
+  margin: 0;
+  color: var(--sub);
+}
+.studioTrail a:hover {
+  color: var(--ink);
+}
+.studioTrail span,
+.roomAddress {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--sub);
+}
+.studioTrail i,
+.roomAddress i {
+  width: 4px;
+  height: 4px;
+  background: var(--pink);
+  border-radius: 50%;
+  box-shadow: -1px 0 #25f4ee;
+}
+.edition .studioCover {
+  color: var(--title);
+  background: var(--hero-bg);
+  border-radius: var(--frame);
+  min-height: clamp(390px, 34vw, 475px);
+  padding: 0;
+  box-shadow: none;
+}
+.studioPage.edition .studioCover .spaceIntro {
+  position: relative;
+  padding: 44px 5%;
+  width: 57%;
+  z-index: 2;
+}
+.edition .studioCover h1 {
+  font-size: clamp(38px, 4vw, 62px);
+  line-height: 1.2;
+  letter-spacing: -0.069em;
+  margin: 19px 0;
+}
+.edition .studioCover small {
+  color: var(--highlight);
+  letter-spacing: 0.035em;
+  font-weight: 750;
+}
+.edition .studioCover p {
+  color: var(--title);
+  opacity: 0.83;
+  font-size: clamp(15px, 1.22vw, 18px);
+  max-width: 390px;
+  line-height: 1.8;
+}
+.edition .studioCover .btn {
+  background: var(--action);
+  color: var(--action-text);
+}
+.edition .studioPhoto img {
+  object-position: right center;
+  object-fit: contain;
+}
+.edition .studioPhoto:after {
+  background: linear-gradient(90deg, var(--shade), var(--hero-bg) 30%, transparent 69%);
+}
+.chapterMark {
+  position: absolute;
+  right: 3%;
+  bottom: 6%;
+  z-index: 1;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: end;
+  text-transform: uppercase;
+  font: bold 13px/1 Arial;
+  letter-spacing: 0.13em;
+  color: var(--highlight);
+}
+.chapterMark b {
+  font: 800 clamp(48px, 6vw, 88px)/1 Arial;
+  letter-spacing: -0.07em;
+  color: transparent;
+  -webkit-text-stroke: 1px #fffd;
+}
+.chapterMark img {
+  width: clamp(108px, 12vw, 170px);
+  aspect-ratio: 1.25;
+  object-position: 88% center;
+  border: 3px solid white;
+  border-radius: var(--curve);
+  box-shadow: 0 12px 32px #0005;
+}
+.chapterMark:has(img) b {
+  display: none;
+}
+.chapterMark:has(img) span {
+  padding: 7px 10px;
+  background: #fff;
+  color: #12111d;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+}
+.studioLinks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+.studioLinks a {
+  display: flex;
+  position: relative;
+  align-items: end;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 200px;
+  background: var(--hero-bg);
+  padding: 30px;
+  border-radius: var(--curve);
+  border: 1px solid var(--line);
+  color: var(--title);
+}
+.studioLinks img,
+.studioLinks a:before {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-position: right 38%;
+  transition: transform 0.4s;
+}
+.studioLinks a:before {
+  content: '';
+  background:
+    linear-gradient(65deg, var(--hero-bg), transparent 99%), linear-gradient(transparent, #0007);
+  z-index: -1;
+}
+.studioLinks a:hover img {
+  transform: scale(1.05);
+}
+.studioLinks small {
+  display: block;
+  font: 700 13px var(--type);
+  color: var(--highlight);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: 9px;
+}
+.studioLinks h3 {
+  font-size: clamp(18px, 1.55vw, 25px);
+}
+.studioLinks svg {
+  margin-left: 5px;
+  vertical-align: middle;
+}
+.studioPage.edition .chapter {
+  background: linear-gradient(118deg, var(--tint), var(--base));
+}
+.studioPage.edition .chapter > div:first-child small {
+  color: var(--ink);
+}
+.studioPage.edition .chapter > div:first-child p {
+  color: var(--sub);
+}
+.studioPage.edition .studioCover .spaceLinks .btn:hover {
+  color: var(--action-text);
+}
+.studioPage.edition .questions .btn:hover {
+  color: var(--on-selected);
+}
+
+/* 01. Edge-to-edge light spill, neon type and split shadows. */
+.look1 .studioPage.edition {
+  --hero-bg: #030306;
+  --frame: 0;
+  --curve: 18px;
+}
+.look1 .studioCover {
+  box-shadow: 0 0 0 1px #ffffff0d;
+  overflow: visible;
+  isolation: isolate;
+}
+.look1 .studioCover:before {
+  content: '';
+  position: absolute;
+  inset: 0 -50vw;
+  z-index: -2;
+  background: #030306;
+}
+.look1 .studioPhoto {
+  mask-image: linear-gradient(90deg, transparent, black 10%, black 92%, transparent);
+}
+.look1 .studioCover h1 em {
+  color: white;
+  text-shadow:
+    -3px -1px #25f4ee,
+    3px 1px #ff2858;
+}
+.look1 .studioCover small {
+  color: var(--mint);
+}
+.look1 .chapterMark {
+  display: none;
+}
+.look1 .studioPage.edition .studioCover .spaceIntro {
+  padding-left: 0;
+}
+.look1 .edition .profileCard {
+  background: linear-gradient(118deg, #181923, #101015);
+}
+.look1 .edition .profileCard img {
+  box-shadow:
+    -3px -2px #25f4ee,
+    3px 2px #ff2858;
+}
+.look1 .edition .benefits article {
+  border-top: 2px solid var(--pink);
+}
+.look1 .edition .benefits article:nth-child(2) {
+  border-top-color: var(--mint);
+}
+/* 02. Rose editorial, hairline rules, serif headlines, portrait on the left. */
+.look2 .studioPage.edition {
+  --display: Georgia, 'Batang', serif;
+  --type: Georgia, serif;
+  --weight: 600;
+  --base: #fff7f7;
+  --surface: #fffdfb;
+  --deep: #3b202e;
+  --ink: color-mix(in srgb, var(--pink) 66%, #450623);
+  --selected: var(--ink);
+  --on-selected: white;
+  --curve: 2px;
+  --pill: 2px;
+  --action: #fff;
+  --action-text: #842645;
+  --hero-bg: #260e1e;
+}
+.look2 .studioCover {
+  justify-content: end;
+}
+.look2 .edition .studioPhoto {
+  inset: 0 49% 0 0;
+}
+.look2 .edition .studioPhoto img {
+  object-fit: cover;
+  object-position: 88% center;
+}
+.look2 .edition .studioPhoto:after {
+  background: linear-gradient(90deg, transparent 70%, var(--hero-bg));
+}
+.look2 .studioPage.edition .studioCover .spaceIntro {
+  width: 50%;
+  border-left: 1px solid #eabdcf80;
+  padding: 22px 4%;
+}
+.look2 .chapterMark {
+  left: 3%;
+  right: auto;
+  align-items: start;
+  color: white;
+  font: italic 20px Georgia;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.look2 .chapterMark b {
+  font-family: Georgia;
+  font-style: italic;
+}
+.look2 .edition :is(.profileCard, .exhibits article, .benefits article) {
+  border-width: 1px 0;
+  border-color: var(--ink);
+  box-shadow: none;
+}
+.look2 .edition .profileCard img {
+  border-radius: 50% 50% 3px 3px;
+}
+.look2 .edition .chapter {
+  border-block: 1px solid var(--ink);
+}
+/* 03. Studio monitor with a translucent script pane. */
+.look3 .studioPage.edition {
+  --base: #09091b;
+  --surface: #171831;
+  --hero-bg: #101029;
+  --curve: 26px;
+  --pill: 10px;
+}
+.look3 .edition .studioCover {
+  padding: 3%;
+  border: 1px solid var(--line);
+}
+.look3 .studioPage.edition .studioCover .spaceIntro {
+  width: 54%;
+  padding: 32px 4%;
+  background: linear-gradient(125deg, #12102ab8, #6239da33);
+  border: 1px solid #fff3;
+  backdrop-filter: blur(16px);
+  border-radius: 23px;
+}
+.look3 .studioCover small {
+  width: fit-content;
+  background: #cf1247;
+  color: white;
+  padding: 7px 12px;
+  border-radius: 7px;
+}
+.look3 .studioCover h1 {
+  font-size: clamp(33px, 3.45vw, 50px);
+}
+.look3 .chapterMark {
+  top: 6%;
+  bottom: auto;
+}
+.look3 .chapterMark b {
+  font-size: 52px;
+}
+.look3 .edition :is(.profileCard, .benefits article, .workshop, .stats) {
+  background: linear-gradient(125deg, var(--surface), #272051);
+  box-shadow: inset 0 1px #ffffff24;
+}
+.look3 .edition .channelCard > div {
+  box-shadow: 0 0 30px #7143f536;
+}
+/* 04. Mint lab, annotated prints and indexed notes. */
+.look4 .studioPage.edition {
+  --base: #edfaf5;
+  --surface: white;
+  --deep: #103b37;
+  --ink: #006b5d;
+  --hero-bg: #062321;
+  --curve: 9px;
+  --pill: 6px;
+  --action: var(--mint);
+  --action-text: #081119;
+  --selected: var(--ink);
+  --on-selected: #fff;
+  --type: Consolas, monospace;
+}
+.look4 .studioCover em {
+  border-bottom: 4px solid;
+}
+.look4 .chapterMark {
+  transform: rotate(6deg);
+  right: 3%;
+  bottom: 8%;
+}
+.look4 .edition .profileCard img {
+  border-radius: 12px;
+  box-shadow: 4px 4px var(--mint);
+}
+.look4 .edition .benefits article {
+  background: repeating-linear-gradient(transparent 0 33px, var(--line) 34px), white;
+}
+.look4 .edition .workshop {
+  border-left: 6px solid var(--pink);
+}
+/* 05. Runway, diagonal cut and red highlighter. */
+.look5 .studioPage.edition {
+  --base: #101010;
+  --surface: #1b1a19;
+  --hero-bg: #100c0d;
+  --curve: 0px;
+  --pill: 0px;
+  --action: transparent;
+  --weight: 900;
+  --headline: white;
+}
+.look5 .edition .studioPhoto {
+  clip-path: polygon(52% 0, 100% 0, 100% 100%, 40% 100%);
+  background: var(--pink);
+}
+.look5 .edition .studioPhoto:after {
+  background: linear-gradient(110deg, var(--pink) 12%, transparent 67%);
+}
+.look5 .studioCover h1 {
+  font-style: italic;
+  line-height: 1.14;
+}
+.look5 .studioCover em {
+  background: linear-gradient(transparent 63%, var(--pink) 63%);
+}
+.look5 .edition .studioCover .btn {
+  border: 1px solid white;
+}
+.look5 .chapterMark {
+  writing-mode: vertical-rl;
+  right: 1%;
+  top: 5%;
+  bottom: auto;
+}
+.look5 .chapterMark b {
+  display: none;
+}
+.look5 .edition .profileCard {
+  padding: 0 22px 0 0;
+  overflow: hidden;
+}
+.look5 .edition .profileCard img {
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+  min-height: 160px;
+  object-fit: cover;
+  width: 36%;
+}
+.look5 .edition .profileCard > div {
+  padding-block: 18px;
+}
+.look5 .edition h2 {
+  font-style: italic;
+  border-left: 5px solid var(--pink);
+  padding-left: 14px;
+}
+/* 06. Prismatic gallery. */
+.look6 .studioPage.edition {
+  --base: #140c20;
+  --surface: #21142c;
+  --hero-bg: #170d21;
+  --curve: 32px;
+  --headline: var(--mint);
+}
+.look6 .edition .studioCover {
+  background: linear-gradient(125deg, #281042, #080811);
+  box-shadow:
+    0 0 0 1px #eeccff47,
+    0 25px 90px #ce2cdc21;
+}
+.look6 .studioCover small {
+  width: fit-content;
+  padding: 9px 18px;
+  background: linear-gradient(100deg, #bd74ff4f, transparent);
+  border-radius: 24px;
+}
+.look6 .studioCover .btn {
+  box-shadow: 0 0 30px #f029ff66;
+}
+.look6 .chapterMark {
+  transform: rotate(-8deg);
+  right: 37%;
+  bottom: 6%;
+}
+.look6 .chapterMark img {
+  aspect-ratio: 0.85;
+  width: clamp(95px, 9vw, 135px);
+  border: 2px solid var(--mint);
+  border-radius: 9px;
+}
+.look6 .chapterMark span {
+  display: none;
+}
+.look6 .edition :is(.profileCard, .benefits article, .exhibits article) {
+  background: linear-gradient(120deg, #382149, #201835);
+  border: 1px solid #d7acfc44;
+}
+.look6 .edition .exhibits img {
+  border-radius: 50%;
+}
+/* 07. A camera grid and control panels. */
+.look7 .studioPage.edition {
+  --base: #081328;
+  --surface: #0d2040;
+  --hero-bg: #081529;
+  --curve: 5px;
+  --type: Consolas, monospace;
+  --pill: 4px;
+  background:
+    linear-gradient(#63b5ff0c 1px, transparent 1px),
+    linear-gradient(90deg, #63b5ff0c 1px, transparent 1px), var(--base);
+  background-size: 44px 44px;
+}
+.look7 .studioCover {
+  border: 1px solid #9ad9ff5c;
+}
+.look7 .studioCover:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(#fff1 1px, transparent 1px), linear-gradient(90deg, #fff1 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: linear-gradient(90deg, black, transparent 69%);
+}
+.look7 .chapterMark {
+  top: 6%;
+  bottom: auto;
+  writing-mode: vertical-rl;
+  right: 1.5%;
+  font-family: monospace;
+}
+.look7 .chapterMark b {
+  font-size: 32px;
+}
+.look7 .edition :is(.workshop, .benefits article, .profileCard, .exhibits article) {
+  border-top: 2px solid var(--pink);
+}
+.look7 .edition .profileCard img {
+  border-radius: 6px;
+}
+.look7 .edition .roomOptions {
+  gap: 0;
+}
+.look7 .edition .roomOptions button {
+  border-radius: 0;
+}
+/* 08. Sunset lounge, arched windows. */
+.look8 .studioPage.edition {
+  --display: Georgia, 'Batang', serif;
+  --weight: 650;
+  --base: #fff5e9;
+  --surface: #fffcf9;
+  --deep: #3a211e;
+  --ink: #a03e1a;
+  --selected: var(--ink);
+  --on-selected: white;
+  --curve: 32px;
+  --hero-bg: #341c1f;
+  --frame: 36px;
+}
+.look8 .edition .studioPhoto {
+  inset: 6% 3% 0 auto;
+  width: 46%;
+  overflow: hidden;
+  border-radius: 55% 55% 0 0 / 60% 60% 0 0;
+}
+.look8 .edition .studioPhoto img {
+  object-fit: cover;
+  object-position: 84% center;
+}
+.look8 .edition .studioPhoto:after {
+  background: linear-gradient(45deg, #922f2480, transparent 55%);
+}
+.look8 .chapterMark {
+  right: 40%;
+  bottom: 7%;
+}
+.look8 .chapterMark img {
+  border-radius: 100px 100px 9px 9px;
+  aspect-ratio: 0.77;
+  width: clamp(95px, 10vw, 155px);
+  border: 2px solid var(--mint);
+}
+.look8 .chapterMark span {
+  display: none;
+}
+.look8 .edition .profileCard {
+  background: linear-gradient(120deg, #ffddba66, #fff);
+}
+.look8 .studioLinks a {
+  border-radius: 100px 18px 18px;
+}
+/* 09. Silver, monochrome prints and fine rules. */
+.look9 .studioPage.edition {
+  --base: #f6f6f6;
+  --surface: #fff;
+  --deep: #181820;
+  --ink: #33435e;
+  --hero-bg: #0e1116;
+  --curve: 0px;
+  --pill: 0px;
+  --weight: 540;
+  --selected: #181820;
+  --on-selected: #fff;
+  --action: #fff;
+  --action-text: #161724;
+  --headline: #fff;
+}
+.look9 .edition :is(.studioPhoto, .studioLinks img) {
+  filter: grayscale(1);
+}
+.look9 .edition :is(h1, h2) {
+  letter-spacing: -0.075em;
+}
+.look9 .edition :is(.profileCard, .benefits article, .exhibits article) {
+  border: 0;
+  border-block: 1px solid var(--deep);
+  box-shadow: none;
+}
+.look9 .edition .profileCard img {
+  border-radius: 0;
+  filter: grayscale(1);
+  box-shadow: none;
+}
+.look9 .chapterMark {
+  border-top: 1px solid white;
+  padding-top: 12px;
+}
+.look9 .chapterMark b {
+  font-weight: 400;
+}
+/* 10. After party, stickers and offset lettering. */
+.look10 .studioPage.edition {
+  --base: #160d20;
+  --surface: #281731;
+  --hero-bg: #150620;
+  --curve: 16px;
+  --weight: 900;
+  --action: var(--mint);
+  --action-text: #291133;
+}
+.look10 .studioCover h1 em {
+  text-shadow: 4px 3px var(--pink);
+  font-style: italic;
+}
+.look10 .chapterMark {
+  right: 6%;
+  bottom: 10%;
+  transform: rotate(-9deg);
+}
+.look10 .chapterMark img {
+  border-color: var(--mint);
+  box-shadow: 8px 8px var(--pink);
+}
+.look10 .chapterMark span {
+  color: #1d1222;
+  background: var(--mint);
+  transform: rotate(13deg);
+}
+.look10 .edition .profileCard {
+  box-shadow: 5px 5px var(--pink);
+}
+.look10 .edition .profileCard:nth-child(even) {
+  box-shadow: 5px 5px var(--mint);
+}
+.look10 .edition .profileCard img {
+  transform: rotate(-8deg);
+  border-radius: 18px;
+  border: 3px solid var(--mint);
+}
+.look10 .edition h2 {
+  font-style: italic;
+}
+
+/* The street continues behind the room; the edges come from the selected exterior. */
+.edition[data-finish] {
+  --surface: color-mix(in srgb, var(--base) 28%, white);
+  --selected: var(--ink);
+  --headline: var(--ink);
+  --line: color-mix(in srgb, var(--ink) 18%, transparent);
+  --paper: var(--surface);
+  --type: Arial, sans-serif;
+  background: linear-gradient(165deg, transparent 0, var(--base) 58%, var(--mist)), var(--base);
+}
+.streetscape {
+  position: absolute;
+  inset: 0 0 auto;
+  height: clamp(500px, 46vw, 760px);
+  z-index: -1;
+  display: flex;
+  mask-image: linear-gradient(black 50%, transparent 100%);
+}
+.streetscape img {
+  width: 50%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left center;
+}
+.streetscape img + img {
+  object-position: right center;
+}
+.streetscape:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, transparent 0, var(--base) 38%, var(--base) 62%, transparent),
+    linear-gradient(var(--base) 0%, transparent 55%),
+    color-mix(in srgb, var(--base) 27%, transparent);
+}
+.edition[data-finish] .breadcrumb {
+  margin-bottom: 18px;
+}
+.edition[data-finish] .breadcrumb > a {
+  color: var(--deep);
+  padding: 9px 13px;
+  background: var(--surface);
+  border-radius: var(--pill);
+  gap: 5px;
+}
+.edition[data-finish] .breadcrumb div {
+  background: var(--surface);
+  border-radius: var(--pill);
+}
+.edition[data-finish] .breadcrumb div a {
+  border-radius: var(--pill);
+}
+.edition[data-finish] .breadcrumb div a:is(.here, :hover) {
+  background: var(--selected);
+  color: var(--on-selected);
+}
+.edition[data-finish] .spaceHero {
+  --accent: var(--ink);
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  color: var(--deep);
+  backdrop-filter: blur(16px);
+  border: 1px solid var(--line);
+  border-radius: var(--frame);
+  box-shadow: 0 18px 58px #27193012;
+  overflow: hidden;
+}
+.edition[data-finish] .spaceHero .spaceIntro small {
+  color: var(--ink);
+}
+.edition .spaceHero h1 {
+  margin: 15px 0 12px;
+}
+.roomAddress {
+  color: var(--ink);
+  margin: 0 0 16px;
+  font-size: 14px;
+  gap: 8px;
+}
+.roomAddress i {
+  background: var(--trim);
+  box-shadow: none;
+}
+.edition .spaceHero .roomArt figcaption {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  border-radius: var(--pill);
+  overflow: hidden;
+}
+.roomArt figcaption button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #fff;
+  background: #15131ede;
+  backdrop-filter: blur(12px);
+  font-size: 13px;
+  padding: 11px 16px;
+}
+.roomArt figcaption button:hover {
+  color: #25f4ee;
+}
+.roomArt figcaption button:focus-visible {
+  outline-offset: -3px;
+}
+.roomArt figcaption svg,
+.edition .roomAddress svg {
+  filter: drop-shadow(-1px 0 #25f4ee) drop-shadow(1px 0 #ff2858);
+}
+.edition .spaceHero .roomArt.outside {
+  background: var(--tint);
+  transform: none;
+  overflow: hidden;
+  border-radius: var(--curve);
+}
+.edition .roomArt.outside > img:first-child {
+  visibility: hidden;
+}
+.edition .spaceHero .roomArt.outside .exteriorPhoto {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  object-fit: contain;
+  box-shadow: none;
+}
+.edition .spaceHero .roomArt.outside:before {
+  display: none;
+}
+.edition[data-finish] .benefits article > div svg {
+  color: var(--trim);
+}
+.edition[data-finish] .workshop article {
+  border-inline-start: 3px solid var(--trim);
+}
+.edition[data-finish] .stats b {
+  color: var(--ink);
+}
+.edition[data-finish] .chapter {
+  background: linear-gradient(120deg, var(--surface), var(--tint));
+}
+.edition[data-finish] .chapter button[aria-expanded='true'] {
+  box-shadow:
+    -2px -1px #25f4ee66,
+    2px 1px #ff285888;
+}
+.edition[data-finish] .roomOptions button[aria-pressed='true'] {
+  box-shadow: 2px 2px 0 var(--trim);
+}
+.edition .roomArt:before {
+  pointer-events: none;
+}
+.edition[data-finish='garden'] {
+  --curve: 34px;
+  --frame: 52px 22px;
+}
+.edition[data-finish='garden'] .roomArt:not(.outside) img {
+  border-radius: 45% 45% 18px 18px/36% 36% 18px 18px;
+}
+.edition[data-finish='garden'] .profileCard {
+  background: linear-gradient(135deg, var(--surface) 50%, var(--mist));
+}
+.edition[data-finish='garden'] .benefits article {
+  border-radius: var(--curve) 8px;
+}
+.edition[data-finish='shore'] {
+  --curve: 23px;
+  --frame: 20px 72px 20px 20px;
+}
+.edition[data-finish='shore'] .roomArt:not(.outside) img {
+  border-radius: 18px 62px 18px 18px;
+}
+.edition[data-finish='shore'] .spaceHero:before {
+  background: repeating-radial-gradient(
+    ellipse at 0 115%,
+    transparent 0 14px,
+    var(--soft) 15px 16px
+  );
+  mask-image: linear-gradient(transparent 68%, black);
+}
+.edition[data-finish='shore'] .benefits article {
+  border-top: 4px solid var(--trim);
+}
+.edition[data-finish='timber'] {
+  --curve: 12px;
+  --pill: 8px;
+  --display: Georgia, 'Batang', serif;
+}
+.edition[data-finish='timber'] .spaceHero {
+  border: 7px solid var(--surface);
+  outline: 1px solid var(--line);
+  background: linear-gradient(125deg, var(--surface), var(--base));
+}
+.edition[data-finish='timber'] .roomArt img {
+  border-radius: 4px;
+  outline: 1px solid var(--trim);
+  outline-offset: 5px;
+}
+.edition[data-finish='timber'] .profileCard {
+  border-left: 4px solid var(--ink);
+}
+.edition[data-finish='frost'] {
+  --curve: 27px;
+  --surface: #ffffffdf;
+}
+.edition[data-finish='frost'] .spaceHero {
+  background: linear-gradient(145deg, #ffffffeb, #ffffffb8);
+  border-color: white;
+}
+.edition[data-finish='frost'] .roomArt:not(.outside) img {
+  border: 5px solid white;
+}
+.edition[data-finish='frost'] .profileCard {
+  box-shadow: 0 12px 32px var(--soft);
+}
+.edition[data-finish='gallery'] {
+  --curve: 4px;
+  --pill: 2px;
+  --weight: 600;
+}
+.edition[data-finish='gallery'] .roomArt img {
+  border-radius: 0;
+}
+.edition[data-finish='gallery'] .profileCard img {
+  border-radius: 0;
+  box-shadow: none;
+}
+.edition[data-finish='gallery'] :is(.profileCard, .exhibits article, .benefits article) {
+  border-width: 1px 0;
+}
+.edition[data-finish='palace'] {
+  --curve: 8px;
+  --pill: 5px;
+  --display: Georgia, 'Batang', serif;
+  --weight: 650;
+}
+.edition[data-finish='palace'] .spaceHero {
+  border-top: 6px solid var(--ink);
+  box-shadow:
+    inset 0 3px var(--trim),
+    inset 0 6px var(--surface),
+    inset 0 7px var(--ink),
+    0 12px 44px var(--soft);
+}
+.edition[data-finish='palace'] .spaceHero:before {
+  background:
+    repeating-linear-gradient(90deg, transparent 0 16px, var(--line) 16px 17px),
+    repeating-linear-gradient(0deg, transparent 0 48px, var(--line) 48px 49px);
+  mask-image: linear-gradient(90deg, transparent 68%, black);
+}
+.edition[data-finish='palace'] .roomArt img {
+  border-radius: 4px;
+}
+.edition[data-finish='palace'] .profileCard {
+  border-bottom: 3px double var(--ink);
+}
+.edition[data-finish='palace'] .benefits article {
+  border-top: 2px solid var(--trim);
+}
+.edition[data-finish='night'] {
+  --deep: #fff;
+  --ink: var(--trim);
+  --surface: color-mix(in srgb, var(--base) 88%, white);
+  --line: #ffffff29;
+  --curve: 19px;
+  --on-selected: var(--base);
+  --mist: var(--base);
+  --soft: #cfdfff16;
+}
+.edition[data-finish='night'] .spaceHero {
+  box-shadow:
+    0 10px 65px #03031255,
+    inset 0 0 44px #aea5fe14;
+}
+.edition[data-finish='night'] .roomArt:not(.outside) img {
+  border: 1px solid var(--line);
+  box-shadow: 0 10px 34px #08041355;
+}
+.edition[data-finish='night'] .roomOptions button[aria-pressed='true'] {
+  box-shadow: 0 0 16px #b69aff44;
+}
+.edition.theme19 {
+  --curve: 9px;
+  --pill: 8px;
+}
+.edition.theme23 {
+  --display: Georgia, 'Batang', serif;
+  --frame: 5px;
+  --pill: 6px;
+  --curve: 5px;
+}
+.edition.theme25 {
+  --curve: 4px;
+  --pill: 3px;
+  --weight: 620;
+}
+.edition.theme26 .spaceHero {
+  border-bottom: 3px solid transparent;
+  background:
+    linear-gradient(120deg, #21193a, #190e35) padding-box,
+    linear-gradient(90deg, #76faff, #f69eff, #ffbb86) border-box;
+}
+.edition[data-finish='sunset'] {
+  --curve: 28px;
+  --frame: 48px;
+  --display: Georgia, 'Batang', serif;
+  --weight: 670;
+}
+.edition[data-finish='sunset'] .spaceHero {
+  background: linear-gradient(120deg, #fffaf4f0, #ffd1b8de 60%, #cc88aeda);
+}
+.edition[data-finish='sunset'] .profileCard {
+  background: linear-gradient(115deg, #fffcf8, #ffebdd);
+}
+.edition[data-finish='sunset'] .spaceHero .roomArt:not(.outside) img {
+  border-radius: 160px 22px 22px 22px;
+}
+.edition[data-finish='play'] {
+  --curve: 33px;
+  --weight: 900;
+}
+.edition[data-finish='play'] :is(.profileCard, .benefits article, .spaceHero, .exhibits article) {
+  border: 2px solid white;
+  box-shadow:
+    0 6px 0 var(--soft),
+    0 10px 28px var(--soft);
+}
+.edition[data-finish='play'] .spaceHero .btn {
+  box-shadow: 0 5px var(--trim);
+}
+.edition[data-finish='paper'] {
+  --curve: 3px;
+  --pill: 2px;
+  --display: Georgia, 'Batang', serif;
+}
+.edition[data-finish='paper'] :is(.profileCard, .exhibits article, .spaceHero) {
+  box-shadow: 5px 5px var(--soft);
+}
+.edition[data-finish='paper'] .roomArt img {
+  border-radius: 0;
+  border: 8px solid white;
+}
+.floorDetail {
+  position: relative;
+  overflow: hidden;
+  margin-top: 20px;
+  border-radius: min(12px, var(--curve));
+  box-shadow: 0 4px 16px #14121d12;
+}
+.floorDetail img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: none;
+  height: auto;
+}
+.floorDirectory {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--curve);
+  overflow: hidden;
+}
+.cutaway {
+  position: relative;
+  overflow: hidden;
+  align-self: stretch;
+  min-height: 330px;
+}
+.cutaway img {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  height: 100%;
+  width: auto;
+  max-width: none;
+}
+.cutaway > div {
+  position: absolute;
+  left: 0;
+  right: 0;
+  box-shadow: 0 0 0 600px #0c0a2259;
+  border-top: 2px solid #25f4ee;
+  border-bottom: 2px solid #ff2858;
+  background: linear-gradient(105deg, #25f4ee27, transparent, #ff285824);
+}
+.liftPanel {
+  padding: clamp(22px, 3vw, 44px);
+}
+.liftPanel small,
+.liftPanel nav > *,
+.returnToStreet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+.liftPanel small,
+.returnToStreet {
+  color: var(--ink);
+}
+.liftPanel h2 {
+  margin: 7px 0 18px;
+}
+.liftPanel nav {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.liftPanel nav > * {
+  background: var(--tint);
+  padding: 9px;
+  border-radius: min(12px, var(--curve));
+  font-size: 14px;
+}
+.liftPanel nav b {
+  font: bold 12px Arial;
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 29px;
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 6px;
+  flex: none;
+}
+.liftPanel nav svg {
+  margin-left: auto;
+}
+.liftPanel nav span,
+.liftPanel nav a:hover {
+  color: var(--on-selected);
+  background: var(--selected);
+}
+.liftPanel nav a:hover {
+  box-shadow:
+    -2px -1px #25f4ee,
+    2px 1px #ff2858;
+}
+.returnToStreet {
+  margin-top: 18px;
+  font-size: 14px;
+  width: fit-content;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cutaway > div {
+    transition:
+      top 0.28s ease,
+      height 0.28s ease;
+  }
+  .edition .roomArt .exteriorPhoto {
+    animation: showView 0.4s ease;
+  }
+  @keyframes showView {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
+
+@media (max-width: 1050px) {
+  .edition .spaceHero h1 {
+    font-size: clamp(30px, 3.7vw, 42px);
+  }
+  .edition .spaceLinks {
+    gap: 12px;
+  }
+  .edition .spaceIntro small {
+    font-size: 12px;
+  }
+  .edition .studioCover h1 {
+    font-size: clamp(31px, 4vw, 42px);
+  }
+  .edition .studioCover .spaceIntro .btn,
+  .edition .spaceHero .spaceLinks .btn {
+    font-size: 14px;
+    padding: 12px 16px;
+  }
+  .edition .studioCover {
+    min-height: 344px;
+  }
+  .edition .chapterMark img {
+    width: 93px;
+  }
+  .look6 .chapterMark,
+  .look8 .chapterMark {
+    right: 34%;
+    bottom: 3%;
+  }
+  .floorDirectory {
+    grid-template-columns: 0.85fr 1.15fr;
+  }
+  .liftPanel nav > * {
+    font-size: 13px;
+    padding: 8px;
+    gap: 6px;
+  }
+  .liftPanel nav svg {
+    display: none;
+  }
+  .edition.space3 .peopleGrid {
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .edition .floorInner {
+    width: 91vw;
+    padding-top: 15px;
+  }
+  .edition .studioTrail {
+    margin-bottom: 14px;
+  }
+  .studioTrail span {
+    font-size: 11px;
+    gap: 6px;
+  }
+  .studioTrail a {
+    font-size: 13px;
+    gap: 4px;
+  }
+  .edition .spaceLinks {
+    margin-top: 20px;
+    gap: 13px;
+  }
+  .edition .spaceLinks .btn {
+    min-height: 44px;
+  }
+  .edition .spaceLinks > :not(.btn, .recruit) {
+    font-size: 13px;
+  }
+  .edition .spaceHero :is(.spaceIntro, .roomArt) {
+    width: 100%;
+  }
+  .edition .spaceHero .roomArt:not(.outside) img {
+    border-radius: 0;
+    outline: none;
+    aspect-ratio: 1.52;
+    object-position: center 39%;
+  }
+  .edition[data-finish='garden'] .spaceHero .roomArt:not(.outside) img,
+  .edition[data-finish='sunset'] .spaceHero .roomArt:not(.outside) img {
+    border-radius: 0;
+  }
+  .edition .spaceHero .roomArt.outside {
+    border-radius: 0;
+  }
+  .edition .roomArt figcaption button {
+    font-size: 12px;
+    padding: 9px 13px;
+  }
+  .edition .roomAddress {
+    font-size: 12px;
+    margin-bottom: 10px;
+  }
+  .edition[data-finish] .spaceHero {
+    border-radius: min(22px, var(--curve));
+  }
+  .edition .spaceHero h1 {
+    font-size: clamp(25px, 6.6vw, 36px);
+  }
+  .edition .spaceHero .spaceIntro {
+    padding: 22px 6% 25px;
+  }
+  .edition .spaceHero .spaceIntro small {
+    font-size: 12px;
+  }
+  .edition[data-finish] .breadcrumb {
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .edition[data-finish] .breadcrumb a {
+    font-size: 13px;
+  }
+  .edition[data-finish] .breadcrumb div {
+    max-width: 100%;
+    gap: 2px;
+  }
+  .edition[data-finish] .breadcrumb div a {
+    width: min(9.9vw, 36px);
+    height: min(9.9vw, 36px);
+    font-size: 12px;
+  }
+  .streetscape {
+    height: 560px;
+  }
+  .edition.studioPage .studioCover {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: start;
+    padding: 0;
+    border-radius: min(var(--curve), 22px);
+    background: var(--hero-bg);
+  }
+  .subStage .studioPage.edition .studioCover .studioPhoto {
+    order: -1;
+    position: relative;
+    inset: auto;
+    width: 100%;
+    aspect-ratio: 1.55;
+    clip-path: none;
+    border-radius: 0;
+    background: none;
+    mask-image: none;
+  }
+  .subStage .studioPage.edition .studioPhoto img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 95% 36%;
+  }
+  .subStage .studioPage.edition .studioPhoto:after {
+    background: linear-gradient(transparent 49%, var(--hero-bg) 100%);
+  }
+  .subStage .studioPage.edition .studioCover .spaceIntro {
+    width: 100%;
+    padding: 0 6% 25px;
+    margin-top: -30px;
+    border: 0;
+    border-radius: 0;
+  }
+  .subStage .studioPage.edition .studioCover h1 {
+    font-size: clamp(26px, 6.8vw, 38px);
+    margin: 12px 0;
+  }
+  .edition .studioCover p {
+    font-size: 14px;
+  }
+  .edition .studioCover small {
+    font-size: 11px;
+    gap: 6px;
+  }
+  .look1 .edition .studioCover .spaceIntro {
+    padding-left: 0;
+  }
+  .look1 .studioCover h1 em {
+    text-shadow:
+      -2px -1px #25f4ee,
+      2px 1px #ff2858;
+  }
+  .subStage .edition .chapterMark {
+    inset: 14px auto auto 14px;
+    align-items: start;
+    writing-mode: horizontal-tb;
+  }
+  .subStage .chapterMark b {
+    font-size: 35px;
+  }
+  .subStage .chapterMark span {
+    font-size: 9px;
+    letter-spacing: 0.03em;
+  }
+  .subStage .chapterMark img {
+    width: clamp(68px, 19vw, 108px);
+    border-width: 2px;
+  }
+  .subStage .chapterMark:has(img) span {
+    display: none;
+  }
+  .look3 .studioPage.edition .studioCover .spaceIntro {
+    width: 94%;
+    padding: 18px 5%;
+    margin: -54px auto 10px;
+    border: 1px solid #ffffff28;
+    border-radius: 16px;
+  }
+  .look8 .studioPage.edition .studioCover .studioPhoto {
+    width: 94%;
+    border-radius: 45% 45% 0 0/65% 65% 0 0;
+    margin: 10px auto 0;
+  }
+  .edition .studioLinks {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .studioLinks a {
+    min-height: 145px;
+    padding: 22px;
+  }
+  .studioLinks h3 {
+    font-size: 18px;
+  }
+  .edition .stats {
+    padding: 18px 5px;
+  }
+  .edition .stats > div {
+    font-size: 11px;
+  }
+  .edition .stats strong {
+    font-size: 12px;
+  }
+  .edition .stats b {
+    font-size: 22px;
+  }
+  .edition .workshop,
+  .edition .chapter,
+  .edition .benefits article,
+  .edition .profileCard {
+    padding: 19px;
+  }
+  .edition .spaceIntro small,
+  .edition .chapter small {
+    letter-spacing: 0.02em;
+  }
+  .edition .workshop article {
+    padding: 15px;
+  }
+  .edition .channelShelf input,
+  .edition .directory input {
+    width: 100%;
+    max-width: none;
+    font-size: 16px;
+  }
+  .edition .chapter button {
+    gap: 10px;
+    font-size: 15px;
+  }
+  .edition .profileCard :is(img, .brandArt) {
+    width: 70px;
+  }
+  .edition .profileCard p {
+    font-size: 14px;
+  }
+  .edition.space3 .peopleGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .edition.space3 .peopleGrid .profileCard {
+    padding: 18px 10px;
+    gap: 12px;
+  }
+  .edition.space3 .profileCard :is(img, .brandArt) {
+    width: 70px;
+    min-height: 0;
+  }
+  .edition.space3 .profileCard > div {
+    padding: 0;
+  }
+  .edition.space3 .profileCard a {
+    font-size: 12px;
+  }
+  .edition.space3 .profileCard small {
+    font-size: 11px;
+  }
+  .edition.space3 .profileCard h3 {
+    font-size: 17px;
+  }
+  .edition.space3 .profileCard p {
+    font-size: 13px;
+  }
+  .edition:is(.space2, .space7) .benefits article + article {
+    border-left: none;
+    border-top: 1px solid var(--line);
+  }
+  .edition .questions {
+    margin: 36px auto;
+  }
+  .edition .questions summary {
+    font-size: 15px;
+  }
+  .edition .questions summary svg {
+    margin-left: 12px;
+  }
+  .edition .questions .btn {
+    max-width: 100%;
+    white-space: normal;
+  }
+  .edition .exhibits article {
+    padding: 14px;
+  }
+  .edition.space4 .exhibits img {
+    width: 36%;
+  }
+  .edition .exhibits p {
+    font-size: 14px;
+  }
+  .edition .roomOptions button {
+    font-size: 13px;
+    padding: 10px 13px;
+  }
+  .edition .benefits article > div {
+    justify-content: space-between;
+  }
+  .edition .floorDirectory {
+    grid-template-columns: 1fr;
+  }
+  .edition .cutaway {
+    min-height: 0;
+    aspect-ratio: 1.45;
+  }
+  .liftPanel {
+    padding: 18px;
+  }
+  .liftPanel nav {
+    gap: 6px;
+  }
+  .liftPanel nav > * {
+    font-size: clamp(11px, 3vw, 14px);
+    padding: 8px;
+    gap: 5px;
+  }
+  .liftPanel nav b {
+    width: 27px;
+    font-size: 11px;
+  }
+  .liftPanel h2 {
+    margin-bottom: 14px;
+  }
+  .edition footer {
+    margin-bottom: 94px;
+  }
+}
+@media (max-width: 375px) {
+  .edition .spaceLinks {
+    gap: 10px;
+    font-size: 12px;
+  }
+  .edition .spaceLinks .btn {
+    padding: 10px 12px;
+  }
+  .edition .studioTrail span {
+    font-size: 10px;
+  }
+  .edition .exhibits article {
+    gap: 12px;
+  }
+  .edition .profileCard {
+    gap: 13px;
+    padding: 14px;
+  }
+  .edition .chapterMark img {
+    width: 60px;
+  }
+  .edition .benefits article,
+  .edition .workshop,
+  .edition .chapter {
+    padding: 16px;
+  }
+  .liftPanel {
+    padding: 13px;
+  }
+  .liftPanel nav > * {
+    padding: 6px;
+  }
+  .edition footer button {
+    padding: 8px 5px;
+  }
+}

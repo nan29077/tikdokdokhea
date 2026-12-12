@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { docs, themes, titles, type Config, type Row } from './catalog'
+import { designs } from './studio'
+import { docs, themes, titles, initial as defaults, type Config, type Row } from './catalog'
 import { Check, Monitor, Smartphone } from 'lucide-react'
 import { api } from './shared'
 export function ImageField({
@@ -50,7 +51,7 @@ export function Editor({
   history: Row[]
   run: (a: string, b: Row) => Promise<void>
 }) {
-  const [c, set] = useState(initial),
+  const [c, set] = useState(() => ({ ...defaults, ...initial })),
     [phone, toggle] = useState(false),
     [rev, pick] = useState(''),
     [width, resize] = useState(0)
@@ -75,6 +76,13 @@ export function Editor({
   }
   const list = (k: 'images' | 'docs' | 'texts' | 'stats', i: number, v: string) =>
     set((x) => ({ ...x, [k]: x[k].map((old, j) => (i === j ? v : old)) }))
+  const di = (c.studioTheme || 1) - 1,
+    overrides = c.studioEdits[di]
+  const customize = (patch: Partial<typeof overrides>) =>
+    set((prev) => ({
+      ...prev,
+      studioEdits: prev.studioEdits.map((e, i) => (i === di ? { ...e, ...patch } : e)),
+    }))
   const view = phone ? 390 : 1440,
     scale = Math.min(phone ? 0.76 : 1, width / view)
   return (
@@ -96,7 +104,11 @@ export function Editor({
             {i ? 'V2 건물형' : 'V1 풀스크린'}
           </button>
         ))}
-        <button aria-label="PC 미리보기" className={!phone ? 'solid' : ''} onClick={() => toggle(false)}>
+        <button
+          aria-label="PC 미리보기"
+          className={!phone ? 'solid' : ''}
+          onClick={() => toggle(false)}
+        >
           <Monitor size={17} /> PC
         </button>
         <button className={phone ? 'solid' : ''} onClick={() => toggle(true)}>
@@ -119,6 +131,58 @@ export function Editor({
           src="/preview"
         />
       </div>
+      <h3>V1 디자인 · {designs[di][0]}</h3>
+      <div className="designGrid">
+        {designs.map(([name, , heading, , color, , photoIndex], i) => (
+          <button
+            key={name}
+            aria-pressed={c.version === 'v1' && di === i}
+            onClick={() => edit({ studioTheme: i + 1, version: 'v1' })}
+          >
+            <img alt="" loading="lazy" src={c.studioEdits[i].photo || c.images[photoIndex]} />
+            <span>
+              <i style={{ background: c.studioEdits[i].accent || color }} />
+              {i + 1}. {name}
+            </span>
+            <small>{(c.studioEdits[i].heading || heading).replaceAll('|', ' ')}</small>
+          </button>
+        ))}
+      </div>
+      <details key={di}>
+        <summary>V1 · {designs[di][0]} 시안 수정</summary>
+        <label>
+          첫 화면 제목 (줄바꿈은 | 기호 사용)
+          <input
+            maxLength={54}
+            placeholder={designs[di][2]}
+            value={overrides.heading}
+            onChange={(e) => customize({ heading: e.target.value })}
+          />
+        </label>
+        <label>
+          소개 문구
+          <textarea
+            maxLength={160}
+            placeholder={designs[di][3] || c.texts[0]}
+            value={overrides.desc}
+            onChange={(e) => customize({ desc: e.target.value })}
+          />
+        </label>
+        <label>
+          강조색
+          <input
+            type="color"
+            value={overrides.accent || designs[di][4]}
+            onChange={(e) => customize({ accent: e.target.value })}
+          />
+        </label>
+        <ImageField
+          label="첫 화면 이미지"
+          value={overrides.photo}
+          onChange={(photo) => customize({ photo })}
+        />
+        <button onClick={() => customize(defaults.studioEdits[di])}>이 시안만 기본값으로</button>
+      </details>
       <h3>건물 테마 · {themes[c.theme - 1][0]}</h3>
       <div className="themeGrid">
         {themes.map(([name, desc], i) => (

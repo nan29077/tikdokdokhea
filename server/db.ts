@@ -10,7 +10,8 @@ mkdirSync(folder + '/uploads', { recursive: true })
 export const db = new DatabaseSync(folder + '/app.sqlite')
 export const one = (q: string, ...p: SQLInputValue[]) => db.prepare(q).get(...p) as Row | undefined
 export const rows = (q: string, ...p: SQLInputValue[]) => db.prepare(q).all(...p) as Row[]
-export const run = (q: string, ...p: SQLInputValue[]) => Number(db.prepare(q).run(...p).lastInsertRowid)
+export const run = (q: string, ...p: SQLInputValue[]) =>
+  Number(db.prepare(q).run(...p).lastInsertRowid)
 export const token = () => randomBytes(32).toString('hex')
 export const hash = (s: string) => createHash('sha256').update(s).digest('hex')
 export function transaction<T>(fn: () => T) {
@@ -96,8 +97,27 @@ if (demo && !one("SELECT name FROM sqlite_master WHERE name='demo_directory_v1'"
     }
   })
 }
-export const config = (draft = 0) =>
-  JSON.parse(
-    one('SELECT settings FROM revisions WHERE draft=? ORDER BY id DESC LIMIT 1', draft)?.settings ||
-      'null',
+export function config(draft = 0) {
+  const saved = one(
+    'SELECT id,settings FROM revisions WHERE draft=? ORDER BY id DESC LIMIT 1',
+    draft,
   )
+  const settings = saved?.settings
+  if (!settings) return null
+  const stored = JSON.parse(settings)
+  if (
+    demo &&
+    saved?.id === 1 &&
+    stored.theme === 4 &&
+    !stored.building &&
+    !stored.mobile &&
+    !stored.studioTheme
+  )
+    stored.theme = initial.theme
+  // Supply new designs for older revisions without rewriting the administrator's data.
+  return {
+    ...initial,
+    ...stored,
+    positions: initial.positions.map((pos, i) => stored.positions?.[i] ?? pos),
+  }
+}

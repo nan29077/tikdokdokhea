@@ -12,9 +12,13 @@ import {
 } from 'lucide-react'
 import { type PublicData, type Row } from './catalog'
 import './player.css'
+import { pageHref } from './studio'
+export type Selection = { short: boolean; id: string | number }
+export type OpenPanel = (panel: string, selection?: Selection) => void
 
 function TikTokPost({ clip }: { clip: Row }) {
   const frame = useRef<HTMLIFrameElement>(null)
+  const [playing, setPlaying] = useState(false)
   const [error, fail] = useState(''),
     [attempt, retry] = useState(0)
   const src = 'https://www.tiktok.com/player/v1/' + clip.post + '?autoplay=0&muted=1&controls=1'
@@ -32,6 +36,7 @@ function TikTokPost({ clip }: { clip: Row }) {
         return
       if (['onPlayerReady', 'onStateChange', 'onPlayerError'].includes(e.data.type))
         clearTimeout(timeout)
+      if (e.data.type === 'onStateChange') setPlaying(e.data.value === 1)
       if (e.data.type === 'onPlayerError')
         fail(
           e.data.value?.errorCode === 2005
@@ -59,6 +64,17 @@ function TikTokPost({ clip }: { clip: Row }) {
         src={src}
         allow="fullscreen; picture-in-picture"
         allowFullScreen
+      />
+      {/* A cross-origin frame consumes touch events. Leave its control bar exposed. */}
+      <button
+        className="frameGesture"
+        aria-label={playing ? '일시 정지' : '게시물 재생'}
+        onClick={() =>
+          frame.current?.contentWindow?.postMessage(
+            { 'x-tiktok-player': true, type: playing ? 'pause' : 'play' },
+            'https://www.tiktok.com',
+          )
+        }
       />
       {error && (
         <div className="playerIssue">
@@ -179,7 +195,7 @@ function DemoShort({ sample }: { sample: number }) {
   )
 }
 
-function Short({ clip }: { clip: Row }) {
+function Short({ clip, studio }: { clip: Row; studio: boolean }) {
   return (
     <>
       <div className="shortFrame">
@@ -197,7 +213,7 @@ function Short({ clip }: { clip: Row }) {
         <h3>{clip.title}</h3>
         {clip.commerce && clip.productName && (
           <a
-            href={clip.productLink || '/floor/4#item-' + clip.product}
+            href={clip.productLink || pageHref(4, '#item-' + clip.product, studio)}
             target={clip.productLink ? '_blank' : undefined}
             rel="noreferrer"
           >
@@ -285,17 +301,11 @@ function Broadcast({ l, d }: { l: Row; d: PublicData }) {
   )
 }
 
-export function Live({ d, initialShort = false }: { d: PublicData; initialShort?: boolean }) {
-  const [short, mode] = useState(initialShort)
-  const [choice, select] = useState<number | string | null>(null)
-  const start = useRef<number | null>(null)
+export function channels(d: PublicData) {
   const current = d.lives.filter((x) => x.status === '방송 중')
   const soon = d.lives.filter((x) => x.status === '방송 예정')
-  const broadcasts = current.length
-    ? current
-    : soon.length
-      ? soon
-      : d.lives.filter((x) => x.status === '종료')
+  const broadcasts = [...current, ...soon]
+  if (!broadcasts.length) broadcasts.push(...d.lives.filter((x) => x.status === '종료'))
   const offers = d.lives
     .filter((x) => x.post && ['하이라이트', '종료'].includes(x.status))
     .map((x) => ({ ...x, id: -x.id, commerce: !!x.productName }) as Row)
@@ -324,6 +334,23 @@ export function Live({ d, initialShort = false }: { d: PublicData; initialShort?
       test: true,
     })
   }
+  return { broadcasts, clips, current }
+}
+
+export function Live({
+  d,
+  initialShort = false,
+  initialId,
+}: {
+  d: PublicData
+  initialShort?: boolean
+  initialId?: string | number
+}) {
+  const [short, mode] = useState(initialShort)
+  const [choice, select] = useState<number | string | null>(initialId ?? null)
+  const start = useRef<{ x: number; y: number; id: number } | null>(null)
+  const direction = useRef(0)
+  const { broadcasts, clips, current } = channels(d)
   const list = short ? clips : broadcasts
   const j = Math.max(
       0,
@@ -331,9 +358,12 @@ export function Live({ d, initialShort = false }: { d: PublicData; initialShort?
     ),
     item = list[j]
   function move(n: number) {
-    if (list.length) select(list[(j + n + list.length) % list.length].id)
+    if (list.length < 2) return
+    direction.current = n
+    select(list[(j + n + list.length) % list.length].id)
   }
   function switchTab(value: boolean) {
+    direction.current = 0
     mode(value)
     select(null)
   }
@@ -342,9 +372,12 @@ export function Live({ d, initialShort = false }: { d: PublicData; initialShort?
       className={'player hub ' + (short ? 'shorts' : 'broadcast')}
       aria-label="영상 플레이어"
       onKeyDown={(e) => {
-        if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        if (
+          ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) &&
+          !(e.target instanceof HTMLVideoElement)
+        ) {
           e.preventDefault()
-          move(e.key === 'ArrowLeft' ? -1 : 1)
+          move(['ArrowLeft', 'ArrowUp'].includes(e.key) ? -1 : 1)
         }
       }}
     >
@@ -357,20 +390,46 @@ export function Live({ d, initialShort = false }: { d: PublicData; initialShort?
         </button>
       </div>
       <div
-        className="hubContent"
+        key={(short ? 'clip' : 'live') + item?.id}
+        className={
+          'hubContent' +
+          (list.length > 1 ? ' swipeable' : '') +
+          (direction.current > 0 ? ' swipeNext' : direction.current < 0 ? ' swipePrev' : '')
+        }
         onTouchStart={(e) => {
-          start.current = e.touches[0].clientX
+          const t = e.touches[0]
+          const video = e.target instanceof HTMLVideoElement ? e.target : null
+          start.current =
+            e.touches.length === 1 &&
+            list.length > 1 &&
+            (!video || t.clientY < video.getBoundingClientRect().bottom - 50)
+              ? { x: t.clientX, y: t.clientY, id: t.identifier }
+              : null
+        }}
+        onTouchCancel={() => {
+          start.current = null
         }}
         onTouchEnd={(e) => {
-          if (start.current === null) return
-          const dx = e.changedTouches[0].clientX - start.current
+          const origin = start.current,
+            t = e.changedTouches[0]
           start.current = null
-          if (Math.abs(dx) > 45) move(dx < 0 ? 1 : -1)
+          if (!origin || t.identifier !== origin.id || e.touches.length) return
+          const dx = t.clientX - origin.x,
+            dy = t.clientY - origin.y
+          const dist = Math.abs(dy) > Math.abs(dx) ? dy : dx
+          if (Math.abs(dist) >= 45) move(dist < 0 ? 1 : -1)
         }}
       >
         {item ? (
           short ? (
-            <Short key={item.id} clip={item} />
+            <Short
+              key={item.id}
+              clip={item}
+              studio={
+                location.pathname.startsWith('/v1') ||
+                (location.pathname === '/' && d.config.version === 'v1')
+              }
+            />
           ) : (
             <Broadcast key={item.id} l={item} d={d} />
           )

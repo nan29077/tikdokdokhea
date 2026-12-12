@@ -141,13 +141,21 @@ export function auth(app: Express) {
     logout(req, res)
     res.json({ ok: true })
   })
-  if (demo)
+  if (demo) {
+    // Demo only: the four role buttons use the seeded accounts; uid switches to any approved demo account.
     app.post('/api/demo', (req, res) => {
-      const r = one('SELECT id FROM users WHERE role=? AND id<=4', String(req.body.role))
+      const r =
+        req.body.uid != null
+          ? one("SELECT id FROM users WHERE id=? AND role<>'guest'", Number(req.body.uid) || 0)
+          : one('SELECT id FROM users WHERE role=? AND id<=4', String(req.body.role))
       check(r)
       login(req, res, r.id)
       res.json({ ok: true })
     })
+    app.get('/api/demo/accounts', (_req, res) => {
+      res.json(rows("SELECT id,name,role FROM users WHERE role<>'guest' ORDER BY id"))
+    })
+  }
   app.get('/auth/:provider', (req, res) => {
     const p = req.params.provider
     check(providers.includes(p), '로그인 설정 대기 중입니다.', 404)

@@ -1,3 +1,4 @@
+import { panorama } from './panoramas'
 import { useState } from 'react'
 import {
   ArrowUpRight,
@@ -21,6 +22,8 @@ import {
 } from 'lucide-react'
 import { floors, themes, type PublicData } from './catalog'
 import { money, avatar } from './shared'
+import { pageHref } from './studio'
+import { channels, type OpenPanel } from './Player'
 
 export const interiors = [
   '크리에이터 테라스',
@@ -32,7 +35,13 @@ export const interiors = [
   '온에어 스튜디오',
   '셀러브릭스 라운지',
 ]
-export const roomFile = (t: number, i: number) => '/rooms/' + t + '-' + i + '.webp'
+// The open terrace and window seats show the weather outside the themed building.
+function roomTheme(t: number, i: number) {
+  if (t === 29 && [0, 1, 3, 5].includes(i)) return 4
+  if (t === 23 && i === 0) return 9
+  return panorama(t)?.room ?? t
+}
+export const roomFile = (t: number, i: number) => '/rooms/' + roomTheme(t, i) + '-' + i + '.webp'
 const motifs = [
   '벚꽃이 흩날리는',
   '푸른 바다가 펼쳐지는',
@@ -51,7 +60,7 @@ const motifs = [
   '장난감 별이 반짝이는',
 ]
 export function roomAlt(t: number, i: number) {
-  return themes[t - 1][0] + ' · ' + motifs[t - 1] + ' ' + interiors[i]
+  return themes[t - 1][0] + ' · ' + motifs[roomTheme(t, i) - 1] + ' ' + interiors[i]
 }
 
 const exercises = [
@@ -137,35 +146,43 @@ function Workshop({ index: i }: { index: number }) {
     </section>
   )
 }
-function Directory({ d }: { d: PublicData }) {
-  const [creator, choose] = useState(
-    () => new URLSearchParams(location.search).get('view') === 'creators',
+function Directory({ d, only }: { d: PublicData; only?: 'creators' | 'brands' }) {
+  const [creator, choose] = useState(() =>
+    only ? only === 'creators' : new URLSearchParams(location.search).get('view') === 'creators',
   )
   const [query, search] = useState('')
-  const list = (creator ? d.creators : d.brands).filter((x) =>
-    [x.name, x.handle, x.bio].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
+  const [seller, filterSeller] = useState(false)
+  const selling = new Set(d.lives.map((l) => l.creatorId))
+  const list = (creator ? d.creators.filter((x) => !seller || selling.has(x.id)) : d.brands).filter(
+    (x) => [x.name, x.handle, x.bio].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
   )
   return (
     <section className="collection directory">
       <div className="between">
-        <div className="roomOptions">
-          {['브랜드', '크리에이터'].map((label, i) => (
-            <button
-              key={label}
-              aria-pressed={creator === !!i}
-              onClick={() => {
-                choose(!!i)
-                search('')
-                const url = new URL(location.href)
-                url.searchParams.set('view', i ? 'creators' : 'brands')
-                url.hash = 'visit'
-                history.replaceState(null, '', url)
-              }}
-            >
-              {label} · {(i ? d.creators : d.brands).length}
-            </button>
-          ))}
-        </div>
+        {only ? (
+          <h2>
+            {creator ? '셀러 · 크리에이터' : '브랜드'} <small>{list.length}</small>
+          </h2>
+        ) : (
+          <div className="roomOptions">
+            {['브랜드', '크리에이터'].map((label, i) => (
+              <button
+                key={label}
+                aria-pressed={creator === !!i}
+                onClick={() => {
+                  choose(!!i)
+                  search('')
+                  const url = new URL(location.href)
+                  url.searchParams.set('view', i ? 'creators' : 'brands')
+                  url.hash = 'visit'
+                  history.replaceState(null, '', url)
+                }}
+              >
+                {label} · {(i ? d.creators : d.brands).length}
+              </button>
+            ))}
+          </div>
+        )}
         <input
           type="search"
           aria-label="쇼룸 검색"
@@ -174,6 +191,16 @@ function Directory({ d }: { d: PublicData }) {
           placeholder={creator ? '이름, 틱톡 계정, 소개 검색' : '브랜드, 소개 검색'}
         />
       </div>
+      {only === 'creators' && (
+        <div className="roomOptions sellerOptions">
+          <button aria-pressed={!seller} onClick={() => filterSeller(false)}>
+            전체 크리에이터
+          </button>
+          <button aria-pressed={seller} onClick={() => filterSeller(true)}>
+            라이브 셀러
+          </button>
+        </div>
+      )}
       <div className="peopleGrid">
         {list.map((item) => (
           <article className="profileCard" key={item.id}>
@@ -183,22 +210,38 @@ function Directory({ d }: { d: PublicData }) {
               <div className="brandArt">{item.name.slice(0, 1)}</div>
             )}
             <div>
-              <small>{creator ? 'CREATOR' : 'BRAND'}</small>
+              <small>
+                {creator
+                  ? d.lives.some((l) => l.creatorId === item.id && l.status === '방송 중')
+                    ? '● LIVE'
+                    : selling.has(item.id)
+                      ? 'LIVE SELLER'
+                      : 'CREATOR'
+                  : 'BRAND · ' + d.products.filter((p) => p.brand === item.id).length + '개 상품'}
+              </small>
               <h3>{item.name}</h3>
               <p>{item.bio}</p>
               {creator ? (
                 item.handle ? (
-                  <a target="_blank" rel="noreferrer" href={'https://www.tiktok.com/@' + item.handle}>
+                  <a
+                    target="_blank"
+                    rel="noreferrer"
+                    href={'https://www.tiktok.com/@' + item.handle}
+                  >
                     @{item.handle} {item.verified ? <BadgeCheck size={16} /> : null}
                     <ArrowUpRight size={16} />
                   </a>
                 ) : (
-                  <a href="/floor/6#visit">
-                    방송 일정 <ArrowUpRight size={16} />
+                  <a
+                    target="_blank"
+                    rel="noreferrer"
+                    href={'https://www.tiktok.com/search/user?q=' + encodeURIComponent(item.name)}
+                  >
+                    TikTok에서 이름 검색 <ArrowUpRight size={16} />
                   </a>
                 )
               ) : (
-                <a href={'/floor/4?brand=' + item.id + '#visit'}>
+                <a href={pageHref(4, '?brand=' + item.id + '#visit')}>
                   브랜드 상품 <ArrowUpRight size={16} />
                 </a>
               )}
@@ -211,13 +254,15 @@ function Directory({ d }: { d: PublicData }) {
   )
 }
 function Collection({ d }: { d: PublicData }) {
-  const brand = d.brands.find((x) => String(x.id) === new URLSearchParams(location.search).get('brand'))
+  const brand = d.brands.find(
+    (x) => String(x.id) === new URLSearchParams(location.search).get('brand'),
+  )
   const list = d.products.filter((x) => !brand || x.brand === brand.id)
   return (
     <section className="collection">
       <div className="between">
         <h2>{brand ? brand.name + '의 상품' : '방송에서 만난 상품'}</h2>
-        <a href={brand ? '/floor/4#visit' : '/floor/6#visit'}>
+        <a href={pageHref(brand ? 4 : 6, '#visit')}>
           {brand ? '전체 상품' : '방송 일정'} <ArrowUpRight size={17} />
         </a>
       </div>
@@ -226,7 +271,10 @@ function Collection({ d }: { d: PublicData }) {
           <article key={item.id} id={'item-' + item.id}>
             <img src={item.image || roomFile(d.config.theme, 4)} alt={item.name} />
             <div>
-              <small>PRODUCT &nbsp; {String(i + 1).padStart(2, '0')}</small>
+              <small>
+                {d.brands.find((b) => b.id === item.brand)?.name || 'PRODUCT'} &nbsp; / &nbsp;{' '}
+                {String(i + 1).padStart(2, '0')}
+              </small>
               <h3>{item.name}</h3>
               <p>{item.info}</p>
               <strong>{money(item.price)}</strong>
@@ -259,7 +307,9 @@ function ClassNotes() {
         <h2>오늘의 연습 노트</h2>
         <p>카메라 앞에서 끝낸 연습을 하나씩 체크해 보세요.</p>
         <progress value={count} max="3" />
-        <strong aria-live="polite">{count === 3 ? '첫 리허설 준비 완료' : count + ' / 3 완료'}</strong>
+        <strong aria-live="polite">
+          {count === 3 ? '첫 리허설 준비 완료' : count + ' / 3 완료'}
+        </strong>
       </div>
       <article>
         {lessons.map((lesson, j) => (
@@ -276,41 +326,103 @@ function ClassNotes() {
     </section>
   )
 }
-function Schedule({ d, open }: { d: PublicData; open: (p: string) => void }) {
+function Schedule({ d, open }: { d: PublicData; open: OpenPanel }) {
+  const [short, set] = useState(false)
+  const [query, search] = useState('')
+  const { current, clips, broadcasts } = channels(d)
+  const list = (short ? clips : broadcasts).filter((l) =>
+    [l.title, l.creator, l.productName, l.handle]
+      .join(' ')
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
+  )
   return (
-    <section className="collection scheduleBoard">
+    <section className="collection channelShelf">
       <div className="between">
-        <h2>라이브 편성표</h2>
-        <button onClick={() => open('LIVE')}>
-          <Radio size={18} /> 플레이어 열기
+        <h2>크리에이터 채널</h2>
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+          aria-label="영상 검색"
+          placeholder="크리에이터, 영상, 상품 검색"
+        />
+      </div>
+      <div className="roomOptions">
+        <button
+          aria-pressed={!short}
+          onClick={() => {
+            set(false)
+            search('')
+          }}
+        >
+          <Radio size={16} /> 라이브 · {current.length}
+        </button>
+        <button
+          aria-pressed={short}
+          onClick={() => {
+            set(true)
+            search('')
+          }}
+        >
+          <Clapperboard size={16} /> 숏폼 · {clips.length}
         </button>
       </div>
-      {d.lives.map((l) => {
-        const post = l.post && ['하이라이트', '종료'].includes(l.status)
-        const href = post
-          ? 'https://www.tiktok.com/player/v1/' + l.post + '?autoplay=0&muted=1'
-          : l.link || d.config.link
-        return (
-          <article key={l.id}>
-            <img src={l.image || roomFile(d.config.theme, 6)} alt="" />
-            <div>
-              <small>
-                {l.status} {l.test ? '· 시연' : ''}
-              </small>
-              <h3>{l.title}</h3>
-              <p>
-                {l.creator} · {l.at.replace('T', ' ').slice(0, 16)} (한국 시간)
-              </p>
-            </div>
-            {href && (
-              <a href={href} target="_blank" rel="noreferrer">
-                {post ? '하이라이트' : 'TikTok에서 보기'} <ArrowUpRight size={17} />
-              </a>
-            )}
-          </article>
-        )
-      })}
-      {!d.lives.length && <p>다음 방송을 준비하고 있어요.</p>}
+      {!short && !current.length && (
+        <p className="offAir">
+          현재 방송 중인 채널이 없습니다.{' '}
+          {broadcasts.some((l) => l.status === '방송 예정') ? '다음 편성을 확인하세요.' : ''}
+        </p>
+      )}
+      <div className="channelGrid">
+        {list.map((l) => {
+          const fallback =
+            l.portrait || d.creators.find((x) => x.name === l.creator)?.custom || '/img/hero-m.webp'
+          const src = l.sample
+            ? l.sample === 1
+              ? '/img/s2-m.webp'
+              : '/img/s6-m.webp'
+            : l.cover || l.image || fallback
+          return (
+            <button
+              key={l.id}
+              className="channelCard"
+              onClick={() => open('LIVE', { short, id: l.id })}
+            >
+              <div>
+                <img
+                  src={src}
+                  loading="lazy"
+                  alt=""
+                  onError={(e) => {
+                    if (e.currentTarget.getAttribute('src') !== fallback)
+                      e.currentTarget.src = fallback
+                  }}
+                />
+                <small>
+                  {l.test ? '시연 · ' : ''}
+                  {short ? (l.commerce ? '숏폼 커머스' : '숏폼') : l.status}
+                </small>
+                <CirclePlay size={34} />
+              </div>
+              <strong>{l.title}</strong>
+              <span>{l.creator}</span>
+              {short ? (
+                l.productName && (
+                  <span>
+                    <ShoppingBag size={14} /> {l.productName}
+                  </span>
+                )
+              ) : (
+                <span>{l.at.replace('T', ' ').slice(0, 16)} · 한국 시간</span>
+              )}
+            </button>
+          )
+        })}
+      </div>
+      {!list.length && (query || short) && (
+        <p className="offAir">{query ? '검색 결과가 없습니다.' : '공개된 숏폼이 없습니다.'}</p>
+      )}
     </section>
   )
 }
@@ -324,15 +436,7 @@ const features = [
   ['스튜디오 이용 안내', Radio, CirclePlay, MonitorPlay],
   ['함께 일하는 방식', Store, Users, Clapperboard],
 ] as const
-export function Inside({
-  index: i,
-  d,
-  open,
-}: {
-  index: number
-  d: PublicData
-  open: (p: string) => void
-}) {
+export function Inside({ index: i, d, open }: { index: number; d: PublicData; open: OpenPanel }) {
   const [heading, ...icons] = features[i]
   const activity =
     i < 3 ? (
@@ -348,6 +452,13 @@ export function Inside({
     ) : null
   return (
     <>
+      {i === 0 && <Directory d={d} only="creators" />}
+      {i === 1 && (
+        <>
+          <Directory d={d} only="brands" />
+          <Collection d={d} />
+        </>
+      )}
       {i !== 5 && activity}
       <section className="services">
         <h2>{heading}</h2>

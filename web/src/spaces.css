@@ -1,46 +1,189 @@
-/* The facade and both scenery strips use one cached image. */
-@media (min-width: 761px) {
-  .tower {
-    --front: min(36.5vw, 73vh);
-    --center: calc(var(--front) * var(--facadeRatio));
+/* One coordinate system for the original illustration, clickable rooms and menu.
+   The two scenery layers extend the edges without resizing the building. */
+@media (min-width: 761px) and ((min-aspect-ratio: 11/10) or (min-width:1101px)) {
+  .scene {
+    --art-aspect: calc(1672 / 941);
+    --art-width: min(calc(100cqh * var(--art-aspect)), calc(56cqw / var(--wall-fraction)));
+    --art-height: calc(var(--art-width) / var(--art-aspect));
+    --front: calc(var(--art-width) * var(--wall-fraction));
   }
-  .facade {
-    display: grid;
-    grid-template-columns: 1fr var(--center) 1fr;
+  .panorama .scene {
+    --art-aspect: calc(2098/749);
+  }
+  .facade,
+  .scenery {
     position: absolute;
     inset: 0;
-  }
-  .facade > div {
-    position: relative;
     overflow: hidden;
   }
-  .facade img {
-    height: 100%;
-    position: absolute;
-    top: 0;
-    max-width: none;
-    display: block;
+  /* On ultrawide displays reflect just the outer shops from each image edge. */
+  .facade {
+    --west: calc((100cqw - var(--art-width)) / 2 + var(--wall-offset) * var(--art-width));
+    --east: calc((100cqw - var(--art-width)) / 2 - var(--wall-offset) * var(--art-width));
+    --fade: min(2px, max(0px, var(--east), var(--west)));
   }
-  .tower .room {
+  .scenery {
+    inset: 0 auto 0 0;
+    width: max(0px, calc(var(--west) + var(--fade)));
+    transform: scaleX(-1);
+  }
+  .scenery.east {
+    inset: 0 0 0 auto;
+    width: max(0px, calc(var(--east) + var(--fade)));
+  }
+  .scenery img {
+    max-width: none;
+    position: absolute;
+    width: max(var(--art-width), 430%);
+    height: 100%;
+    object-fit: cover;
+    object-position: left center;
+  }
+  .east img {
+    right: 0;
+    object-position: right center;
+  }
+  .scenery::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    backdrop-filter: blur(clamp(12px, 1cqw, 46px));
+    mask-image: linear-gradient(
+      to right,
+      transparent calc(var(--art-width) * 0.06),
+      black calc(var(--art-width) * 0.12)
+    );
+  }
+  .scenery.east::after {
+    transform: scaleX(-1);
+  }
+  /* Continue the sky when the viewport is too tall for the full facade. */
+  .facade .sky {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    height: min(calc(100cqh - var(--art-height) + 4%), calc((100cqh - var(--art-height)) * 2));
+  }
+  .facade .sky img {
+    position: absolute;
+    width: 370%;
+    max-width: none;
+    top: -25px;
+    left: -6%;
+    filter: blur(18px);
+  }
+  .facade .land,
+  .tower .storeys {
+    position: absolute;
+    inset: auto 0 0;
+    height: var(--art-height);
+    margin: auto;
+  }
+  .facade .land {
+    left: calc(50% + var(--wall-offset) * var(--art-width));
+    right: auto;
+    transform: translateX(-50%);
+    max-width: none;
+    width: var(--art-width);
+    object-fit: contain;
+    --blend: var(--fade);
+    mask-image:
+      linear-gradient(
+        90deg,
+        transparent,
+        black var(--blend),
+        black calc(100% - var(--blend)),
+        transparent
+      ),
+      linear-gradient(transparent, black min(4%, calc(100cqh - var(--art-height))));
+    mask-composite: intersect;
+  }
+  .tower .storeys {
     width: var(--front);
   }
-  .mini {
-    left: clamp(24px, 5.3vw, 140px);
-    width: min(20vw, 320px, 34vh);
+  .tower .mini {
+    right: calc(50% + var(--front) / 2 + clamp(12px, 1.65cqw, 48px));
+    width: min(calc((100cqw - var(--front)) / 2 - 38px), 20cqw, 315px, 34cqh);
   }
-  .floorCard {
-    right: 4.5%;
-    width: min(23%, 345px);
+  .tower .floorCard {
+    height: min(calc(var(--art-height) * 0.068), 64px);
+    min-height: 34px;
+    font-size: clamp(12px, 1.05vw, 17px);
+    border-radius: 13px;
+    padding: 0 clamp(8px, 1vw, 16px);
+    gap: clamp(6px, 0.7vw, 14px);
+  }
+  .tower .floorCard b {
+    flex: none;
+    width: 2.35em;
+    height: 2.1em;
+  }
+  .tower .floorCard svg {
+    width: 15px;
+  }
+  .tower .floorCard {
+    width: min(21cqw, 268px, calc((100cqw - var(--front)) / 2 - 96px));
   }
 }
-@media (min-width: 761px) and (max-width: 1100px) {
-  .mini {
-    width: 25%;
-    left: 3%;
+@media (min-width: 761px) and (max-width: 1150px) and (min-aspect-ratio: 11/10) {
+  .tower .floorCard {
+    width: min(22cqw, calc((100cqw - var(--front)) / 2 - 76px));
+    left: calc(100% + 10px);
+    gap: 4px;
+    padding: 0 6px;
+    font-size: 12px;
   }
-  .floorCard {
-    width: 25%;
-    right: 3%;
+  .tower .actions .chat {
+    width: 44px;
+    height: 44px;
+  }
+  .tower .floorCard svg {
+    display: none;
+  }
+  .tower .mini {
+    width: min(25cqw, calc((100cqw - var(--front)) / 2 - 24px));
+    right: calc(50% + var(--front) / 2 + 12px);
+  }
+}
+.level a {
+  -webkit-tap-highlight-color: transparent;
+}
+.level:is(.lit, :active) .room {
+  background: linear-gradient(105deg, #25f4ee35, #fff3 48%, #ff285844);
+  box-shadow:
+    inset 3px 3px #25f4ee,
+    inset -3px -3px #ff2858,
+    0 0 13px #fff7;
+}
+.level:is(.lit, :active) .floorCard {
+  background: #141423eb;
+  color: white;
+  border-color: #ffffff50;
+  box-shadow:
+    -3px -2px #25f4ee,
+    3px 2px #ff2858,
+    0 8px 24px #0c081933;
+}
+.level:is(.lit, :active) .floorCard b {
+  background: #fff;
+  color: #151423;
+  text-shadow:
+    -1px 0 #25f4ee,
+    1px 0 #ff2858;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .level.lit .room {
+    animation: lightRoom 0.38s ease-out;
+  }
+  @keyframes lightRoom {
+    from {
+      filter: brightness(1.5);
+      opacity: 0.55;
+    }
+    to {
+      filter: none;
+      opacity: 1;
+    }
   }
 }
 .space {

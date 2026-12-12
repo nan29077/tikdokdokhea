@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { Bell, Menu, X, ArrowUpRight, CheckCircle, ChevronDown, ArrowRight } from 'lucide-react'
 import { api, Logo, Modal, labels } from './shared'
 import { apply, roles, docs, themes, type PublicData, type Row } from './catalog'
+import { navigation, pages, pageHref, studioStyle } from './studio'
+import type { Selection } from './Player'
 import { Help } from './Support'
 import { Slides, Tower, Floor, Live, Recruit } from './public'
 import '@fontsource-variable/noto-sans-kr'
@@ -202,8 +204,9 @@ function Form({
   )
 }
 function App({ data: original }: { data: PublicData }) {
-  const [d, update] = useState(original),
+  const [state, update] = useState(original),
     [panel, set] = useState(''),
+    [selected, select] = useState<Selection>(),
     [menu, toggle] = useState(false)
   const preview = path === '/preview' && original.user?.role === 'admin'
   useEffect(() => {
@@ -254,14 +257,26 @@ function App({ data: original }: { data: PublicData }) {
       window.removeEventListener('focus', refresh)
     }
   }, [preview, panel])
-  const floor = path.startsWith('/floor/') ? Number(path.split('/')[2]) : -1
+  let d = state
+  const studioIndex = pages.findIndex(([slug]) => path === '/v1/' + slug)
+  const floor = /^\/floor\/[0-7]$/.test(path) ? Number(path.split('/')[2]) : -1
+  const requested = Number(query.get('theme'))
+  const v2 = floor >= 0 || path === '/v2' || (!path.startsWith('/v1') && d.config.version === 'v2')
+  if (v2 && !preview && themes[requested - 1])
+    d = { ...d, config: { ...d.config, theme: requested, building: '', mobile: '' } }
   const c = d.config
-  const v2 = floor >= 0 || path === '/v2' || (path !== '/v1' && c.version === 'v2')
-  const [theme, , ink, bg] = themes[c.theme - 1]
-  const open = (p: string) => {
+  const [, , ink, bg] = themes[c.theme - 1]
+  const design = studioStyle(c)
+  const open = (p: string, selection?: Selection) => {
     toggle(false)
+    select(selection)
     set(p)
   }
+  const links = navigation.map((i) => (
+    <a key={i} aria-current={i === studioIndex ? 'page' : undefined} href={pageHref(i, '', true)}>
+      {pages[i][1]}
+    </a>
+  ))
   const u = d.user
   if (path === '/login' || (path === '/dashboard' && !u)) return <Login data={d} />
   if (path === '/dashboard' && u) {
@@ -304,24 +319,23 @@ function App({ data: original }: { data: PublicData }) {
   )
   return (
     <div
-      style={{ '--ink': ink, '--mist': bg } as React.CSSProperties}
-      className={v2 ? 'village' : 'stage'}
+      style={
+        (v2
+          ? { '--ink': ink, '--mist': bg }
+          : {
+              '--pink': design.accent,
+              '--mint': design.secondary,
+            }) as unknown as React.CSSProperties
+      }
+      className={v2 ? 'village' : 'stage look' + design.id + (studioIndex >= 0 ? ' subStage' : '')}
     >
       <header>
-        <Logo href={v2 ? '/v2' : '/v1'} inverse={!v2} />
-        {!v2 && (
-          <nav>
-            {['서비스 소개', '브랜드', 'MCN·에이전시', '크리에이터', '라이브'].map((n, i) => (
-              <a key={n} href={'#slide' + (i === 4 ? 8 : i + 1)}>
-                {n}
-              </a>
-            ))}
-          </nav>
-        )}
+        <Logo href={pageHref(-1, '', !v2)} inverse={!v2} />
+        {!v2 && <nav aria-label="주요 메뉴">{links}</nav>}
         <div className="links">
           {v2 && (
             <>
-              <a className="wide" href="/v1">
+              <a className="wide" href={pageHref(7, '', false)}>
                 서비스 소개
               </a>
               <button onClick={() => open('파트너 모집')}>
@@ -336,14 +350,9 @@ function App({ data: original }: { data: PublicData }) {
         </div>
         {menu && (
           <div className="dropdown">
-            {v2 && <a href="/v1">서비스 소개</a>}
+            {v2 && <a href={pageHref(7, '', false)}>서비스 소개</a>}
             <button onClick={() => open('파트너 모집')}>파트너 모집</button>
-            {!v2 &&
-              ['서비스 소개', '브랜드', 'MCN·에이전시', '크리에이터', '라이브'].map((n, i) => (
-                <a key={n} onClick={() => toggle(false)} href={'#slide' + (i === 4 ? 8 : i + 1)}>
-                  {n}
-                </a>
-              ))}
+            {!v2 && links}
             {u && (
               <>
                 <button onClick={() => open('알림')}>알림</button>
@@ -353,7 +362,9 @@ function App({ data: original }: { data: PublicData }) {
           </div>
         )}
       </header>
-      {!v2 ? (
+      {studioIndex >= 0 ? (
+        <Floor studio index={studioIndex} d={d} open={open} />
+      ) : !v2 ? (
         <Slides d={d} open={open} />
       ) : floor >= 0 && floor <= 7 ? (
         <Floor d={d} index={floor} open={open} />
@@ -382,7 +393,7 @@ function App({ data: original }: { data: PublicData }) {
                 <p>새 알림이 없습니다.</p>
               )
             ) : panel === 'LIVE' ? (
-              <Live d={d} />
+              <Live d={d} initialId={selected?.id} initialShort={selected?.short} />
             ) : docs.includes(panel) ? (
               <p className="document">{c.docs[docs.indexOf(panel)]}</p>
             ) : (
@@ -400,3 +411,5 @@ api('public')
   .catch(() => root.render(<button onClick={() => location.reload()}>다시 불러오기</button>))
 import './media.css'
 import './spaces.css'
+import './studio.css'
+import './subpages.css'

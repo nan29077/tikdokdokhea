@@ -50,6 +50,37 @@
   display: flex;
   flex-direction: column;
 }
+.swipeable {
+  touch-action: pinch-zoom;
+  overscroll-behavior: contain;
+}
+.frameGesture {
+  display: none;
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .swipeable .frameGesture {
+    display: block;
+    position: absolute;
+    inset: 9% 0 54px;
+    width: 100%;
+    touch-action: pinch-zoom;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .swipeNext,
+  .swipePrev {
+    animation: switchClip 0.22s ease-out;
+  }
+  .swipePrev {
+    --travel: -12%;
+  }
+  @keyframes switchClip {
+    from {
+      opacity: 0.35;
+      transform: translateY(var(--travel, 12%));
+    }
+  }
+}
 .hub .playerNav {
   position: static;
   transform: none;

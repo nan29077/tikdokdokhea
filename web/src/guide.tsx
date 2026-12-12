@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ArrowRight, Check, Plus } from 'lucide-react'
 import { floors, type Row, apply } from './catalog'
 const guide = [
@@ -75,7 +75,15 @@ const guide = [
     '한 가지 상품에 여러 옵션이 있나요?|예를 들어 립 틴트 한 제품에 두 가지 색상이 있으면 상품은 1종, 재고 관리 단위인 SKU는 2개입니다.',
   ],
 ]
-export function Guide({ index: i, open }: { index: number; open: (p: string) => void }) {
+export function Guide({
+  index: i,
+  open,
+  children,
+}: {
+  index: number
+  open: (p: string) => void
+  children?: ReactNode
+}) {
   const [title, lead, ...items] = guide[i],
     [selected, set] = useState(0)
   const kind = floors[i][8]
@@ -83,9 +91,13 @@ export function Guide({ index: i, open }: { index: number; open: (p: string) => 
     <>
       <section className="chapter">
         <div>
-          <small>{floors[i][0]} &nbsp; / &nbsp; PARTNER GUIDE</small>
+          <small>
+            {location.pathname.startsWith('/v1/') ? 'TikTok똑해' : floors[i][0]} &nbsp; / &nbsp;
+            PARTNER GUIDE
+          </small>
           <h2>{title}</h2>
           <p>{lead}</p>
+          {children}
         </div>
         <div>
           {items.slice(0, 3).map((text, j) => (

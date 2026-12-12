@@ -7,13 +7,13 @@
   flex-direction: column;
   gap: 12px;
 }
-.actions .logo,
 .tower .liveButton {
   display: none;
 }
 .tower .actions {
   position: absolute;
-  bottom: 12px;
+  right: clamp(14px, calc((100vw - 1450px) / 2), 50px);
+  bottom: 48px;
 }
 .actions button {
   position: relative;
@@ -428,21 +428,6 @@ body:has(.helpBox[open]) .actions .chat:after {
   .actions .liveButton svg {
     width: 19px;
     height: 19px;
-  }
-  .tower .actions {
-    inset: auto 4vw 50px;
-    flex-direction: row;
-    align-items: center;
-    justify-content: end;
-    gap: 11px;
-  }
-  .tower .actions .logo {
-    display: flex;
-    width: min(39vw, 154px);
-    margin-right: auto;
-  }
-  .tower .actions .liveButton {
-    display: flex;
   }
   .floorPage.space {
     padding-bottom: 125px;

@@ -471,7 +471,7 @@ footer button + button:before {
 footer button:hover {
   text-decoration: underline;
 }
-.stage footer,
+.stage .slides footer,
 .tower footer {
   position: absolute;
   bottom: 15px;
@@ -666,36 +666,39 @@ details p {
 }
 .tower {
   position: relative;
-  min-height: 690px;
+  min-height: 608px;
   height: calc(100dvh - var(--bar));
   background: var(--mist);
   overflow: hidden;
 }
 .scene {
   position: absolute;
-  inset: 0 0 55px;
+  inset: 0;
+  container-type: size;
 }
-.land,
-.portrait {
-  width: 100%;
-  height: 100%;
-  object-fit: fill;
+.storeys {
+  position: absolute;
+  inset: 0;
 }
 .portrait {
   display: none;
 }
-.tower:before {
+.tower:after {
   content: '';
   position: absolute;
-  inset: 45% 0 0;
-  background: linear-gradient(transparent 75%, #18142266);
+  pointer-events: none;
+  inset: auto 0 0;
+  height: 56px;
+  background: linear-gradient(transparent, #080f216e);
 }
 .tower footer {
-  background: #fffef4f2;
-  color: #322b38;
-  border-radius: 30px;
-  padding: 0 13px;
-  bottom: 7px;
+  z-index: 2;
+  color: white;
+  text-shadow:
+    0 1px 5px #040718,
+    0 0 15px #040718cc;
+  bottom: 0;
+  font-size: 12px;
 }
 .level {
   position: absolute;
@@ -711,24 +714,23 @@ details p {
 .room {
   height: 100%;
   position: absolute;
-  width: var(--width);
+  width: 100%;
   left: 50%;
   transform: translateX(-50%);
   border-radius: 6px;
 }
 .floorCard {
   position: absolute;
-  right: 2.4%;
-  width: 22%;
-  max-width: 340px;
+  left: calc(100% + 14px);
+  width: min(21cqw, 284px, calc((100cqw - var(--front)) / 2 - 88px));
   min-height: 43px;
   height: min(6.8vh, 70px);
   background: #fffdf9f7;
   display: flex;
   align-items: center;
-  gap: 1vw;
+  gap: clamp(7px, 1vw, 16px);
   border-radius: 17px;
-  padding: 0 1.1vw;
+  padding: 0 clamp(10px, 1.1vw, 20px);
   color: #282536;
   box-shadow: 0 5px 20px #2113312b;
   font-size: clamp(13px, 1.1vw, 19px);
@@ -765,8 +767,8 @@ details p {
 }
 .mini {
   position: absolute;
-  width: min(20%, 320px, 35vh);
-  left: 3.3vw;
+  width: min(21cqw, 320px, 34cqh);
+  right: calc(50% + var(--front) / 2 + clamp(20px, 3cqw, 76px));
   top: 50%;
   transform: translateY(-50%);
 }
@@ -786,6 +788,9 @@ details p {
 .emptyLive {
   justify-content: center;
   font-size: 14px;
+}
+.hubContent > img {
+  object-fit: cover;
 }
 .player img,
 .player iframe {
@@ -857,7 +862,7 @@ details p {
 }
 .glints i {
   position: absolute;
-  font-size: 2vw;
+  font-size: min(2vw, 34px);
   font-style: normal;
   color: #fff8b2;
   animation: twinkle 3s ease infinite;

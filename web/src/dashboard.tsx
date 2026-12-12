@@ -179,7 +179,7 @@ function List({
           <select aria-label="필터" value={filter} onChange={(e) => choose(e.target.value)}>
             <option value="">전체</option>
             {opts.map((o) => (
-              <option key={o}>{(roles as Row)[o] || o}</option>
+              <option key={o} value={o}>{(roles as Row)[o] || o}</option>
             ))}
           </select>
         )}
@@ -199,7 +199,35 @@ function List({
     </div>
   )
 }
-function Profile({ u, run }: { u: Row; run: (a: string, b: Row) => void }) {
+// Demo only: switch to any approved account, including approved applicants and 윤슬.
+function DemoAccounts({ u }: { u: Row }) {
+  const [list, set] = useState<Row[]>([])
+  useEffect(() => {
+    api('demo/accounts').then(set).catch(() => set([]))
+  }, [])
+  if (!list.length) return null
+  return (
+    <section className="stack demoAccounts">
+      <h3>시연 계정 전환</h3>
+      <p>승인된 신청자와 비교용 계정까지 바로 로그인해 확인할 수 있습니다.</p>
+      <div className="demoAccountList">
+        {list.map((x) => (
+          <button
+            key={x.id}
+            disabled={x.id === u.id}
+            onClick={async () => {
+              await api('demo', { uid: x.id })
+              location.assign('/dashboard')
+            }}
+          >
+            #{x.id} {x.name} · {(roles as Row)[x.role] || x.role}
+          </button>
+        ))}
+      </div>
+    </section>
+  )
+}
+function Profile({ u, run, demo }: { u: Row; run: (a: string, b: Row) => void; demo?: boolean }) {
   const [custom, set] = useState(u.custom || ''),
     [name, rename] = useState(u.name),
     [bio, edit] = useState(u.bio || '')
@@ -229,6 +257,7 @@ function Profile({ u, run }: { u: Row; run: (a: string, b: Row) => void }) {
       <button className="solid" onClick={() => run('profile', { name, custom, bio })}>
         프로필 저장
       </button>
+      {demo && <DemoAccounts u={u} />}
     </section>
   )
 }
@@ -305,6 +334,8 @@ export default function Dashboard({ d }: { d: PublicData }) {
     ...(admin ? [['stream','동시 송출 HLS 재생 URL (.m3u8, 선택)','url'],['priority','노출 순서','number'],['test','시연 방송','checkbox']] as Field[] : []),
   ]
   if (admin) liveFields.push(['visible', '공개', 'checkbox'])
+  // Brand and creator profiles leave the showroom after an edit until the administrator republishes them.
+  const pending = admin ? people.filter((x) => ['brand', 'creator'].includes(x.role) && !x.visible) : []
   const sum = (k: string) => items.reduce((s, x) => s + (x[k] || 0), 0)
   const sales = items.reduce(
     (s, x) => s + (['취소', '반품'].includes(x.status) ? 0 : x.price * x.qty),
@@ -438,6 +469,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
               ])}
             </>
           )}
+          {(admin || (brand && x.status === '검토')) && action('상품 삭제', 'removeProduct', { id: x.id })}
           {skus
             .filter((s) => s.product === x.id)
             .map((s) => (
@@ -446,6 +478,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
                 {s.rate != null && ' · ' + s.rate + '%'} {s.cost != null && ' · 공급가 ' + money(s.cost)}
                 {(admin || brand) && action('재고 변경', 'stock', s, [['stock', '재고', 'number']])}
                 {admin && action('조건 변경', 'terms', s, terms)}
+                {admin && action('옵션 삭제', 'removeSku', { id: s.id })}
                 {admin && (
                   <details>
                     <summary>조건 이력 (UTC)</summary>
@@ -483,6 +516,9 @@ export default function Dashboard({ d }: { d: PublicData }) {
           </p>
           {(admin || ((creator || agency) && !x.visible)) &&
             action('방송 수정', 'live', { ...x, at: x.at.replace(' ', 'T').slice(0, 16) }, liveFields)}
+          {(admin || ((creator || agency) && !x.visible)) &&
+            x.status !== '방송 중' &&
+            action('방송 삭제', 'removeLive', { id: x.id })}
         </>
       )}
     />
@@ -517,6 +553,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
                 </a>
               </article>
             </div>
+            {admin && !!pending.length && <a className="supportSummary" href="#people"><Users size={18}/>쇼룸 공개 대기 {pending.length}건 <ChevronRight size={17}/></a>}
             {admin && <a className="supportSummary" href="#ask"><Inbox size={18}/>문의 관리 · 답변 대기 {data!.requests.filter((x:Row)=>x.kind==='문의' && x.status==='접수').length}건 <ChevronRight size={17}/></a>}
             <h3>최근 판매 내역</h3>
             {orderList}
@@ -563,9 +600,21 @@ export default function Dashboard({ d }: { d: PublicData }) {
         return (
           <>
             {agency &&
-              action('크리에이터 초대', 'invite', {}, [['id', '크리에이터 회원 번호', 'number']])}
+              (data!.candidates?.length ? (
+                action('크리에이터 초대', 'invite', {}, [
+                  ['id', '쇼룸에 공개된 무소속 크리에이터', options(data!.candidates)],
+                ])
+              ) : (
+                <p>초대할 수 있는 무소속 크리에이터가 없습니다. 쇼룸에 공개된 크리에이터만 초대할 수 있습니다.</p>
+              ))}
+            {admin && !!pending.length && (
+              <p className="pendingNotice">
+                쇼룸 공개 대기 {pending.length}건 · {pending.map((x) => x.name).join(', ')}. 프로필을
+                확인하고 쇼룸 공개를 눌러 주세요.
+              </p>
+            )}
             <List
-              data={people}
+              data={admin ? [...pending, ...people.filter((x) => !pending.includes(x))] : people}
               tag="role"
               render={(x) => (
                 <>
@@ -573,6 +622,11 @@ export default function Dashboard({ d }: { d: PublicData }) {
                     #{x.id} {x.name}
                   </strong>
                   <mark>{(roles as Row)[x.role]}</mark>
+                  {admin && (
+                    <span>
+                      {['brand', 'creator'].includes(x.role) ? (x.visible ? '쇼룸 공개' : '쇼룸 공개 대기') : ''}
+                    </span>
+                  )}
                   <span>{x.agency && '소속 #' + x.agency}</span>
                 </>
               )}
@@ -588,6 +642,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
                 </>
               )}
             />
+            {agency && !!invites.length && <h3>보낸 초대</h3>}
             {agency &&
               invites.map((i) => (
                 <p key={i.id}>
@@ -624,15 +679,14 @@ export default function Dashboard({ d }: { d: PublicData }) {
           </>
         )
       case 'offers':
-      case 'training':
         return (
           <>
             {creator &&
               invites
                 .filter((i) => i.status === '초대')
                 .map((i) => (
-                  <p key={i.id}>
-                    {i.team} {action('소속 초대 수락', 'join', { id: i.id })}
+                  <p key={i.id} className="inviteNotice">
+                    {i.team}에서 소속 초대를 보냈습니다. {action('소속 초대 수락', 'join', { id: i.id })}
                   </p>
                 ))}
             {admin && <p>상품·옵션·재고에서 승인한 상품을 열어 제안할 수 있습니다.</p>}
@@ -644,22 +698,47 @@ export default function Dashboard({ d }: { d: PublicData }) {
                   <span>{x.person}</span>
                   <mark>{x.status}</mark>
                   <span>Shop {x.confirmed ? '확인' : '대기'}</span>
-                  <span>
-                    {x.sample} · {x.lesson}
-                  </span>
                 </>
               )}
               details={(x) => (
                 <>
-                  <p>사이트 수락과 TikTok Shop 확인은 별도로 기록됩니다.</p>
+                  <p>사이트 수락과 TikTok Shop 확인은 별도로 기록됩니다. 샘플·교육 진행은 샘플·교육·리허설 메뉴에서 관리합니다.</p>
                   {creator && !x.accepted && action('제안 수락', 'accept', { campaign: x.id })}
                   {admin &&
                     action(x.confirmed ? 'Shop 확인 취소' : 'Shop 수동 확인', 'confirm', {
                       id: x.id,
                       confirmed: !x.confirmed,
                     })}
+                  {admin && action('제휴 삭제', 'removeCampaign', { id: x.id })}
+                </>
+              )}
+            />
+          </>
+        )
+      case 'training':
+        return (
+          <>
+            <p>
+              {agency
+                ? '소속 크리에이터의 샘플 수령과 교육 진행을 확인합니다. 상태 변경은 크리에이터와 관리자가 합니다.'
+                : '수락된 제휴의 샘플 발송과 교육·리허설 진행을 기록합니다.'}
+            </p>
+            <List
+              data={campaigns.filter((c) => c.accepted).map((c) => ({ ...c, status: c.lesson }))}
+              render={(x) => (
+                <>
+                  <strong>{x.name}</strong>
+                  <span>{x.person}</span>
+                  <mark>{x.status}</mark>
+                  <span>샘플 {x.sample}</span>
+                </>
+              )}
+              details={(x) => (
+                <>
+                  <p>
+                    샘플 {x.sample} · {x.lesson} · Shop {x.confirmed ? '확인' : '대기'}
+                  </p>
                   {!agency &&
-                    !!x.accepted &&
                     action('샘플·교육 업데이트', 'training', { ...x, campaign: x.id }, [
                       ['sample', '샘플', ['준비', '발송', '수령']],
                       ['lesson', '진행 상태', ['교육 전', '교육 중', '교육 완료', '리허설 완료']],
@@ -771,6 +850,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
                         s.grants?.split(',').includes(k),
                       ]),
                     )}
+                    {action('상점 삭제', 'removeShop', { id: s.id })}
                   </div>
                 ))}
                 {action('연결 설정 점검', 'retry', {})}
@@ -799,7 +879,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
       case 'site':
         return <Editor initial={data!.draft || d.config} history={data!.history} run={save} />
       case 'profile':
-        return <Profile u={u} run={save} />
+        return <Profile u={u} run={save} demo={d.demo} />
     }
   }
   return (

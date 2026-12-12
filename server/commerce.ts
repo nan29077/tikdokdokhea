@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { config, demo, one, rows, run } from './db.ts'
-import { statuses, type Row } from '../web/src/catalog.ts'
+import { statuses, themes, type Row } from '../web/src/catalog.ts'
 export function check(test: unknown, msg = '접근 권한이 없습니다.', code = 403): asserts test {
   if (!test) throw Object.assign(new Error(msg), { code })
 }
@@ -13,7 +13,19 @@ const url = z.union([z.url({ protocol: /^https$/ }), z.literal('')]).default('')
 const tik = url.refine((s) => !s || /(^|\.)tiktok\.com$/.test(new URL(s).hostname))
 export const image = z.union([url, z.string().regex(/^\/(img|uploads)\/[\w-]+\.webp$/)])
 const configSchema = z.object({
-  theme: id.max(15),
+  theme: id.max(themes.length),
+  studioTheme: id.max(10).default(1),
+  studioEdits: z
+    .array(
+      z.object({
+        heading: z.string().trim().max(54),
+        desc: z.string().trim().max(160),
+        photo: image,
+        accent: z.string().regex(/^(#[0-9a-fA-F]{6})?$/),
+      }),
+    )
+    .length(10)
+    .optional(),
   version: z.enum(['v1', 'v2']),
   studio: z.enum(['준비 중', '이용 가능']),
   stats: z.array(str.max(15)).length(3),
@@ -30,7 +42,7 @@ const configSchema = z.object({
         .length(9)
         .refine((a) => a.every((n, i) => !i || n > a[i - 1])),
     )
-    .length(15),
+    .length(themes.length),
 })
 // Only public playback URLs from approved media origins. Never store an ingest key.
 export const mediaOrigins = (process.env.LIVE_MEDIA_ORIGINS || '').split(',').flatMap((s) => {
@@ -50,7 +62,7 @@ function permittedStream(raw: string) {
   )
 }
 export function publicLives() {
-  return rows(`SELECT l.*,s.stream,u.name creator,p.id product,p.name productName,p.link productLink,coalesce(nullif(u.custom,''),'/img/a'||u.avatar||'.webp') portrait
+  return rows(`SELECT l.*,s.stream,u.id creatorId,u.name creator,p.id product,p.name productName,p.link productLink,coalesce(nullif(u.custom,''),'/img/a'||u.avatar||'.webp') portrait
    FROM lives l JOIN campaigns c ON l.campaign=c.id JOIN users u ON c.creator=u.id
    LEFT JOIN live_streams s ON s.live=l.id AND l.status='방송 중'
    LEFT JOIN products p ON p.id=c.product AND p.visible=1 AND p.status='승인'
@@ -99,7 +111,7 @@ export function publicData(u?: Row) {
       : [],
     brands: rows("SELECT id,name,bio,custom FROM users WHERE role='brand' AND visible=1"),
     products: rows(
-      "SELECT p.id,p.brand,p.name,p.image,p.link,p.info,min(s.price) price FROM products p JOIN current_skus s ON s.product=p.id WHERE p.visible=1 AND p.status='승인' GROUP BY p.id",
+      "SELECT p.id,p.brand,p.name,p.image,p.link,p.info,min(s.price) price FROM products p JOIN current_skus s ON s.product=p.id WHERE p.visible=1 AND p.status='승인' AND s.stock>0 GROUP BY p.id",
     ),
     creators: rows(
       "SELECT id,name,bio,avatar,custom FROM users WHERE role='creator' AND visible=1 ORDER BY name",
@@ -176,6 +188,13 @@ export function dashboard(u: Row) {
             u.id,
           )
         : [],
+    // Agencies pick from public creators who have no agency and no pending invite from them.
+    candidates: agency
+      ? rows(
+          "SELECT id,name FROM users WHERE role='creator' AND visible=1 AND agency IS NULL AND id NOT IN (SELECT creator FROM invites WHERE agency=?) ORDER BY name",
+          u.id,
+        )
+      : [],
     identities: rows('SELECT provider,expires,scope,updated FROM identities WHERE uid=?', u.id),
     ...(a
       ? {
@@ -483,6 +502,12 @@ export function change(u: Row, action: string, b: Row) {
           priority: amount,
         })
         .parse(b)
+      // Only administrators mark a broadcast live or ended; partners submit plans and highlights.
+      if (!admin && l.status !== '방송 중')
+        valid(
+          ['방송 예정', '하이라이트'].includes(l.status),
+          '방송 예정 또는 하이라이트로만 등록할 수 있습니다.',
+        )
       const stream = z
         .string()
         .trim()
@@ -626,6 +651,65 @@ export function change(u: Row, action: string, b: Row) {
         amount.parse(b.actual),
         b.payment,
       )
+      break
+    }
+    // Deletion is allowed only while nothing depends on the row; otherwise hold or hide it instead.
+    case 'removeProduct': {
+      const p = one('SELECT * FROM products WHERE id=?', key())
+      check(p && (admin || (u.role === 'brand' && p.brand === u.id && p.status === '검토')))
+      valid(
+        !one('SELECT 1 FROM campaigns WHERE product=?', p.id) &&
+          !one('SELECT 1 FROM items i JOIN skus s ON s.id=i.sku WHERE s.product=?', p.id),
+        '제휴나 주문이 있는 상품은 삭제할 수 없습니다. 보류 또는 비공개로 바꿔 주세요.',
+      )
+      run('DELETE FROM terms WHERE sku IN (SELECT id FROM skus WHERE product=?)', p.id)
+      run('DELETE FROM skus WHERE product=?', p.id)
+      run('DELETE FROM evidence WHERE product=?', p.id)
+      run('DELETE FROM products WHERE id=?', p.id)
+      break
+    }
+    case 'removeSku': {
+      needAdmin()
+      check(one('SELECT 1 FROM skus WHERE id=?', key()))
+      valid(
+        !one('SELECT 1 FROM items WHERE sku=?', key()),
+        '주문이 있는 옵션은 삭제할 수 없습니다. 재고를 0으로 바꿔 주세요.',
+      )
+      run('DELETE FROM terms WHERE sku=?', key())
+      run('DELETE FROM skus WHERE id=?', key())
+      break
+    }
+    case 'removeShop': {
+      needAdmin()
+      check(one('SELECT 1 FROM shops WHERE id=?', key()))
+      valid(
+        !one('SELECT 1 FROM products WHERE shop=?', key()) &&
+          !one('SELECT 1 FROM orders WHERE shop=?', key()),
+        '상품이나 주문이 연결된 상점은 삭제할 수 없습니다.',
+      )
+      run('DELETE FROM shop_scopes WHERE shop=?', key())
+      run('DELETE FROM shops WHERE id=?', key())
+      break
+    }
+    case 'removeCampaign': {
+      needAdmin()
+      check(one('SELECT 1 FROM campaigns WHERE id=?', key()))
+      valid(
+        !one('SELECT 1 FROM lives WHERE campaign=?', key()) &&
+          !one('SELECT 1 FROM items WHERE campaign=?', key()),
+        '방송이나 주문이 있는 제휴는 삭제할 수 없습니다.',
+      )
+      run('DELETE FROM campaigns WHERE id=?', key())
+      break
+    }
+    case 'removeLive': {
+      const live = one('SELECT * FROM lives WHERE id=?', key())
+      check(live)
+      broadcastCampaign(live.campaign)
+      check(admin || !live.visible, '관리자가 공개한 편성은 관리자에게 삭제를 요청해 주세요.')
+      valid(live.status !== '방송 중', '방송을 종료한 뒤 삭제해 주세요.')
+      run('DELETE FROM live_streams WHERE live=?', live.id)
+      run('DELETE FROM lives WHERE id=?', live.id)
       break
     }
     case 'retry': {

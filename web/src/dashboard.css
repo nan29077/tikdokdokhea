@@ -468,3 +468,22 @@
     min-width: 0;
   }
 }
+.demoAccounts {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid #e8e5f2;
+}
+.demoAccountList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dash .demoAccountList button:disabled {
+  opacity: 0.5;
+}
+.pendingNotice,
+.inviteNotice {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f7f6fb;
+}

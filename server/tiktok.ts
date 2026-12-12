@@ -83,10 +83,10 @@ export function saveVerified(uid: number, handle: string, name: string) {
 }
 export function publicClips() {
   // id는 다른 숏폼 목록과 섞여도 겹치지 않도록 'tk-' 접두어를 붙입니다.
-  return rows(`SELECT 'tk-'||k.id id,k.post,k.title,k.cover,k.created,u.name creator,t.handle,t.verified,
+  return rows(`SELECT 'tk-'||k.id id,k.post,k.title,k.cover,k.created,u.id creatorId,u.name creator,t.handle,t.verified,
      coalesce(nullif(u.custom,''),'/img/a'||u.avatar||'.webp') portrait
     FROM tiktok_clips k JOIN users u ON u.id=k.uid LEFT JOIN tiktok_accounts t ON t.uid=k.uid
-    WHERE k.visible=1 AND u.role IN ('creator','admin') ORDER BY k.created DESC,k.id DESC LIMIT 12`)
+    WHERE k.visible=1 AND u.role IN ('creator','admin') ORDER BY k.created DESC,k.id DESC`)
 }
 function mine(u: Row) {
   const admin = u.role === 'admin'

@@ -1,3 +1,4 @@
+import { panoramas, panorama } from './panoramas.ts'
 export const roles = {
   admin: '최고 관리자',
   agency: '에이전시',
@@ -27,6 +28,7 @@ export const themes = [
   ['파스텔 클레이 타운', '손으로 빚은 작은 마을', '#7754ae', '#f6f0ff', '클레이 광장'],
   ['종이 공예 상점가', '한 장씩 접어 만든 거리', '#995032', '#fdf2dc', '종이 골목'],
   ['별빛 장난감 상가', '반짝이는 장난감 쇼윈도', '#504796', '#f1eeff', '장난감 거리'],
+  ...panoramas.map(({ name, desc, ink, mist, place }) => [name, desc, ink, mist, place]),
 ]
 export const floors = [
   [
@@ -132,7 +134,9 @@ export const titles = [
 export const statuses = ['방송 예정', '방송 중', '종료', '하이라이트']
 export const initial = {
   version: 'v1',
-  theme: 4,
+  theme: 30,
+  studioTheme: 1,
+  studioEdits: Array.from({ length: 10 }, () => ({ heading: '', desc: '', photo: '', accent: '' })),
   studio: '준비 중',
   stats: ['50', '300', '50'],
   texts: [
@@ -146,7 +150,9 @@ export const initial = {
     floors[5][4],
     floors[6][4],
   ],
-  images: ['hero', 's2', 's3', 's4', 's5', 's7', 's8', 's9', 's6'].map((x) => '/img/' + x + '.webp'),
+  images: ['hero', 's2', 's3', 's4', 's5', 's7', 's8', 's9', 's6'].map(
+    (x) => '/img/' + x + '.webp',
+  ),
   link: '',
   building: '',
   mobile: '',
@@ -158,6 +164,7 @@ export const initial = {
   ],
   positions: themes.map(
     (_, i) =>
+      panorama(i + 1)?.levels ??
       [
         [1, 16, 27, 37, 48, 59, 70, 81, 97],
         [0, 13, 23, 33, 44, 54, 65, 75, 95],
