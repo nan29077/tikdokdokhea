@@ -1,0 +1,105 @@
+.links .shareLink {
+  display: inline-grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid #7775;
+  flex: none;
+}
+.links .shareLink:hover {
+  box-shadow:
+    -2px -1px #25f4ee,
+    2px 1px #ff2858;
+}
+header .dropdown .shareLink {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+@media (max-width: 1000px) {
+  .links .shareLink {
+    display: none;
+  }
+}
+@media (max-width: 1279px) {
+  .stage .links .shareLink {
+    display: none;
+  }
+}
+.sharePanel article {
+  border-radius: 16px;
+  overflow: hidden;
+  background: white;
+  border: 1px solid #e4e4ec;
+}
+.sharePanel article img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.sharePanel article div {
+  padding: 15px 17px;
+}
+.sharePanel article strong {
+  font-size: 17px;
+  line-height: 1.45;
+  letter-spacing: -0.045em;
+}
+.sharePanel article p {
+  font-size: 14px;
+  color: #454350;
+  line-height: 1.6;
+  margin: 5px 0;
+}
+.sharePanel small {
+  color: #6e6b7a;
+  font-size: 12px;
+  display: block;
+  line-height: 1.6;
+}
+.sharePanel input {
+  font-size: 14px;
+  background: #f6f6fa;
+  border: none;
+  margin: 16px 0 12px;
+  padding: 13px;
+}
+.shareControls {
+  display: flex;
+  gap: 10px;
+}
+.shareControls button {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: #f0eff4;
+  color: #181722;
+  font-size: 15px;
+  font-weight: 750;
+  min-height: 48px;
+  flex: 1;
+}
+.shareControls button:last-child {
+  background: #14131f;
+  color: #fff;
+}
+.shareControls button:last-child svg {
+  color: #25f4ee;
+}
+.shareControls button:hover {
+  box-shadow:
+    -2px -1px #25f4ee,
+    2px 1px #ff2858;
+}
+.sharePanel [role='status'] {
+  margin: 10px 0 0;
+  text-align: center;
+  color: #085a50;
+  font-size: 14px;
+}
+.sharePanel > small {
+  margin-top: 10px;
+}

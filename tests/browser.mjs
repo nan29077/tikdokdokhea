@@ -224,6 +224,22 @@ try {
     }
     // A deep link should retain the chosen theme across menu changes and back to the main page.
     await goto('/v1/creators?design=2', '.look2 .studioCover')
+    const html = await (await page.request.get(page.url())).text()
+    assert.ok(html.includes('property="og:image" content="' + root + '/share/creators.jpg"'))
+    assert.ok(html.includes('property="og:url" content="' + page.url() + '"'))
+    if (mobile) await button('메뉴').click()
+    await button('링크 공유').click()
+    await locator('.sharePanel img').evaluate((img) => img.decode())
+    assert.equal(await locator('.sharePanel input').inputValue(), page.url())
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: async (value) => (document.body.dataset.copied = value) },
+      })
+    })
+    await button('링크 복사').click()
+    await page.getByText('링크를 복사했습니다.').waitFor()
+    assert.equal(await page.locator('body').getAttribute('data-copied'), page.url())
+    await close()
     await page.locator('.studioLinks a').first().click()
     await locator('.look2 .notebook').waitFor()
     assert.ok(page.url().endsWith('/v1/academy?design=2'))

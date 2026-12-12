@@ -1,6 +1,16 @@
 import React, { useEffect, useState, lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Bell, Menu, X, ArrowUpRight, CheckCircle, ChevronDown, ArrowRight } from 'lucide-react'
+import { Share } from './Share'
+import {
+  Share2,
+  Bell,
+  Menu,
+  X,
+  ArrowUpRight,
+  CheckCircle,
+  ChevronDown,
+  ArrowRight,
+} from 'lucide-react'
 import { api, Logo, Modal, labels } from './shared'
 import { apply, roles, docs, themes, type PublicData, type Row } from './catalog'
 import { navigation, pages, pageHref, studioStyle } from './studio'
@@ -343,6 +353,16 @@ function App({ data: original }: { data: PublicData }) {
               </button>
             </>
           )}
+          {!preview && (
+            <button
+              className="shareLink"
+              title="링크 공유"
+              aria-label="링크 공유"
+              onClick={() => open('링크 공유')}
+            >
+              <Share2 size={17} />
+            </button>
+          )}
           {account}
           <button className="hamb" aria-label="메뉴" onClick={() => toggle(!menu)}>
             {menu ? <X /> : <Menu />}
@@ -353,6 +373,12 @@ function App({ data: original }: { data: PublicData }) {
             {v2 && <a href={pageHref(7, '', false)}>서비스 소개</a>}
             <button onClick={() => open('파트너 모집')}>파트너 모집</button>
             {!v2 && links}
+            {!preview && (
+              <button className="shareLink" onClick={() => open('링크 공유')}>
+                <Share2 size={16} />
+                링크 공유
+              </button>
+            )}
             {u && (
               <>
                 <button onClick={() => open('알림')}>알림</button>
@@ -384,6 +410,8 @@ function App({ data: original }: { data: PublicData }) {
           >
             {panel === '파트너 모집' ? (
               <Recruit open={open} />
+            ) : panel === '링크 공유' ? (
+              <Share config={c} />
             ) : panel === '알림' ? (
               d.alerts.length ? (
                 d.alerts.map((s, i) => (
@@ -413,3 +441,4 @@ import './media.css'
 import './spaces.css'
 import './studio.css'
 import './subpages.css'
+import './share.css'

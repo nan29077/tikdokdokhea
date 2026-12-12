@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="ko">
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="../node_modules/@fontsource-variable/noto-sans-kr/index.css" />
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: #fff;
+      background: #070711;
+      font-family: 'Noto Sans KR Variable', sans-serif;
+    }
+    main {
+      position: relative;
+      isolation: isolate;
+      width: 1200px;
+      height: 630px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: flex-start;
+      gap: 54px;
+      padding-left: 84px;
+    }
+    #art {
+      position: absolute;
+      z-index: -2;
+      right: 0;
+      top: 0;
+      width: auto;
+      height: 100%;
+    }
+    main:before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background:
+        radial-gradient(
+          ellipse at 8% 110%,
+          color-mix(in srgb, var(--pink) 20%, transparent),
+          transparent 46%
+        ),
+        linear-gradient(90deg, #080810 1%, #080811eb 30%, #080811a6 46%, transparent 69%);
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: white;
+    }
+    header img {
+      width: 55px;
+    }
+    header svg {
+      height: 50px;
+      width: auto;
+    }
+    h1 {
+      margin: 0;
+      font-weight: 900;
+      line-height: 1.17;
+      letter-spacing: -0.068em;
+      white-space: nowrap;
+    }
+    strong {
+      display: block;
+      font-weight: inherit;
+      color: var(--mint);
+    }
+    footer {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font: 750 24px/1 Arial;
+      letter-spacing: 0.1em;
+    }
+    footer b {
+      background: #ff2454;
+      border-radius: 11px;
+      padding: 11px 18px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #fff;
+    }
+    footer b:before {
+      content: '';
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: white;
+    }
+    footer i {
+      display: block;
+      width: 22px;
+      height: 22px;
+      clip-path: polygon(14% 0, 100% 50%, 14% 100%);
+      background: var(--mint);
+    }
+    .tower #art {
+      right: auto;
+      left: 870px;
+      transform: translateX(-50%);
+    }
+    .tower:before {
+      background: linear-gradient(
+        90deg,
+        #070812f7 10%,
+        #0d0c1bef 30%,
+        #12101dd4 40%,
+        #17102500 62%
+      );
+    }
+    .tower strong {
+      color: white;
+      text-shadow:
+        -3px 0 #25f4ee,
+        3px 0 #ff2858;
+    }
+    .serif h1 {
+      font-family: Georgia, Batang, serif;
+      font-weight: 700;
+    }
+    .silver #art {
+      filter: grayscale(1);
+    }
+    .party strong {
+      font-style: italic;
+      text-shadow: 5px 5px var(--pink);
+    }
+  </style>
+  <main>
+    <img id="art" alt="" />
+    <header><img src="../web/public/mark.svg#inverse" alt="" /></header>
+    <h1><span></span><strong></strong></h1>
+    <footer><b>LIVE</b><i></i>SHORT FORM</footer>
+  </main>
+</html>

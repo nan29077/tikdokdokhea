@@ -1,5 +1,8 @@
 import { support } from './support.ts'
 import { createServer } from 'node:http'
+import { readFile } from 'node:fs/promises'
+import { shareHtml } from './share.ts'
+import { pages } from '../web/src/studio.ts'
 import express, { type ErrorRequestHandler } from 'express'
 import helmet from 'helmet'
 import { rateLimit } from 'express-rate-limit'
@@ -7,7 +10,7 @@ import sharp from 'sharp'
 import { resolve } from 'node:path'
 import { z } from 'zod'
 import type { Row } from '../web/src/catalog.ts'
-import { demo, dev, folder, token, transaction, run, account, one } from './db.ts'
+import { config, demo, dev, folder, token, transaction, run, account, one } from './db.ts'
 import { auth, claim, origin, providers, tiktokToken, user } from './auth.ts'
 import { normalizeHandle, publicClips, tiktok } from './tiktok.ts'
 import { change, check, dashboard, publicData, publicLives, mediaOrigins } from './commerce.ts'
@@ -179,28 +182,46 @@ const handle: ErrorRequestHandler = (err, req, res, next) => {
     .status(err.status || 500)
     .json({ error: '처리하지 못했습니다. 입력 내용과 파일 크기를 확인해 주세요.' })
 }
-app.use(handle)
 const server = createServer(app)
-if (dev) {
-  const vite = await import('vite')
-  app.use(
-    (
-      await vite.createServer({
-        root: resolve('web'),
-        cacheDir: resolve('node_modules/.vite-' + (process.env.PORT || 3098)),
-        server: {
-          middlewareMode: true,
-          ws: { server },
-          fs: { allow: [resolve('web'), resolve('node_modules')] },
-        },
-        appType: 'spa',
-      })
-    ).middlewares,
-  )
-} else {
+const vite = dev
+  ? await (
+      await import('vite')
+    ).createServer({
+      root: resolve('web'),
+      cacheDir: resolve('node_modules/.vite-' + (process.env.PORT || 3098)),
+      server: {
+        middlewareMode: true,
+        ws: { server },
+        fs: { allow: [resolve('web'), resolve('node_modules')] },
+      },
+      appType: 'spa',
+    })
+  : null
+
+// Return crawlable metadata before the SPA fallback, including requests without JavaScript.
+const publicPages = [
+  '/',
+  '/v1',
+  '/v2',
+  ...pages.flatMap(([slug], i) => ['/v1/' + slug, '/floor/' + i]),
+]
+app.get([...publicPages, '/index.html'], async (req, res) => {
+  const path = publicPages.includes(req.path) ? req.path : '/'
+  const html = vite
+    ? await vite.transformIndexHtml(path, await readFile('web/index.html', 'utf8'))
+    : await readFile('dist/index.html', 'utf8')
+  const query = req.originalUrl.slice(req.path.length)
+  res
+    .set('Cache-Control', 'no-cache')
+    .type('html')
+    .send(shareHtml(html, origin, path, query, config()))
+})
+if (vite) app.use(vite.middlewares)
+else {
   app.use(express.static('dist'))
   app.get('/{*path}', (_, res) => res.sendFile(resolve('dist/index.html')))
 }
+app.use(handle)
 server.listen(Number(process.env.PORT || 3098), '127.0.0.1', () =>
   console.log('틱+똑똑해', origin, folder),
 )
