@@ -1,6 +1,6 @@
 // 크리에이터 TikTok 계정 등록과 숏폼(게시물) 연결.
 // 공식 경로: Login Kit(user.info.basic·user.info.profile) + Display API(video.list) + Embed Player.
-// TikTok은 LIVE 상태 조회·LIVE 임베드용 공개 API를 제공하지 않으므로 LIVE는 @계정/live 링크로만 연결합니다.
+// TikTok LIVE는 공식 링크로 이동합니다. 별도 동시 송출은 commerce.ts에서 관리합니다.
 import type { Express } from 'express'
 import { z } from 'zod'
 import { db, demo, one, rows, run, transaction } from './db.ts'
@@ -47,7 +47,7 @@ async function oembed(post: string, handle: string) {
     if (!r.ok) return null
     const j = (await r.json()) as Row
     return {
-      author: String(j.author_unique_id || '').toLowerCase(),
+      author: normalizeHandle(j.author_unique_id || j.author_url),
       title: String(j.title || '').slice(0, 150),
       cover: /^https:\/\//.test(j.thumbnail_url || '') ? String(j.thumbnail_url) : '',
     }
@@ -86,7 +86,7 @@ export function publicClips() {
   return rows(`SELECT 'tk-'||k.id id,k.post,k.title,k.cover,k.created,u.name creator,t.handle,t.verified,
      coalesce(nullif(u.custom,''),'/img/a'||u.avatar||'.webp') portrait
     FROM tiktok_clips k JOIN users u ON u.id=k.uid LEFT JOIN tiktok_accounts t ON t.uid=k.uid
-    WHERE k.visible=1 AND u.role='creator' ORDER BY k.created DESC,k.id DESC LIMIT 12`)
+    WHERE k.visible=1 AND u.role IN ('creator','admin') ORDER BY k.created DESC,k.id DESC LIMIT 12`)
 }
 function mine(u: Row) {
   const admin = u.role === 'admin'
@@ -141,7 +141,7 @@ export function tiktok(app: Express, current: (req: any) => Row | undefined, acc
         const meta = await oembed(p.post, p.handle || a?.handle || '')
         // 운영에서는 TikTok이 확인한 작성자만 받습니다. 오프라인 시연에서는 링크 형식만 확인합니다.
         valid(meta || demo, 'TikTok에서 게시물을 확인하지 못했습니다. 공개 게시물인지 확인해 주세요.')
-        valid(admin || !meta?.author || meta.author === a!.handle, `@${a?.handle} 계정의 게시물만 등록할 수 있습니다.`)
+        valid(admin || (demo && !meta?.author) || meta?.author === a!.handle, `@${a?.handle} 계정의 게시물만 등록할 수 있습니다.`)
         run(
           `INSERT INTO tiktok_clips(uid,post,title,cover,created,source) VALUES(?,?,?,?,datetime('now','+9 hours'),'링크')
            ON CONFLICT(uid,post) DO UPDATE SET title=excluded.title,cover=excluded.cover,visible=1`,

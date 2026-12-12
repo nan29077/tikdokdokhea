@@ -1,17 +1,9 @@
 import React, { useEffect, useState, lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
-import {
-  Bell,
-  Building2,
-  Menu,
-  X,
-  ArrowUpRight,
-  CheckCircle,
-  ChevronDown,
-  ArrowRight,
-} from 'lucide-react'
+import { Bell, Menu, X, ArrowUpRight, CheckCircle, ChevronDown, ArrowRight } from 'lucide-react'
 import { api, Logo, Modal, labels } from './shared'
 import { apply, roles, docs, themes, type PublicData, type Row } from './catalog'
+import { Help } from './Support'
 import { Slides, Tower, Floor, Live, Recruit } from './public'
 import '@fontsource-variable/noto-sans-kr'
 import './style.css'
@@ -93,7 +85,15 @@ function Login({ data: d }: { data: PublicData }) {
     </main>
   )
 }
-function Form({ kind, d }: { kind: string; d: PublicData }) {
+function Form({
+  kind,
+  d,
+  onTicket,
+}: {
+  kind: string
+  d: PublicData
+  onTicket?: (id: number) => void
+}) {
   const [done, setDone] = useState(0),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false)
@@ -136,7 +136,8 @@ function Form({ kind, d }: { kind: string; d: PublicData }) {
             kind,
             consent: true,
           })
-          setDone(r.id)
+          if (onTicket) onTicket(r.id)
+          else setDone(r.id)
         } catch (e) {
           setError(String(e))
         } finally {
@@ -242,6 +243,7 @@ function App({ data: original }: { data: PublicData }) {
         pending = false
       }
     }
+    if (panel === 'LIVE') void refresh()
     const timer = setInterval(refresh, 15000)
     document.addEventListener('visibilitychange', refresh)
     window.addEventListener('focus', refresh)
@@ -251,7 +253,7 @@ function App({ data: original }: { data: PublicData }) {
       document.removeEventListener('visibilitychange', refresh)
       window.removeEventListener('focus', refresh)
     }
-  }, [preview])
+  }, [preview, panel])
   const floor = path.startsWith('/floor/') ? Number(path.split('/')[2]) : -1
   const c = d.config
   const v2 = floor >= 0 || path === '/v2' || (path !== '/v1' && c.version === 'v2')
@@ -317,7 +319,7 @@ function App({ data: original }: { data: PublicData }) {
           </nav>
         )}
         <div className="links">
-          {v2 ? (
+          {v2 && (
             <>
               <a className="wide" href="/v1">
                 서비스 소개
@@ -326,10 +328,6 @@ function App({ data: original }: { data: PublicData }) {
                 파트너 모집 <ChevronDown size={15} />
               </button>
             </>
-          ) : (
-            <a className="tour" href="/v2">
-              <Building2 size={17} /> <span>공간 둘러보기</span>
-            </a>
           )}
           {account}
           <button className="hamb" aria-label="메뉴" onClick={() => toggle(!menu)}>
@@ -338,7 +336,7 @@ function App({ data: original }: { data: PublicData }) {
         </div>
         {menu && (
           <div className="dropdown">
-            <a href={v2 ? '/v1' : '/v2'}>{v2 ? '서비스 소개' : '공간 둘러보기'}</a>
+            {v2 && <a href="/v1">서비스 소개</a>}
             <button onClick={() => open('파트너 모집')}>파트너 모집</button>
             {!v2 &&
               ['서비스 소개', '브랜드', 'MCN·에이전시', '크리에이터', '라이브'].map((n, i) => (
@@ -362,29 +360,36 @@ function App({ data: original }: { data: PublicData }) {
       ) : (
         <Tower d={d} open={open} />
       )}
-      {panel && (
-        <Modal
-          title={panel === 'LIVE' ? 'LIVE · 숏폼' : (apply as Row)[panel] || panel}
+      {panel === '문의하기' ? (
+        <Help
           close={() => set('')}
-        >
-          {panel === '파트너 모집' ? (
-            <Recruit open={open} />
-          ) : panel === '알림' ? (
-            d.alerts.length ? (
-              d.alerts.map((s, i) => (
-                <p key={i}>{s.replace(/^(brand|agency|creator)/, (k) => (roles as Row)[k])}</p>
-              ))
+          form={(onTicket) => <Form kind="문의" d={d} onTicket={onTicket} />}
+        />
+      ) : (
+        panel && (
+          <Modal
+            title={panel === 'LIVE' ? 'LIVE · 숏폼' : (apply as Row)[panel] || panel}
+            close={() => set('')}
+          >
+            {panel === '파트너 모집' ? (
+              <Recruit open={open} />
+            ) : panel === '알림' ? (
+              d.alerts.length ? (
+                d.alerts.map((s, i) => (
+                  <p key={i}>{s.replace(/^(brand|agency|creator)/, (k) => (roles as Row)[k])}</p>
+                ))
+              ) : (
+                <p>새 알림이 없습니다.</p>
+              )
+            ) : panel === 'LIVE' ? (
+              <Live d={d} />
+            ) : docs.includes(panel) ? (
+              <p className="document">{c.docs[docs.indexOf(panel)]}</p>
             ) : (
-              <p>새 알림이 없습니다.</p>
-            )
-          ) : panel === 'LIVE' ? (
-            <Live d={d} />
-          ) : docs.includes(panel) ? (
-            <p className="document">{c.docs[docs.indexOf(panel)]}</p>
-          ) : (
-            <Form d={d} kind={panel === '문의하기' ? '문의' : panel} />
-          )}
-        </Modal>
+              <Form d={d} kind={panel} />
+            )}
+          </Modal>
+        )
       )}
     </div>
   )

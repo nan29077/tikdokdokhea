@@ -1,3 +1,4 @@
+import { support } from './support.ts'
 import { createServer } from 'node:http'
 import express, { type ErrorRequestHandler } from 'express'
 import helmet from 'helmet'
@@ -9,7 +10,7 @@ import type { Row } from '../web/src/catalog.ts'
 import { demo, dev, folder, token, transaction, run, account, one } from './db.ts'
 import { auth, claim, origin, providers, tiktokToken, user } from './auth.ts'
 import { normalizeHandle, publicClips, tiktok } from './tiktok.ts'
-import { change, check, dashboard, publicData, publicLives } from './commerce.ts'
+import { change, check, dashboard, publicData, publicLives, mediaOrigins } from './commerce.ts'
 const app = express()
 app.use(
   helmet({
@@ -18,6 +19,8 @@ app.use(
       : {
           directives: {
             'img-src': ["'self'", 'data:', 'https:'],
+            'media-src': ["'self'", 'blob:', ...mediaOrigins],
+            'connect-src': ["'self'", ...mediaOrigins],
             'frame-src': ["'self'", 'https://www.tiktok.com'],
             'frame-ancestors': ["'self'"],
           },
@@ -40,6 +43,7 @@ app.use(
   express.json({ limit: '512kb' }),
 )
 auth(app)
+support(app)
 tiktok(app, user, tiktokToken, providers.includes('tiktok'))
 function feed() {
   const lives = publicLives()
@@ -50,7 +54,10 @@ app.get('/api/public', (req, res) => {
   const pd = publicData(user(req))
   const creators = pd.creators.map((creator) => ({
     ...creator,
-    ...one('SELECT handle,verified FROM tiktok_accounts WHERE uid=? AND handle IS NOT NULL', creator.id),
+    ...one(
+      'SELECT handle,verified FROM tiktok_accounts WHERE uid=? AND handle IS NOT NULL',
+      creator.id,
+    ),
   }))
   res.json({ ...pd, creators, clips: publicClips(), providers })
 })
@@ -69,10 +76,11 @@ app.get('/api/dashboard', (req, res) => {
          WHERE c.id=? AND t.verified=1`,
         live.campaign,
       )
-      if (profile?.handle) live.suggestedLink = 'https://www.tiktok.com/@' + profile.handle + '/live'
+      if (profile?.handle)
+        live.suggestedLink = 'https://www.tiktok.com/@' + profile.handle + '/live'
     }
   }
-  res.json(data)
+  res.json(u.role === 'admin' ? { ...data, mediaOrigins } : data)
 })
 app.post('/api/apply', rateLimit({ windowMs: 60000, limit: dev ? 80 : 6 }), (req, res) => {
   const text = z.string().trim().min(1).max(200)
@@ -90,7 +98,9 @@ app.post('/api/apply', rateLimit({ windowMs: 60000, limit: dev ? 80 : 6 }), (req
     },
     agency: { ...company, size: z.coerce.number().positive().int(), channel: text },
     creator: {
-      handle: text.transform(normalizeHandle).refine(Boolean, '틱톡 아이디(@아이디)를 확인해 주세요.'),
+      handle: text
+        .transform(normalizeHandle)
+        .refine(Boolean, '틱톡 아이디(@아이디)를 확인해 주세요.'),
       field: text,
       experience: text,
     },
@@ -99,7 +109,7 @@ app.post('/api/apply', rateLimit({ windowMs: 60000, limit: dev ? 80 : 6 }), (req
   const kind = common.kind.parse(req.body.kind)
   const { contact, consent, ...details } = z.object({ ...common, ...fields[kind] }).parse(req.body)
   const u = user(req)
-  const c = !u && !demo ? claim(req, res) : null
+  const c = !u && (!demo || kind === '문의') ? claim(req, res) : null
   const id = transaction(() => {
     const uid =
       kind === '문의'

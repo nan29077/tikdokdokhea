@@ -7,6 +7,7 @@ process.env.DATA_DIR = mkdtempSync('tmp/broadcast-')
 process.argv.push('--dev')
 process.env.NODE_ENV = 'test'
 process.env.DEMO = 'true'
+process.env.LIVE_MEDIA_ORIGINS = 'https://stream.example.test'
 const { transaction, one } = await import('../server/db.ts')
 const { change, dashboard, publicData, publicLives } = await import('../server/commerce.ts')
 const user = (id: number) => one('SELECT * FROM users WHERE id=?', id)!
@@ -55,6 +56,42 @@ test('에이전시와 크리에이터는 배정된 공개 편성만 시작하고
   assert.equal(publicLives()[0].status, '방송 예정')
   act(3, 'onAir', start)
   act(2, 'onAir', { id: 1, status: '종료' })
+})
+
+test('승인된 HTTPS 송출 주소만 방송 중에 공개한다', () => {
+  const stream = 'https://stream.example.test/main.m3u8'
+  const entry = {
+    campaign: 1,
+    at: '2026-12-13T20:00',
+    title: '동시 송출',
+    status: '방송 예정',
+    image: '/img/hero-m.webp',
+    visible: true,
+    priority: 1,
+    stream,
+  }
+  assert.throws(() => act(2, 'live', entry))
+  assert.throws(() => act(1, 'live', { ...entry, stream: '', status: '방송 중' }))
+  for (const invalid of [
+    stream + '?secret=key',
+    stream + '#fragment',
+    stream.replace('https:', 'http:'),
+    stream.replace('stream.', 'user@stream.'),
+    stream.replace('stream.', 'untrusted.'),
+  ]) {
+    assert.throws(() => act(1, 'live', { ...entry, stream: invalid }))
+  }
+  act(1, 'live', entry)
+  const { id } = dashboard(user(1)).lives.find((x) => x.title === entry.title)!
+  const assigned = dashboard(user(3)).lives.find((x) => x.id === id)!
+  assert.equal(assigned.stream, undefined)
+  assert.equal(assigned.hasStream, true)
+  const exposed = () => publicLives().find((x) => x.id === id)?.stream
+  assert.equal(exposed(), null)
+  act(3, 'onAir', { id, status: '방송 중' })
+  assert.equal(exposed(), stream)
+  act(2, 'onAir', { id, status: '종료' })
+  assert.equal(exposed(), null)
 })
 
 test('숏폼 커머스의 중복, 소속, 공개 및 상품 권한을 검사한다', () => {

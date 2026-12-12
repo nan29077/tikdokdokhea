@@ -25,6 +25,7 @@ import {
 import { api, avatar, labels, Logo, Modal, money } from './shared'
 import { type PublicData, type Row, roles, statuses } from './catalog'
 import { Editor, ImageField } from './editor'
+import { SupportDesk } from './SupportDesk'
 import { TikTokPanel } from './tiktok'
 import './dashboard.css'
 import './navigation.css'
@@ -32,7 +33,7 @@ import './dashboard-mobile.css'
 const pages: Record<string, [string, typeof Menu]> = {
   home: ['운영 현황', LayoutDashboard],
   apply: ['모집 신청', ClipboardList],
-  ask: ['문의함', Inbox],
+  ask: ['문의 관리', Inbox],
   people: ['파트너 관리', Users],
   team: ['소속 크리에이터·초대', Users],
   products: ['상품·옵션·재고', Package],
@@ -246,6 +247,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
   const [page, go] = useState(current)
   useEffect(() => {
     const change = () => {
+      if(current()==='home' && admin)api('dashboard').then(set).catch(()=>location.assign('/login'))
       go(current())
       show(false)
       window.scrollTo(0, 0)
@@ -300,7 +302,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
     ['image', '방송 썸네일', 'image'],
     ['link', '공식 TikTok LIVE URL (선택)', 'url'],
     ['post', '게시물 숫자 ID (선택)'],
-    ...(admin ? [['priority','노출 순서','number'],['test','시연 방송','checkbox']] as Field[] : []),
+    ...(admin ? [['stream','동시 송출 HLS 재생 URL (.m3u8, 선택)','url'],['priority','노출 순서','number'],['test','시연 방송','checkbox']] as Field[] : []),
   ]
   if (admin) liveFields.push(['visible', '공개', 'checkbox'])
   const sum = (k: string) => items.reduce((s, x) => s + (x[k] || 0), 0)
@@ -506,7 +508,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
                 <h3>{admin ? '신규 접수' : '제휴 캠페인'}</h3>
                 <h2>
                   {admin
-                    ? data!.requests.filter((x: Row) => x.status === '접수').length
+                    ? data!.requests.filter((x: Row) => x.kind !== '문의' && x.status === '접수').length
                     : campaigns.length}
                   건
                 </h2>
@@ -515,15 +517,17 @@ export default function Dashboard({ d }: { d: PublicData }) {
                 </a>
               </article>
             </div>
+            {admin && <a className="supportSummary" href="#ask"><Inbox size={18}/>문의 관리 · 답변 대기 {data!.requests.filter((x:Row)=>x.kind==='문의' && x.status==='접수').length}건 <ChevronRight size={17}/></a>}
             <h3>최근 판매 내역</h3>
             {orderList}
           </>
         )
-      case 'apply':
       case 'ask':
+        return <SupportDesk />
+      case 'apply':
         return (
           <List
-            data={data!.requests.filter((x: Row) => (x.kind === '문의') === (page === 'ask'))}
+            data={data!.requests.filter((x: Row) => x.kind !== '문의')}
             render={(x) => (
               <>
                 <strong>
@@ -546,9 +550,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
                   [
                     'status',
                     '처리 상태',
-                    page === 'ask'
-                      ? ['접수', '검토', '답변 완료']
-                      : ['접수', '검토', '보완 요청', '승인', '보류'],
+                    ['접수', '검토', '보완 요청', '승인', '보류'],
                     x.status,
                   ],
                 ])}
@@ -673,7 +675,8 @@ export default function Dashboard({ d }: { d: PublicData }) {
             {(admin || creator || agency) && <>
               <div className="broadcastDesk">
                 <div><h3><Radio size={19}/> TikTok LIVE</h3>
-                <p>공개된 편성에 틱톡 공유 링크를 입력하면 메인에 방송 중으로 표시됩니다. 방송이 끝나면 종료를 눌러 주세요.</p></div>
+                <p>틱톡 방송을 시작한 뒤 공개 편성에 LIVE 링크를 입력하고, 방송이 끝나면 종료를 눌러 주세요.</p>
+                {admin&&<p>사이트 안에서 재생하려면 방송 등록·수정에서 송출 권한이 있는 공개 HLS 주소를 추가하세요. {data!.mediaOrigins?.length?'허용 도메인 '+data!.mediaOrigins.join(', '):'현재 허용된 송출 도메인이 없습니다.'}</p>}</div>
                 <div>{action('방송 등록','live',{priority:1},liveFields)}
                  {action('숏폼 커머스 등록','commercePost',{},[
                    liveFields[0],['title','숏폼 제목'],['post','TikTok 동영상 주소 또는 게시물 숫자 ID'],
@@ -683,8 +686,8 @@ export default function Dashboard({ d }: { d: PublicData }) {
               <div className="liveQueue">
                 {lives.filter(x=>x.visible&&['방송 예정','방송 중'].includes(x.status)).map(x=><article key={x.id}>
                 <img src={x.image||'/img/hero-m.webp'} alt=""/>
-                <div><strong>{x.title}</strong><p>{x.person} · {x.status}{x.test?' · 시연':''}</p></div>
-                <div className="goLive">{action(x.status==='방송 중'?'링크 변경':'LIVE 링크 입력','onAir',{id:x.id,status:'방송 중',link:x.link || x.suggestedLink || ''},[['link','TikTok LIVE 공유 링크','url']])}
+                <div><strong>{x.title}</strong><p>{x.person} · {x.status}{x.hasStream?' · HLS 준비됨':''}{x.test?' · 시연':''}</p></div>
+                <div className="goLive">{action(x.status==='방송 중'?'링크 변경':'LIVE 링크 입력','onAir',{id:x.id,status:'방송 중',link:x.link || x.suggestedLink || ''},[['link',x.hasStream?'TikTok LIVE 공유 링크 (선택)':'TikTok LIVE 공유 링크','url']])}
                 {x.status==='방송 중'&&action('방송 종료','onAir',{id:x.id,status:'종료'})}</div>
                 </article>)}
               </div>

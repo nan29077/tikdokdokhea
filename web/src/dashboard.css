@@ -27,7 +27,7 @@
 .toolbar,
 .heading,
 .record summary,
-.dash .area button,
+.dash .area button:where(:not(.supportDesk *)),
 .overview a {
   display: flex;
   align-items: center;
@@ -206,7 +206,7 @@
   margin-bottom: 15px;
   line-height: 2;
 }
-.dash .area button {
+.dash .area button:where(:not(.supportDesk *)) {
   display: inline-flex;
   justify-content: center;
   color: #504663;
@@ -433,7 +433,7 @@
   .recordBody {
     padding: 10px;
   }
-  .dash .area button {
+  .dash .area button:where(:not(.supportDesk *)) {
     font-size: 13px;
     padding: 9px;
   }

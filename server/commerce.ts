@@ -32,12 +32,35 @@ const configSchema = z.object({
     )
     .length(15),
 })
+// Only public playback URLs from approved media origins. Never store an ingest key.
+export const mediaOrigins = (process.env.LIVE_MEDIA_ORIGINS || '').split(',').flatMap((s) => {
+  const u = URL.parse(s.trim())
+  return u && u.protocol === 'https:' && u.origin === s.trim().replace(/\/$/, '') ? [u.origin] : []
+})
+function permittedStream(raw: string) {
+  const u = URL.parse(raw)
+  return (
+    !!u &&
+    mediaOrigins.includes(u.origin) &&
+    !u.username &&
+    !u.password &&
+    !u.search &&
+    !u.hash &&
+    u.pathname.endsWith('.m3u8')
+  )
+}
 export function publicLives() {
-  return rows(`SELECT l.*,u.name creator,p.id product,p.name productName,p.link productLink,coalesce(nullif(u.custom,''),'/img/a'||u.avatar||'.webp') portrait
+  return rows(`SELECT l.*,s.stream,u.name creator,p.id product,p.name productName,p.link productLink,coalesce(nullif(u.custom,''),'/img/a'||u.avatar||'.webp') portrait
    FROM lives l JOIN campaigns c ON l.campaign=c.id JOIN users u ON c.creator=u.id
+   LEFT JOIN live_streams s ON s.live=l.id AND l.status='방송 중'
    LEFT JOIN products p ON p.id=c.product AND p.visible=1 AND p.status='승인'
    WHERE l.visible=1 ORDER BY CASE l.status WHEN '방송 중' THEN 0 WHEN '방송 예정' THEN 1 WHEN '하이라이트' THEN 2 ELSE 3 END,
-   l.priority, CASE WHEN l.status='방송 예정' THEN replace(l.at,'T',' ') END, l.at DESC,l.id DESC`)
+   l.priority, CASE WHEN l.status='방송 예정' THEN replace(l.at,'T',' ') END, l.at DESC,l.id DESC`).map(
+    (row): Row => {
+      if (row.stream && !permittedStream(row.stream)) row.stream = null
+      return row
+    },
+  )
 }
 function liveURL(raw: unknown) {
   const input = str.parse(raw)
@@ -97,7 +120,8 @@ export function dashboard(u: Row) {
     : brand
       ? 'p.brand=?'
       : 'p.id IN (SELECT c.product FROM campaigns c WHERE ' + who + ')'
-  const joins = ' FROM campaigns c JOIN products p ON p.id=c.product JOIN users u ON u.id=c.creator '
+  const joins =
+    ' FROM campaigns c JOIN products p ON p.id=c.product JOIN users u ON u.id=c.creator '
   const items = rows(
     `SELECT i.id,o.external,o.created,o.source,i.status,i.qty,s.name optionName,p.name,t.price,${a ? 'i.tracking,' : ''}${brand ? 't.cost,t.cost*i.qty supply' : 'u.name creator,t.rate,i.actual,i.payment,round(t.price*t.rate*i.qty/100) estimate'}${a ? ',t.cost,t.cost*i.qty supply' : ''} FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN skus s ON s.id=i.sku JOIN campaigns c ON c.id=i.campaign JOIN users u ON u.id=c.creator JOIN products p ON p.id=c.product WHERE ${where} ORDER BY i.id DESC`,
     ...args,
@@ -127,13 +151,17 @@ export function dashboard(u: Row) {
     ),
     campaigns: rows('SELECT c.*,p.name,u.name person' + joins + 'WHERE ' + where, ...args),
     lives: rows(
-      'SELECT l.*,u.name person' +
+      'SELECT l.*,u.name person,(SELECT stream FROM live_streams WHERE live=l.id) stream' +
         joins +
         'JOIN lives l ON l.campaign=c.id WHERE ' +
         where +
         ' ORDER BY l.at DESC',
       ...args,
-    ),
+    ).map((row): Row => {
+      row.hasStream = !!row.stream && permittedStream(row.stream)
+      if (!a) delete row.stream
+      return row
+    }),
     people: a
       ? rows('SELECT id,name,role,agency,visible,bio FROM users')
       : agency
@@ -190,6 +218,14 @@ export function change(u: Row, action: string, b: Row) {
     const c = one('SELECT * FROM campaigns WHERE id=?', id.parse(b.campaign))
     check(c && (admin || c.creator === u.id))
     return c
+  }
+  function checkAvailability(creator: number, live: number) {
+    const other = one(
+      "SELECT 1 FROM lives l JOIN campaigns c ON c.id=l.campaign WHERE c.creator=? AND l.status='방송 중' AND l.visible=1 AND l.id!=?",
+      creator,
+      live,
+    )
+    valid(!other, '현재 방송을 종료한 뒤 시작해 주세요.')
   }
   // Authorize both the existing and destination campaigns on edits.
   function broadcastCampaign(value: unknown) {
@@ -277,7 +313,9 @@ export function change(u: Row, action: string, b: Row) {
     }
     case 'scope': {
       needAdmin()
-      const grants = z.array(z.enum(['상품', '재고', '주문', '배송', '정산', '제휴'])).parse(b.grants)
+      const grants = z
+        .array(z.enum(['상품', '재고', '주문', '배송', '정산', '제휴']))
+        .parse(b.grants)
       run(
         'INSERT INTO shop_scopes(shop,market,grants) VALUES(?,?,?) ON CONFLICT(shop) DO UPDATE SET market=excluded.market,grants=excluded.grants,updated=CURRENT_TIMESTAMP',
         key(),
@@ -386,7 +424,10 @@ export function change(u: Row, action: string, b: Row) {
         raw.match(
           /^https:\/\/(?:www\.|m\.)?tiktok\.com\/@[\w.]+\/video\/(\d{10,24})\/?(?:\?.*)?$/,
         )?.[1] || raw
-      valid(/^\d{10,24}$/.test(post), 'TikTok 동영상 전체 주소 또는 게시물 숫자 ID를 입력해 주세요.')
+      valid(
+        /^\d{10,24}$/.test(post),
+        'TikTok 동영상 전체 주소 또는 게시물 숫자 ID를 입력해 주세요.',
+      )
       valid(!one('SELECT 1 FROM lives WHERE post=?', post), '이미 연결된 게시물입니다.')
       run(
         "INSERT INTO lives(campaign,title,at,status,image,link,post,visible,priority,test) VALUES(?,?,datetime('now','+9 hours'),'하이라이트','','',?,?,1,?)",
@@ -406,13 +447,13 @@ export function change(u: Row, action: string, b: Row) {
       const status = z.enum(['방송 중', '종료']).parse(b.status)
       if (status === '방송 중') {
         valid(['방송 예정', '방송 중'].includes(live.status), '예정된 방송을 선택해 주세요.')
-        const link = liveURL(b.link)
-        const other = one(
-          "SELECT 1 FROM lives l JOIN campaigns c ON c.id=l.campaign WHERE c.creator=? AND l.status='방송 중' AND l.visible=1 AND l.id!=?",
-          c.creator,
-          live.id,
+        const source = one('SELECT stream FROM live_streams WHERE live=?', live.id)
+        const link = b.link ? liveURL(b.link) : ''
+        valid(
+          link || (source && permittedStream(source.stream)),
+          '틱톡 LIVE 주소나 승인된 HLS 주소가 필요합니다.',
         )
-        valid(!other, '현재 방송을 종료한 뒤 시작해 주세요.')
+        checkAvailability(c.creator, live.id)
         run(
           "UPDATE lives SET status=?,link=?,at=CASE WHEN status='방송 예정' THEN datetime('now','+9 hours') ELSE at END WHERE id=?",
           status,
@@ -442,6 +483,30 @@ export function change(u: Row, action: string, b: Row) {
           priority: amount,
         })
         .parse(b)
+      const stream = z
+        .string()
+        .trim()
+        .max(1500)
+        .optional()
+        .parse(b.stream ?? undefined)
+      if (stream) {
+        needAdmin()
+        valid(
+          permittedStream(stream),
+          '허용된 송출 도메인의 공개 HTTPS .m3u8 주소만 입력해 주세요. 쿼리나 비밀키는 입력할 수 없습니다.',
+        )
+      }
+      if (l.status === '방송 중') {
+        needAdmin()
+        const source =
+          stream ??
+          (b.id ? one('SELECT stream FROM live_streams WHERE live=?', key())?.stream : null)
+        valid(
+          l.link || (source && permittedStream(source)),
+          '틱톡 LIVE 주소나 승인된 HLS 주소가 필요합니다.',
+        )
+        if (b.visible) checkAvailability(c.creator, b.id ? key() : 0)
+      }
       const fields = [
         c.id,
         l.title,
@@ -454,7 +519,9 @@ export function change(u: Row, action: string, b: Row) {
         admin ? l.priority : 1,
         demo || b.test ? 1 : 0,
       ]
+      let liveId: number
       if (b.id) {
+        liveId = key()
         const original = one('SELECT campaign,visible FROM lives WHERE id=?', key())
         check(original && (admin || !original.visible))
         broadcastCampaign(original.campaign)
@@ -464,10 +531,19 @@ export function change(u: Row, action: string, b: Row) {
           key(),
         )
       } else
-        run(
+        liveId = run(
           'INSERT INTO lives(campaign,title,at,status,image,link,post,visible,priority,test) VALUES(?,?,?,?,?,?,?,?,?,?)',
           ...fields,
         )
+      if (admin && stream !== undefined) {
+        if (stream)
+          run(
+            'INSERT INTO live_streams(live,stream) VALUES(?,?) ON CONFLICT(live) DO UPDATE SET stream=excluded.stream',
+            liveId,
+            stream,
+          )
+        else run('DELETE FROM live_streams WHERE live=?', liveId)
+      }
       break
     }
     case 'order': {
@@ -533,7 +609,10 @@ export function change(u: Row, action: string, b: Row) {
     }
     case 'settle': {
       needAdmin()
-      const item = one("SELECT * FROM items WHERE id=? AND status='배송 완료' AND actual IS NULL", key())
+      const item = one(
+        "SELECT * FROM items WHERE id=? AND status='배송 완료' AND actual IS NULL",
+        key(),
+      )
       valid(item, '배송 완료 후 한 번만 확정할 수 있습니다.')
       run(
         'UPDATE items SET payment=?,actual=? WHERE id=?',

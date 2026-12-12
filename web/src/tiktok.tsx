@@ -9,7 +9,7 @@ const scope: [string, string, boolean][] = [
   ['계정 등록', '가입 신청서의 @아이디를 기본값으로 쓰고, TikTok 연결 시 공식 아이디로 확정합니다.', true],
   ['숏폼 자동 불러오기', 'Login Kit + Display API(video.list)로 최근 공개 영상을 가져와 공식 플레이어에 표시합니다. TikTok 앱 심사가 필요합니다.', true],
   ['숏폼 직접 등록', '키가 없어도 게시물 링크를 붙여 넣으면 공식 플레이어로 재생됩니다.', true],
-  ['LIVE 자동 재생', 'TikTok은 외부 사이트용 LIVE 재생·방송 상태 API를 공개하지 않습니다. 방송 시작 시 @아이디/live 링크로 연결합니다.', false],
+  ['LIVE 자동 재생', '틱톡 LIVE는 담당자가 방송 상태와 공식 링크를 등록합니다. 사이트 내 재생에는 별도 HLS 동시 송출이 필요합니다.', false],
 ]
 
 export function TikTokPanel({ d, notify }: { d: PublicData; notify: (m: string) => void }) {

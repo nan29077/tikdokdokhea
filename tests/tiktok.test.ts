@@ -37,9 +37,10 @@ test('signup handle becomes the suggested account and verification wins', () => 
   assert.equal(one('SELECT handle,verified FROM tiktok_accounts WHERE uid=3')?.verified, 1)
   assert.equal(one('SELECT handle FROM tiktok_accounts WHERE uid=5')?.handle, null)
 })
-test('only creator clips are public', () => {
+test('크리에이터와 관리자의 공개 숏폼만 표시한다', () => {
   run("INSERT INTO tiktok_clips(uid,post,title,created,source) VALUES(3,'7234567890123456789','a','2026-12-12','링크')")
   run("INSERT INTO tiktok_clips(uid,post,title,created,source) VALUES(4,'7234567890123456780','b','2026-12-12','링크')")
   run("INSERT INTO tiktok_clips(uid,post,title,created,source,visible) VALUES(3,'7234567890123456781','c','2026-12-12','링크',0)")
-  assert.deepEqual(publicClips().map((x) => x.title), ['a'])
+  run("INSERT INTO tiktok_clips(uid,post,title,created,source) VALUES(1,'7234567890123456782','d','2026-12-13','링크')")
+  assert.deepEqual(publicClips().map((x) => x.title), ['d','a'])
 })

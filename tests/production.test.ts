@@ -43,7 +43,17 @@ test('production isolates data and disables demo', async () => {
     const request = { kind: '문의', category: '서비스', message: '테스트', contact: '0000000' }
     assert.equal((await send('apply', request)).status, 400)
     assert.equal((await send('apply', { ...request, consent: true }, 'https://example.com')).status, 403)
-    assert.equal((await send('apply', { ...request, consent: true })).status, 200)
+    const response = await send('apply', { ...request, consent: true })
+    assert.equal(response.status, 200)
+    const { id } = await response.json()
+    const cookie = response.headers.get('set-cookie')!.split(';')[0]
+    const path = 'support/thread/' + id
+    assert.equal((await get(path)).status, 404)
+    assert.equal((await send(path, { message: '허용되지 않은 답변' })).status, 404)
+    assert.equal((await get('support/manage')).status, 403)
+    const own = await fetch(origin + '/api/' + path, { headers: { cookie } })
+    assert.equal(own.status, 200)
+    assert.equal((await own.json()).message, request.message)
   } finally {
     child.kill()
   }

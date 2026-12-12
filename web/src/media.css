@@ -117,12 +117,6 @@
   .loginLink {
     padding: 8px 15px;
   }
-  .tour span {
-    display: none;
-  }
-  .tour {
-    padding: 7px;
-  }
   .links .hamb svg {
     width: 21px;
   }
@@ -131,7 +125,7 @@
   }
   .slide {
     align-items: flex-end;
-    padding: max(38svh, 260px) 6vw 98px;
+    padding: max(18svh, 92px) 6vw 128px;
     min-height: 100svh;
   }
   .slide picture {
@@ -202,8 +196,7 @@
   .hearts {
     display: none;
   }
-  .counter,
-  .chat {
+  .counter {
     bottom: 20px;
   }
   .counter {
@@ -215,10 +208,6 @@
   }
   .counter b {
     font-size: 14px;
-  }
-  .chat {
-    padding: 11px 16px;
-    font-size: 13px;
   }
   .rail {
     right: 0;
@@ -251,10 +240,19 @@
     font-size: 13px;
   }
   .n8 {
-    padding-bottom: 146px;
+    padding-top: 90px;
+    padding-bottom: 178px;
+  }
+  .n8 .copy .schedule,
+  .n8 .copy .recruit,
+  .n8 .copy .explore {
+    margin-top: 14px;
+  }
+  .n8:after {
+    background: linear-gradient(transparent 10%, #05050a88 28%, #05050af5 66%);
   }
   .n8 footer {
-    bottom: 83px;
+    bottom: 123px;
   }
   .login {
     display: block;
@@ -301,11 +299,11 @@
   }
   .tower {
     height: calc(100svh - var(--bar));
-    min-height: 715px;
+    min-height: 650px;
     background: var(--mist);
   }
   .scene {
-    inset: 0 0 130px;
+    inset: 0 0 104px;
     background: var(--mist);
   }
   .land {
@@ -350,20 +348,6 @@
   .mini {
     display: none;
   }
-  .actions {
-    right: 4vw;
-    bottom: 49px;
-    gap: 6px;
-  }
-  .actions .liveButton {
-    display: flex;
-    border-radius: 18px;
-    font-size: 12px;
-    padding: 7px 13px;
-  }
-  .actions .chat {
-    padding: 9px 14px;
-  }
   .tower:before {
     display: none;
   }
@@ -378,16 +362,6 @@
   }
   footer button + button:before {
     left: -6px;
-  }
-  .tower:after {
-    position: absolute;
-    content: '';
-    width: min(31vw, 118px);
-    aspect-ratio: 217 / 48;
-    background: url(/wordmark.svg) left center / contain no-repeat;
-    left: 4vw;
-    bottom: 72px;
-    pointer-events: none;
   }
   .floorInner {
     padding-top: 20px;
@@ -405,12 +379,6 @@
     width: 33px;
     height: 33px;
     font-size: 12px;
-  }
-  .floorPage .actions {
-    position: static;
-    display: flex;
-    justify-content: center;
-    margin-top: 16px;
   }
   .floorPage .stats {
     gap: 5vw;

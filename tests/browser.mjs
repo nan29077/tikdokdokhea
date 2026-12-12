@@ -6,7 +6,14 @@ const root = 'http://127.0.0.1:13098'
 const folder = 'tmp/browser-' + Date.now()
 mkdirSync(folder, { recursive: true })
 const child = spawn(process.execPath, ['server/index.ts', '--dev'], {
-  env: { ...process.env, DEMO: 'true', NODE_ENV: 'test', PORT: '13098', ORIGIN: root, DATA_DIR: folder },
+  env: {
+    ...process.env,
+    DEMO: 'true',
+    NODE_ENV: 'test',
+    PORT: '13098',
+    ORIGIN: root,
+    DATA_DIR: folder,
+  },
   stdio: 'inherit',
   windowsHide: true,
 })
@@ -23,7 +30,10 @@ try {
   }
   browser = await chromium.launch({ channel: 'chrome', headless: true })
   const errors = []
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: 'reduce',
+  })
   page.setDefaultTimeout(7000)
   page.on('pageerror', (e) => errors.push(e.message))
   const locator = (s) => page.locator(s).first()
@@ -45,21 +55,34 @@ try {
   const close = () => button('닫기').click()
   async function form(k, fields) {
     await button(k).click()
-    for (const [key, val] of Object.entries(fields)) await page.fill('dialog [name="' + key + '"]', val)
+    if (k === '문의하기') {
+      await page.getByRole('button', { name: /1:1 채팅 상담/ }).click()
+      const more = button('새 문의 남기기')
+      if (await more.isVisible()) await more.click()
+    }
+    for (const [key, val] of Object.entries(fields))
+      await page.fill('dialog [name="' + key + '"]', val)
     await page.fill('dialog [name=contact]', '00000000000')
     await page.check('dialog input[type=checkbox]')
     await page.click('dialog form button')
-    await locator('.done').waitFor()
+    await locator(k === '문의하기' ? '.chatHistory .mine' : '.done').waitFor()
     await close()
   }
   async function checkLogo() {
     await page.waitForFunction(() => {
       const logo = document.querySelector('.logo[aria-label="TikTok똑해"] use')
       const icons = [...document.querySelectorAll('.logo img')]
-      return icons.length > 0 && icons.every((img) => {
-        const inverse = img.closest('.stage, .loginArt')
-        return img.naturalWidth > 0 && img.getAttribute('src') === (inverse ? '/mark.svg#inverse' : '/mark.svg')
-      }) && logo?.getBBox().width > 0
+      return (
+        icons.length > 0 &&
+        icons.every((img) => {
+          const inverse = img.closest('.stage, .loginArt')
+          return (
+            img.naturalWidth > 0 &&
+            img.getAttribute('src') === (inverse ? '/mark.svg#inverse' : '/mark.svg')
+          )
+        }) &&
+        logo?.getBBox().width > 0
+      )
     })
   }
   async function demo(name) {
@@ -75,6 +98,19 @@ try {
     await goto('/', '.slides')
     await checkLogo()
     assert.equal(await page.locator('.rail button').count(), 9)
+    assert.equal(await page.getByText('공간 둘러보기').count(), 0)
+    await button('LIVE').click()
+    await button('예고편 재생').click()
+    await page.waitForFunction(() => document.querySelector('dialog video')?.currentTime > 0)
+    await button('숏폼').click()
+    await page.locator('dialog .demoStory').evaluate((v) => v.play())
+    await page.waitForFunction(() => document.querySelector('dialog video')?.currentTime > 0)
+    await close()
+    await button('문의하기').click()
+    await page.getByRole('button', { name: /챗봇 FAQ/ }).click()
+    await page.getByRole('button', { name: /브랜드 입점은/ }).click()
+    await page.locator('.faqBot strong').waitFor()
+    await close()
     await widthCheck()
     await form('브랜드 입점 신청', {
       company: '테스트',
@@ -110,6 +146,15 @@ try {
       await close()
     }
     await form('문의하기', { message: '테스트 문의' })
+    const support = await (await page.request.get(root + '/api/support')).json()
+    assert.ok(support.tickets.length > 0)
+    const other = await browser.newPage()
+    assert.equal(
+      (await other.request.get(root + '/api/support/thread/' + support.tickets[0].id)).status(),
+      404,
+    )
+    assert.equal((await other.request.get(root + '/api/support/manage')).status(), 403)
+    await other.close()
     for (const name of ['이용약관', '개인정보처리방침', '배송·반품 안내', '사업자정보']) {
       await button(name).click()
       await locator('.document').waitFor()
@@ -171,6 +216,46 @@ try {
   const dashboard = async () => await (await page.request.get(root + '/api/dashboard')).json()
   const data = await dashboard()
   assert.equal(data.requests.length, 8)
+  const guest = await browser.newPage()
+  const ticket = await (
+    await guest.request.post(root + '/api/apply', {
+      headers: { origin: root },
+      data: {
+        kind: '문의',
+        category: '입점',
+        contact: 'demo@example.com',
+        message: '입점 일정 문의',
+        consent: true,
+      },
+    })
+  ).json()
+  const thread = root + '/api/support/thread/' + ticket.id
+  await goto('/dashboard#ask', '.deskList button')
+  await page.locator('.deskList button').filter({ hasText: '입점 일정 문의' }).click()
+  await page.fill('.compose textarea', '내일부터 가능합니다.')
+  await button('답변 보내기').click()
+  await locator('.chatHistory .mine').waitFor()
+  const answer = await (await guest.request.get(thread)).json()
+  assert.equal(answer.status, '답변 완료')
+  assert.equal(answer.messages[0].message, '내일부터 가능합니다.')
+  assert.equal(
+    (
+      await guest.request.post(thread, {
+        headers: { origin: root },
+        data: { message: '추가 서류가 필요할까요?' },
+      })
+    ).status(),
+    200,
+  )
+  assert.equal((await (await guest.request.get(thread)).json()).status, '접수')
+  await post('support/manage/faq', {
+    question: '테스트 문항',
+    answer: '비공개 답변',
+    visible: false,
+  })
+  const help = await (await guest.request.get(root + '/api/support')).json()
+  assert.ok(!help.faq.some((f) => f.question === '테스트 문항'))
+  await guest.close()
   await post('action/request', {
     id: data.requests.find((r) => r.kind === 'creator').id,
     status: '승인',
@@ -229,7 +314,7 @@ try {
   await goto('/', '.slides')
   for (const status of ['방송 중', '종료', '하이라이트', '방송 예정']) {
     const l = data.lives[0]
-    await post('action/live', { ...l, status })
+    await post('action/live', { ...l, status, link: 'https://www.tiktok.com/@demo/live' })
     const updated = await (await page.request.get(root + '/api/public')).json()
     assert.equal(updated.lives.find((x) => x.id === l.id).status, status)
   }

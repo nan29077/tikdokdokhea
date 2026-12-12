@@ -1,0 +1,477 @@
+.actions {
+  position: fixed;
+  z-index: 8;
+  right: clamp(18px, 3vw, 56px);
+  bottom: max(28px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.actions .logo,
+.tower .liveButton {
+  display: none;
+}
+.tower .actions {
+  position: absolute;
+  bottom: 12px;
+}
+.actions button {
+  position: relative;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  padding: 0;
+  border: 1px solid #15132110;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 0;
+  box-shadow:
+    0 5px 18px #13121d28,
+    0 1px 3px #13121d10;
+  transition: transform 0.18s;
+}
+.actions .chat {
+  color: white;
+  background: #151624;
+}
+.actions .chat svg {
+  fill: none;
+  stroke-width: 2.1;
+}
+.actions .liveButton {
+  gap: 0;
+  background: #fff;
+  color: #fa2456;
+  font: bold 10px/1.1 Arial;
+  letter-spacing: 0.03em;
+}
+.actions .liveButton span {
+  margin-top: 1px;
+}
+.actions .liveButton:hover {
+  transform: translateY(-3px);
+}
+.stage .actions .liveButton {
+  background: #ff2858;
+  color: white;
+  border: 1px solid #ff9db3;
+  box-shadow:
+    -2px -2px #25f4ee,
+    0 5px 20px #0004;
+}
+.stage .actions .chat {
+  border: 1px solid #ffffff75;
+  background: #151520ed;
+}
+.stage .actions .chat svg {
+  fill: white;
+}
+.stage .actions .chat:after {
+  content: '•••';
+  position: absolute;
+  color: #151520;
+  font: 700 9px Arial;
+  letter-spacing: 0;
+}
+dialog.helpBox {
+  margin: 0;
+  position: fixed;
+  inset: auto 20px 100px auto;
+  border: 1px solid #1213230d;
+  z-index: 12;
+  width: min(375px, calc(100vw - 24px));
+  max-height: calc(100dvh - 28px);
+  color: #171927;
+  background: white;
+  border-radius: 22px;
+  box-shadow:
+    0 14px 52px #17152d2b,
+    0 2px 10px #17152d10;
+}
+dialog.helpBox.compact {
+  width: min(300px, calc(100vw - 28px));
+}
+.helpBox::backdrop {
+  background: #15132b0a;
+  backdrop-filter: none;
+}
+.supportInner {
+  padding: 19px;
+  font-size: 14px;
+}
+body:has(.helpBox[open]) .actions .chat svg {
+  display: none;
+}
+body:has(.helpBox[open]) .actions .chat:after {
+  content: '×';
+  font: 300 25px/1 Arial;
+  color: #fff;
+}
+.helpTitle,
+.helpChoice,
+.hours,
+.compose,
+.deskTabs,
+.deskFilters,
+.ticketHead,
+.faqRow,
+.supportSummary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.helpTitle {
+  margin: 0 0 14px;
+}
+.helpTitle h2 {
+  font-size: 17px;
+  flex: 1;
+}
+.helpTitle button {
+  color: #777989;
+  padding: 5px;
+  display: flex;
+}
+.helpChoice {
+  width: 100%;
+  text-align: left;
+  padding: 13px 9px;
+  border-radius: 14px;
+  gap: 14px;
+}
+.helpChoice:hover,
+.helpChoice:focus-visible {
+  background: #f6f7fb;
+}
+.helpChoice i {
+  width: 43px;
+  height: 43px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  background: #fff1f5;
+  color: #f02859;
+}
+.helpChoice + .helpChoice i {
+  color: #087e88;
+  background: #e5fbfa;
+}
+.helpChoice > svg {
+  color: #adb0be;
+}
+.helpChoice span {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 700;
+}
+.helpChoice small {
+  display: block;
+  color: #787c8e;
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 450;
+}
+.hours {
+  color: #717586;
+  margin-top: 18px;
+  border-top: 1px solid #eeeef4;
+  padding-top: 14px;
+  font-size: 12px;
+  gap: 6px;
+}
+.ticketHint,
+.ticketMeta {
+  color: #717586;
+  font-size: 12px;
+  margin: 0 0 12px;
+}
+.faqBot,
+.myTickets,
+.deskList {
+  display: grid;
+  gap: 9px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.botSpeech,
+.faqBot button,
+.myTickets button:not(.btn),
+.deskList button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border-radius: 14px;
+  text-align: left;
+  font-size: 14px;
+  line-height: 1.55;
+  padding: 12px 14px;
+  white-space: pre-wrap;
+}
+.botSpeech {
+  background: #f4f3fa;
+}
+.faqBot button,
+.myTickets button:not(.btn),
+.deskList button {
+  justify-content: space-between;
+  border: 1px solid #e8e8ef;
+}
+.faqBot button:hover,
+.myTickets button:not(.btn):hover,
+.deskList button:hover {
+  background: #f7f6fc;
+}
+.faqBot .chatHandoff,
+.helpBox .btn {
+  background: #171724;
+  color: white;
+  justify-content: center;
+}
+.faqBot .chatHandoff:hover {
+  background: #363645;
+}
+.myTickets button:not(.btn),
+.deskList button {
+  display: grid;
+  gap: 4px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.myTickets strong,
+.deskList span,
+.deskList strong {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.deskList small,
+.myTickets small {
+  color: #7251aa;
+}
+.chatHistory {
+  overflow: auto;
+  height: clamp(160px, 40dvh, 410px);
+  overscroll-behavior: contain;
+  padding: 12px;
+  border-radius: 14px;
+  background: #f5f6fa;
+}
+.chatHistory > div {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  margin-bottom: 13px;
+}
+.chatHistory .mine {
+  align-items: flex-end;
+}
+.chatHistory small {
+  font-size: 11px;
+  color: #76798b;
+  margin-bottom: 5px;
+}
+.chatHistory > div > div {
+  border-radius: 3px 14px 14px;
+  padding: 10px 13px;
+  max-width: 90%;
+  font-size: 14px;
+  background: white;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  box-shadow: 0 1px 3px #1318280b;
+}
+.chatHistory .mine > div {
+  background: #262638;
+  color: white;
+  border-radius: 14px 3px 14px 14px;
+}
+.compose {
+  margin-top: 10px;
+  gap: 7px;
+}
+.compose textarea {
+  resize: none;
+  min-height: 48px;
+  line-height: 1.4;
+  font-size: 14px;
+}
+.compose button {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  width: 44px;
+  flex: none;
+  background: #f52c59;
+  color: white;
+  border-radius: 14px;
+}
+.compose button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.deskTabs,
+.deskFilters {
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.deskTabs button,
+.deskFilters button,
+.supportSummary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #f5f5fa;
+  border-radius: 11px;
+  padding: 11px 14px;
+  font-weight: 650;
+  font-size: 14px;
+}
+.deskTabs button:last-child {
+  margin-left: auto;
+}
+.deskTabs button[aria-pressed='true'] {
+  background: #222333;
+  color: white;
+}
+.deskFilters button {
+  background: white;
+  border: 1px solid #e8e8ef;
+  padding: 7px 12px;
+}
+.deskFilters button[aria-pressed='true'],
+.deskList button[aria-pressed='true'] {
+  background: #f4efff;
+  color: #6539bb;
+  border-color: #dacaef;
+}
+.deskSplit {
+  display: grid;
+  grid-template-columns: minmax(230px, 33%) minmax(0, 1fr);
+  gap: 22px;
+}
+.supportDesk .solid {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: 11px;
+  font-weight: 650;
+  font-size: 14px;
+}
+.supportDesk .ticketHead strong {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.supportDesk .ticketHead select {
+  flex: none;
+}
+.supportDesk .deskList button {
+  border: 1px solid #ebeaf1;
+}
+.supportDesk .deskList button[aria-pressed='true'] {
+  border-color: #cfbcf4;
+}
+.deskList {
+  margin-top: 10px;
+  overflow: auto;
+  max-height: 55dvh;
+}
+.ticketHead {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.ticketHead select {
+  width: auto;
+  font-size: 13px;
+}
+.supportSummary {
+  background: #fff;
+  margin-bottom: 20px;
+  color: #5537af;
+}
+.faqRow {
+  width: 100%;
+  padding: 16px 0;
+  text-align: left;
+  border-top: 1px solid #ececf2;
+}
+.faqRow span {
+  font-size: 12px;
+  color: #6947aa;
+  white-space: nowrap;
+}
+.faqRow strong {
+  flex: 1;
+}
+.emptyDesk {
+  text-align: center;
+  padding: 50px 0;
+  color: #75758a;
+}
+.supportDesk [role='status'] {
+  margin: 0 0 12px;
+  color: #137464;
+}
+@media (max-width: 760px) {
+  .actions {
+    right: 4vw;
+    bottom: max(15px, env(safe-area-inset-bottom));
+    gap: 8px;
+  }
+  .actions button {
+    width: 46px;
+    height: 46px;
+  }
+  .actions .liveButton {
+    font-size: 9px;
+  }
+  .actions .liveButton svg {
+    width: 19px;
+    height: 19px;
+  }
+  .tower .actions {
+    inset: auto 4vw 50px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: end;
+    gap: 11px;
+  }
+  .tower .actions .logo {
+    display: flex;
+    width: min(39vw, 154px);
+    margin-right: auto;
+  }
+  .tower .actions .liveButton {
+    display: flex;
+  }
+  .floorPage.space {
+    padding-bottom: 125px;
+  }
+  .stage .rail {
+    max-height: calc(100dvh - 245px);
+  }
+  .deskSplit {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .deskList {
+    max-height: 175px;
+  }
+  .deskList button {
+    padding: 7px 10px;
+    gap: 2px;
+  }
+  .deskFilters,
+  .deskTabs {
+    gap: 5px;
+    margin-bottom: 12px;
+  }
+  .deskFilters button,
+  .deskTabs button {
+    font-size: 12px;
+    padding: 7px;
+  }
+  .deskTabs button:not(:last-child) svg {
+    display: none;
+  }
+}

@@ -21,7 +21,7 @@ import {
 } from 'lucide-react'
 import { apply, floors, themes, titles, docs, type Row, type PublicData } from './catalog'
 import { Guide } from './guide'
-import { Glyph } from './shared'
+import { Glyph, Logo } from './shared'
 import { Inside, roomAlt, roomFile, interiors } from './spaces'
 import { Live } from './Player'
 export { Live }
@@ -173,7 +173,9 @@ export function Slides({ d, open }: Props) {
       <main className="slides" ref={root}>
         {headline.map((head, i) => {
           const src = d.config.images[i],
-            mobile = /^\/img\/(hero|s[2-9])\.webp$/.test(src) ? src.replace('.webp', '-m.webp') : src
+            mobile = /^\/img\/(hero|s[2-9])\.webp$/.test(src)
+              ? src.replace('.webp', '-m.webp')
+              : src
           return (
             <section className={'slide n' + i} id={'slide' + i} key={i}>
               {Math.abs(active - i) <= 1 && (
@@ -248,22 +250,32 @@ export function Slides({ d, open }: Props) {
           <ArrowDown size={14} />
         </button>
       )}
-      <button className="chat" onClick={() => open('문의하기')}>
-        <MessageCircle size={19} fill="currentColor" />
-        문의하기
-      </button>
+      <Actions open={open} />
     </>
   )
 }
-function Actions({ open }: { open: Props['open'] }) {
+function Actions({ open, tower = false }: { open: Props['open']; tower?: boolean }) {
   return (
     <div className="actions">
-      <button className="liveButton" onClick={() => open('LIVE')}>
-        <Radio size={17} /> LIVE
+      {tower && <Logo href="/v2" />}
+      <button
+        className="liveButton"
+        aria-label="LIVE"
+        title="LIVE · 숏폼"
+        aria-haspopup="dialog"
+        onClick={() => open('LIVE')}
+      >
+        <Radio size={21} />
+        <span>LIVE</span>
       </button>
-      <button className="chat" onClick={() => open('문의하기')}>
-        <MessageCircle size={18} />
-        문의하기
+      <button
+        className="chat"
+        aria-label="문의하기"
+        title="문의하기"
+        aria-haspopup="dialog"
+        onClick={() => open('문의하기')}
+      >
+        <MessageCircle size={22} fill="currentColor" />
       </button>
     </div>
   )
@@ -326,7 +338,11 @@ export function Tower({ d, open }: Props) {
           />
         )}
         {narrow && (
-          <img className="portrait" src={c.mobile || '/img/t' + t + '-m.webp'} alt={themes[t - 1][0]} />
+          <img
+            className="portrait"
+            src={c.mobile || '/img/t' + t + '-m.webp'}
+            alt={themes[t - 1][0]}
+          />
         )}
         <div className="glints" aria-hidden>
           {Array.from({ length: 15 }, (_, i) => (
@@ -373,7 +389,7 @@ export function Tower({ d, open }: Props) {
         )}
       </div>
       <Footer open={open} />
-      <Actions open={open} />
+      <Actions tower open={open} />
     </main>
   )
 }

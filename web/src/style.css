@@ -84,7 +84,6 @@ header nav,
 .chat,
 .actions button,
 .recruit,
-.tour,
 .kicker,
 .scrollHint,
 .counter,
@@ -174,9 +173,6 @@ header nav a:hover,
 }
 .stage .loginLink:hover {
   background: var(--mint);
-}
-.stage .tour:hover {
-  color: var(--mint);
 }
 .stage {
   background: #05050a;
@@ -358,7 +354,6 @@ header nav a:hover,
   display: block;
 }
 .counter,
-.chat,
 .scrollHint {
   position: fixed;
   bottom: 4.8vh;
@@ -392,16 +387,6 @@ header nav a:hover,
   font: 600 10px Arial;
   letter-spacing: 0.2em;
   height: 44px;
-}
-.chat {
-  right: var(--pad);
-  background: #16161fd9;
-  border: 1px solid #fff4;
-  color: white;
-  border-radius: 32px;
-  padding: 13px 21px;
-  font-size: 14px;
-  backdrop-filter: blur(10px);
 }
 .hearts {
   position: absolute;
@@ -840,8 +825,7 @@ details p {
   text-shadow: 0 1px 4px #0009;
   pointer-events: none;
 }
-.liveTag b,
-.actions .liveButton {
+.liveTag b {
   background: #fb2757;
   color: white;
   border-radius: 8px;
@@ -863,22 +847,6 @@ details p {
 .playerNav button {
   width: 38px;
   height: 36px;
-}
-.actions {
-  position: absolute;
-  right: 2.5%;
-  bottom: 7px;
-  display: grid;
-  gap: 8px;
-  justify-items: end;
-}
-.actions .chat {
-  position: static;
-  background: var(--ink);
-  padding: 10px 16px;
-}
-.actions .liveButton {
-  display: none;
 }
 .glints {
   display: none;
@@ -1024,13 +992,6 @@ details p {
   .questions {
     margin: 32px auto;
   }
-}
-.floorPage .actions {
-  position: fixed;
-  bottom: 25px;
-}
-.floorPage .liveButton {
-  display: flex;
 }
 .floorPage .stats {
   justify-content: center;

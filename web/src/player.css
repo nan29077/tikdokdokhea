@@ -116,38 +116,105 @@
   font-size: 12px;
   padding: 5px 0;
 }
-.demoStory {
+.hub video {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  object-fit: contain;
+  background: #090a10;
 }
-.demoStory strong {
+.hub .demoStory {
+  object-fit: cover;
+}
+.hub .previewPlay,
+.hub .clipMeta button,
+.playerIssue button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  border-radius: 22px;
+  padding: 9px 15px;
+  background: #fff;
+  color: #191627;
+  font-size: 13px;
+  font-weight: 700;
+}
+.playerIssue {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: linear-gradient(transparent, #100717ce);
-  font-weight: 800;
-  font-size: clamp(15px, 1.22vw, 20px);
-  padding: 26% 6px 16px;
-  text-shadow: 0 2px 8px #000b;
+  inset: 0;
+  background: #141522;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 13px;
   text-align: center;
+  padding: 10px;
 }
-.demoStory span {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  padding: 8px;
-  background: #191228a8;
-  border-radius: 100%;
+.playerIssue a {
+  color: #5cebe4;
+  display: flex;
+  gap: 3px;
+  align-items: center;
 }
-.demoStory i {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  height: 3px;
-  background: #5cebe4;
+.hub .playerInfo h3 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.hub .playerInfo a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.hub .clipMeta a {
+  white-space: nowrap;
+  overflow: hidden;
+}
+.hub .clipMeta small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+dialog:has(.player.hub) {
+  width: min(94vw, 368px);
+  border-radius: 28px;
+  background: #15131e;
+  color: white;
+}
+dialog:has(.player.hub) .inside {
+  padding: 6px 10px 10px;
+}
+dialog:has(.player.hub) .inside > .between {
+  margin: 0;
+  padding: 2px 6px 4px 12px;
+}
+dialog:has(.player.hub) .inside h2 {
+  font-size: 15px;
+  font-weight: 600;
+}
+dialog:has(.player.hub) .inside > .between button {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 38px;
+  height: 38px;
+}
+dialog:has(.player.hub) .player.hub {
+  max-height: min(76dvh, 650px);
+  border: 1px solid #ffffff21;
+  box-shadow: none;
+}
+@media (max-height: 520px) {
+  dialog:has(.player.hub) .player.hub {
+    height: 300px;
+    max-height: none;
+  }
 }
 .emptyChannel {
   margin: auto;
