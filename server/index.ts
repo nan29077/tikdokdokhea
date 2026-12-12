@@ -1,7 +1,7 @@
 import { support } from './support.ts'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
-import { shareHtml } from './share.ts'
+import { shareHtml, tunnelOrigin } from './share.ts'
 import { pages } from '../web/src/studio.ts'
 import express, { type ErrorRequestHandler } from 'express'
 import helmet from 'helmet'
@@ -35,11 +35,15 @@ app.use(
   ['/api', '/auth'],
   (req, res, next) => {
     res.set('Cache-Control', 'no-store')
-    if (req.method === 'POST')
+    if (req.method === 'POST') {
+      const preview = tunnelOrigin(dev, req.get('host'))
+      const source = req.get('origin')
       check(
-        req.get('origin') === origin ||
-          (dev && req.get('origin') === origin.replace('localhost', '127.0.0.1')),
+        preview
+          ? source === preview
+          : source === origin || (dev && source === origin.replace('localhost', '127.0.0.1')),
       )
+    }
     next()
   },
   rateLimit({ windowMs: 60000, limit: dev ? 1000 : 150 }),
@@ -191,6 +195,8 @@ const vite = dev
       cacheDir: resolve('node_modules/.vite-' + (process.env.PORT || 3098)),
       server: {
         middlewareMode: true,
+        // Let Cloudflare quick tunnels load modules; Vite blocks unknown Host headers.
+        allowedHosts: ['.trycloudflare.com'],
         ws: { server },
         fs: { allow: [resolve('web'), resolve('node_modules')] },
       },
@@ -211,10 +217,11 @@ app.get([...publicPages, '/index.html'], async (req, res) => {
     ? await vite.transformIndexHtml(path, await readFile('web/index.html', 'utf8'))
     : await readFile('dist/index.html', 'utf8')
   const query = req.originalUrl.slice(req.path.length)
+  const site = tunnelOrigin(dev, req.get('host')) ?? origin
   res
     .set('Cache-Control', 'no-cache')
     .type('html')
-    .send(shareHtml(html, origin, path, query, config()))
+    .send(shareHtml(html, site, path, query, config()))
 })
 if (vite) app.use(vite.middlewares)
 else {

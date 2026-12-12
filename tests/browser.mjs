@@ -34,6 +34,23 @@ try {
     viewport: { width: 1440, height: 900 },
     reducedMotion: 'reduce',
   })
+  {
+    const tunnel = 'studio-preview.trycloudflare.com'
+    const preview = await page.request.get(root + '/v2?theme=17', {
+      headers: { host: tunnel },
+    })
+    const html = await preview.text()
+    assert.ok(html.includes('property="og:url" content="https://' + tunnel + '/v2?theme=17"'))
+    assert.ok(html.includes('property="og:image" content="https://' + tunnel + '/share/tower-17.jpg"'))
+    const img = await page.request.get(root + '/share/tower-17.jpg', { headers: { host: tunnel } })
+    assert.equal(img.headers()['content-type'], 'image/jpeg')
+    for (const [host, status] of [[tunnel, 404], ['other.trycloudflare.com', 403]]) {
+      const result = await page.request.post(root + '/api/preview-origin-check', {
+        headers: { host: tunnel, origin: 'https://' + host },
+      })
+      assert.equal(result.status(), status)
+    }
+  }
   page.setDefaultTimeout(7000)
   page.on('pageerror', (e) => errors.push(e.message))
   const locator = (s) => page.locator(s).first()

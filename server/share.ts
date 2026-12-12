@@ -8,8 +8,15 @@ const escapeHtml = (s: string) =>
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
 
+// Quick tunnels change names when restarted. Never trust a forwarded host or
+// let a request override the configured production origin.
+export function tunnelOrigin(dev: boolean, host?: string) {
+  if (!dev || !host) return
+  const match = /^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.trycloudflare\.com)(?::443)?$/i.exec(host)
+  return match ? 'https://' + match[1].toLowerCase() : undefined
+}
+
 // Only public routes and their display filters are eligible for a preview.
-// The configured site origin is authoritative, never the request's Host header.
 export function shareHtml(
   html: string,
   origin: string,

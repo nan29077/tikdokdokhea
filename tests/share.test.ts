@@ -4,7 +4,25 @@ import sharp from 'sharp'
 import { initial, themes } from '../web/src/catalog.ts'
 import { designs, pages } from '../web/src/studio.ts'
 import { shareCard } from '../web/src/shareCards.ts'
-import { shareHtml } from '../server/share.ts'
+import { shareHtml, tunnelOrigin } from '../server/share.ts'
+
+test('개발용 임시 주소만 공유 카드에 반영하고 운영 주소는 고정한다', () => {
+  const host = 'studio-morning-12.trycloudflare.com'
+  assert.equal(tunnelOrigin(true, host), 'https://' + host)
+  assert.equal(tunnelOrigin(true, host.toUpperCase() + ':443'), 'https://' + host)
+  assert.equal(tunnelOrigin(false, host), undefined)
+  for (const value of [
+    undefined,
+    'localhost:3098',
+    'trycloudflare.com',
+    'a.' + host,
+    host + '.example.com',
+    host + ':3098',
+    host + '@example.com',
+    'https://' + host,
+  ])
+    assert.equal(tunnelOrigin(true, value), undefined)
+})
 
 test('공개 주소와 표시 옵션만 공유하며 게시된 메인 버전과 테마를 따른다', () => {
   assert.equal(shareCard('/', '', initial).image, '/share/studio-1.jpg')
