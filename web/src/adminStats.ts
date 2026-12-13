@@ -18,7 +18,7 @@ export function periodItems(items: Row[], days: number, now: number) {
 
 export function salesSummary(items: Row[], days: number, now: number) {
   const rows = periodItems(items, days, now)
-  const amounts = { sales: 0, qty: 0, estimate: 0, actual: 0, settled: 0 }
+  const amounts = { sales: 0, qty: 0, estimate: 0, actual: 0, settled: 0, supply: 0, net: 0, management: 0 }
   const stages = orderStages.map((label) => ({ label, count: 0, amount: 0 }))
   for (const x of rows) {
     const value = x.price * x.qty
@@ -30,7 +30,12 @@ export function salesSummary(items: Row[], days: number, now: number) {
     if (x.status === '취소' || x.status === '반품') continue
     amounts.sales += value
     amounts.qty += x.qty
-    amounts.estimate += x.estimate
+    amounts.estimate += x.estimate || 0
+    amounts.supply += x.supply || 0
+    const commission = x.actual ?? x.estimate ?? 0
+    const management = Math.round((commission * (x.mgmt_rate || 0)) / 100)
+    if (x.ownManagement !== 0) amounts.management += management
+    amounts.net += commission - management - Math.round((commission * (x.platform_rate || 0)) / 100)
     if (x.actual != null) {
       amounts.actual += x.actual
       amounts.settled++
@@ -40,7 +45,8 @@ export function salesSummary(items: Row[], days: number, now: number) {
 }
 
 // 대시보드와 메뉴 배지에 같은 업무 기준을 적용한다. 한 주문에 여러 옵션이 있으면 항목별로 처리한다.
-export function adminTasks(data: Row, showroom: number) {
+export type WorkItem = { key: string; label: string; count: number; view?: string }
+export function adminTasks(data: Row, showroom: number): WorkItem[] {
   const { requests, products, campaigns, links, charges, items, lives, violations, tapProducts } = data as Record<
     string,
     Row[]
@@ -64,6 +70,11 @@ export function adminTasks(data: Row, showroom: number) {
       count: requests.filter((x) => x.kind !== '문의' && ['접수', '검토'].includes(x.status)).length,
     },
     { key: 'people', label: '쇼룸 공개 검토', count: showroom },
+    {
+      key: 'matches',
+      label: '제휴 요청 검토',
+      count: (data.matches || []).filter((x: Row) => x.status === '검토 대기').length,
+    },
     { key: 'links', label: 'CAP 소속 계약 승인', count: links.filter((x) => x.status === '승인 대기').length },
     { key: 'products', label: '상품 검토', count: products.filter((x) => x.status === '검토').length },
     { key: 'tap', label: 'TAP 상품 심사', count: tapProducts.filter((x) => x.status === '심사').length },

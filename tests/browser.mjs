@@ -400,10 +400,53 @@ try {
     await page.setViewportSize({ width: 360, height: 800 })
     await goto('/dashboard', '.metrics')
     const menus = await page.locator('aside nav a').evaluateAll((nodes) => nodes.map((n) => n.hash))
+    const shortcuts = await page.locator('.opsHome a').evaluateAll((nodes) => nodes.map((n) => n.hash))
+    for (const hash of shortcuts) assert.ok(menus.includes(hash.split('?')[0]), name + ' 메뉴 누락 ' + hash)
+    assert.equal(new Set(menus).size, menus.length)
+    assert.ok(menus.includes('#matches') && menus.includes('#ranking') && menus.includes('#training'))
+    if (name !== '최고 관리자') {
+      const bars = page.locator('.trendBars button')
+      assert.equal(await bars.count(), 7)
+      await bars.first().click()
+      assert.equal(await bars.first().getAttribute('aria-pressed'), 'true')
+      await bars.last().click()
+    }
+    for (const width of [320, 390, 768, 1024, 360]) {
+      await page.setViewportSize({width, height:800})
+      await widthCheck()
+    }
+    await page.screenshot({ path: folder + '/' + name + '-mobile.png', fullPage: true })
+    await page.setViewportSize({width:1440,height:900})
+    await widthCheck()
+    await page.screenshot({ path: folder + '/' + name + '-desktop.png', fullPage: true })
+    await page.setViewportSize({width:360,height:800})
     if (name === '최고 관리자') {
-      assert.equal(new Set(menus).size, menus.length)
-      const shortcuts = await page.locator('.opsHome a').evaluateAll((nodes) => nodes.map((n) => n.hash))
-      for (const hash of shortcuts) assert.ok(menus.includes(hash.split('?')[0]), '관리 메뉴 누락 ' + hash)
+      await page.locator('.accountEntry').click()
+      await locator('.accountDirectory').waitFor()
+      await page.locator('.roleTabs button').filter({hasText:'에이전시'}).click()
+      await page.getByLabel('계정 검색').fill('브릭스')
+      await page.locator('.accountRow').first().click()
+      await locator('.accountDetail').waitFor()
+      assert.match(await page.locator('.accountDetail').textContent(), /고정비 중개 수수료/)
+      await button('개별 지정').click()
+      await page.getByText('고정비 중개 수수료 (%)', {exact:true}).first().waitFor()
+      await close()
+      await widthCheck()
+      await page.screenshot({path:folder+'/agency-operations.png',fullPage:true})
+      const paths = await page.locator('.accountShortcuts a').evaluateAll(links=>links.map(a=>a.hash))
+      for (const path of paths) {
+        await page.evaluate(hash=>{location.hash=hash},path)
+        await page.locator('.focusBar a').last().filter({hasText:'목록 필터 해제'}).waitFor()
+        await page.locator('.focusBar a[href="'+path.split('?')[0]+'"]').waitFor()
+        await widthCheck()
+      }
+      await page.locator('.focusBar a').first().click()
+      await locator('.accountDetail').waitFor()
+      await page.locator('.accountShortcuts a[href^="#orders"]').click()
+      await locator('.focusBar').waitFor()
+      assert.equal(await page.locator('.record').count(), 2)
+      assert.ok(!(await page.locator('.records').textContent()).includes('DEMO-1004'))
+      await goto('/dashboard', '.opsQueue')
       assert.equal(await page.locator('.opsMetrics strong').first().textContent(), '95,000원')
       await button('7일').click()
       assert.equal(await button('7일').getAttribute('aria-pressed'), 'true')
@@ -427,7 +470,7 @@ try {
       for (const term of ['saas', '성장 기능']) {
         await search.fill(term)
         const found = await page.locator('.adminMenu a').evaluateAll((nodes) => nodes.map((n) => n.hash))
-        assert.deepEqual(found.sort(), ['#board', '#fees', '#links', '#offers', '#ranking', '#tapOffers', '#templates', '#training'])
+        assert.deepEqual(found.sort(), ['#board', '#fees', '#links', '#matches', '#offers', '#ranking', '#tapOffers', '#templates', '#training'])
       }
       await search.fill('PG')
       assert.equal(await page.locator('.adminMenu a').getAttribute('href'), '#feeset')
@@ -444,7 +487,16 @@ try {
       await page.locator('.veil').click({ position: { x: 350, y: 120 } })
     } else {
       assert.ok(!menus.includes('#tapOffers'))
-      assert.equal(await page.locator('.opsHome, .menuTools').count(), 0)
+      assert.ok(!menus.includes('#operations'))
+      assert.equal(await page.locator('.roleFocus').count(),1)
+      await button('30일').click()
+      assert.equal(await button('30일').getAttribute('aria-pressed'),'true')
+      await button('대시보드 메뉴').click()
+      await page.getByLabel('메뉴 검색').fill('추천')
+      await page.locator('aside a[href="#matches"]').click()
+      await locator('.heading h1').filter({hasText:'제휴 요청'}).waitFor()
+      await page.evaluate(()=>location.hash='operations?account=3')
+      await locator('.roleFocus').waitFor()
     }
     for (const hash of menus) {
       if (formerShortcuts[name].includes(hash)) {

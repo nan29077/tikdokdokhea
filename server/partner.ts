@@ -252,6 +252,13 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
       }
       return { ok: true }
     }
+    case 'shipSample': {
+      const c = one('SELECT c.*,p.brand FROM campaigns c JOIN products p ON p.id=c.product WHERE c.id=?', id.parse(b.campaign))
+      check(c && u.role === 'brand' && c.brand === u.id && !c.tap)
+      valid(c.accepted && c.sample === '승인' && c.sample_rule !== '샘플 없음' && campaignStatus(c) !== '종료', '승인된 샘플만 발송할 수 있습니다.')
+      run("UPDATE campaigns SET sample='발송',tracking=? WHERE id=?", z.string().trim().min(1).max(100).parse(b.tracking), c.id)
+      return { ok: true }
+    }
     case 'sample': {
       const c = one('SELECT * FROM campaigns WHERE id=?', id.parse(b.campaign))
       check(c && manages(c.creator))
@@ -259,6 +266,10 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
       const next = z.enum(sampleSteps).parse(b.status)
       // 크리에이터·소속 에이전시: 신청, 수령 확인, 콘텐츠 제출. 승인·발송·반려는 최고 관리자.
       const partnerSteps: Record<string, string[]> = { 준비: ['신청'], 반려: ['신청'], 발송: ['수령'], 수령: ['콘텐츠 제출'], '콘텐츠 제출': ['콘텐츠 제출'] }
+      if (c.sample_rule === '샘플 없음') {
+        partnerSteps.준비 = ['콘텐츠 제출']
+        valid(next !== '신청', '샘플 없는 제휴는 콘텐츠를 바로 제출하세요.')
+      }
       valid(admin || partnerSteps[c.sample]?.includes(next), '지금 단계에서 할 수 있는 처리가 아닙니다.')
       const content = maybe.parse(b.content)
       if (next === '콘텐츠 제출')

@@ -137,6 +137,205 @@
   border-color: transparent;
   background: linear-gradient(115deg, #493780, #7856c6);
 }
+.opsHome[data-role='agency'] .opsMetrics a:first-child {
+  background: linear-gradient(115deg, #183e68, #3276aa);
+}
+.opsHome[data-role='brand'] .opsMetrics a:first-child {
+  background: linear-gradient(115deg, #165455, #188277);
+}
+.accountEntry,
+.roleShortcuts small,
+.accountRow,
+.accountQuery {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.accountEntry {
+  padding: 14px 19px;
+  background: #eeebfc;
+  color: #514083;
+  border-radius: 14px;
+  font-size: 14px;
+}
+.accountEntry span {
+  font-size: 13px;
+}
+.accountEntry svg:last-child {
+  margin-left: auto;
+}
+.roleFocus {
+  display: flex;
+  flex-direction: column;
+}
+.roleFocus progress {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  height: 7px;
+  accent-color: var(--ink);
+}
+.roleShortcuts,
+.roleTabs {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding-top: 14px;
+  margin-top: auto;
+}
+.roleShortcuts a {
+  border: 1px solid transparent;
+  padding: 11px 14px;
+  background: #f7f7fc;
+  border-radius: 12px;
+}
+.roleShortcuts a:hover,
+.accountRow:hover {
+  background: #faf8ff;
+  border-color: #d7cef4;
+}
+.roleShortcuts small {
+  justify-content: space-between;
+  gap: 3px;
+}
+.roleShortcuts b {
+  display: block;
+  margin-top: 3px;
+  font-size: 15px;
+}
+.accountShortcuts {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.roleTabs {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 0;
+}
+.dash .area .roleTabs button {
+  gap: 9px;
+  border: 1px solid var(--line);
+  padding: 15px;
+  border-radius: 14px;
+  font-size: 15px;
+}
+.dash .area .roleTabs button[aria-pressed='true'] {
+  background: var(--ink);
+  color: white;
+}
+.roleTabs b {
+  font-size: 18px;
+}
+.accountDirectory .opsTitle,
+.focusBar {
+  flex-wrap: wrap;
+}
+.accountRow {
+  display: grid;
+  grid-template-columns: minmax(110px, 1.5fr) 1fr 1.3fr 1.5fr auto;
+  padding: 14px 8px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.accountRow:first-of-type {
+  margin-top: 12px;
+}
+.accountRow small {
+  display: block;
+}
+.accountRow span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.accountRow span b {
+  color: #42325e;
+}
+.accountRow div:nth-child(4) {
+  text-align: right;
+}
+.accountRow svg {
+  color: #938aaa;
+}
+.accountQuery {
+  border: 1px solid #dfdce9;
+  border-radius: 10px;
+  width: min(100%, 320px);
+  padding-left: 12px;
+  color: #645d79;
+}
+.dash .accountQuery input {
+  min-width: 0;
+  width: 100%;
+  padding: 10px 6px;
+  border: 0;
+  background: transparent;
+}
+.accountDetail .opsEvent button {
+  flex: none;
+}
+.accountDetail .opsTitle a {
+  flex: none;
+}
+.focusBar a {
+  padding: 4px 0;
+}
+@media (max-width: 760px) {
+  .accountEntry {
+    font-size: 13px;
+    gap: 6px;
+    padding: 12px;
+  }
+  .accountEntry span {
+    display: none;
+  }
+  .accountShortcuts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .roleShortcuts,
+  .roleTabs {
+    gap: 7px;
+  }
+  .roleShortcuts a {
+    padding: 10px;
+  }
+  .dash .area .roleTabs button {
+    padding: 10px 2px;
+    gap: 5px;
+    font-size: 13px;
+    min-height: 46px;
+  }
+  .roleTabs button svg {
+    display: none;
+  }
+  .roleTabs b {
+    font-size: 15px;
+  }
+  .accountRow {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    padding: 14px 0;
+    gap: 5px 8px;
+  }
+  .accountRow div:nth-child(4) {
+    grid-area: 1/2;
+  }
+  .accountRow span:nth-child(3) {
+    text-align: right;
+  }
+  .accountRow svg {
+    grid-area: 1/3/3/4;
+  }
+  .accountQuery {
+    width: 100%;
+  }
+  .accountDirectory .opsControls > div {
+    width: 100%;
+    margin: 4px 0;
+  }
+  .accountDirectory .opsControls button {
+    flex: 1;
+  }
+  .accountDetail .opsEvent {
+    gap: 6px;
+  }
+}
 .opsMetrics a:first-child :is(span, svg) {
   color: #f1edff;
 }
@@ -207,9 +406,54 @@
 .opsQueue svg:last-child:not(:first-child) {
   color: #9993ae;
 }
-.dash .area .opsQueue button {
+.dash .area .opsQueue > button {
   width: 100%;
   margin-top: 6px;
+}
+.salesTrend {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 14px;
+}
+.salesTrend small {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.salesTrend h3 {
+  flex-shrink: 0;
+}
+.trendBars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  margin-top: 8px;
+}
+.dash .area .trendBars button {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  height: 96px;
+  gap: 7px;
+  padding: 4px 0;
+  font-size: clamp(10px, 3vw, 12px);
+  font-weight: 500;
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+  min-width: 0;
+}
+.trendBars i {
+  width: 55%;
+  background: #d2c7f9;
+  border-radius: 5px 5px 1px 1px;
+}
+.dash .area .trendBars button:is(:hover, [aria-pressed='true']) {
+  color: var(--ink);
+  font-weight: 700;
+  background: #f7f5ff;
+}
+.trendBars button:is(:hover, [aria-pressed='true']) i {
+  background: var(--ink);
 }
 .opsEmpty {
   font-size: 14px;

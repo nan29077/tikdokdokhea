@@ -151,7 +151,12 @@ test('성과 보드·정산 수령 확인·이의 제기·이상 알림·일괄 
 test('메시지 템플릿과 콘텐츠 브리프·검토', () => {
   assert.ok((dashboard(agency).templates as Row[]).length >= 3, '기본 템플릿')
   act(agency, 'template', { kind: '영입', title: '우리 팀 영입', body: '{이름}님 안녕하세요 {링크}' })
-  assert.equal((dashboard(admin).templates as Row[]).filter((t) => t.title === '우리 팀 영입').length, 0, '에이전시 템플릿은 그 에이전시만')
+  const teamTemplate = (dashboard(admin).templates as Row[]).find((t) => t.title === '우리 팀 영입')!
+  assert.equal(teamTemplate.owner, agency.id)
+  assert.equal(teamTemplate.ownerName, agency.name)
+  assert.ok(!(dashboard(harin).templates as Row[]).some(t => t.id === teamTemplate.id))
+  act(admin, 'template', { id: teamTemplate.id, kind: '영입', title: '팀 영입 수정', body: '변경된 문구' })
+  assert.ok((dashboard(agency).templates as Row[]).some(t => t.title === '팀 영입 수정'))
   assert.throws(() => act(agency, 'removeTemplate', { id: rows('SELECT id FROM msg_templates WHERE owner IS NULL')[0].id }), /권한/)
   assert.throws(() => act(harin, 'brief', { campaign: 1, points: 'x' }), /권한/)
   act(brand, 'brief', { campaign: 1, points: '발색 클로즈업', must: '촉촉한 광택', banned: '효능 과장', hashtags: '#로지', copy: true })

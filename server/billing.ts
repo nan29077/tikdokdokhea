@@ -91,7 +91,7 @@ export function billingData(u: Row) {
   if (!admin && !brand && !agency && !creator) return { charges: [], billing: null }
   const scope = admin ? '1' : brand ? 'g.brand=?' : agency ? 'c.creator IN (SELECT id FROM users WHERE agency=?)' : 'c.creator=?'
   const charges = rows(
-    `SELECT g.*,c.creator,c.pricing,ma.name mgmtName,ma.role mgmtRole,p.name productName,b.name brandName,u.name creatorName,l.title liveTitle,l.at liveAt,l.status liveStatus
+    `SELECT g.*,c.creator,c.pricing,c.tap,ma.name mgmtName,ma.role mgmtRole,p.name productName,b.name brandName,u.name creatorName,l.title liveTitle,l.at liveAt,l.status liveStatus
      FROM charges g JOIN campaigns c ON c.id=g.campaign JOIN products p ON p.id=c.product JOIN users b ON b.id=g.brand JOIN users u ON u.id=c.creator LEFT JOIN lives l ON l.id=g.live LEFT JOIN users ma ON ma.id=g.mgmt_agency
      WHERE ${scope} ORDER BY g.id DESC`,
     ...(admin ? [] : [u.id]),
@@ -117,7 +117,15 @@ export function billingData(u: Row) {
       delete row.depositor
       delete row.order_id
     }
-    if (brand) delete row.payment_key
+    if (brand) {
+      delete row.payment_key
+      if (g.tap) {
+        row.creatorName = 'TAP 참여 셀러'
+        for (const key of ['creator', 'mgmt_agency', 'mgmtName', 'agencyName', 'mgmtRole']) delete row[key]
+      }
+    }
+    delete row.tap
+    if (agency) row.ownManagement = g.mgmt_agency === u.id
     return row
   })
   return {

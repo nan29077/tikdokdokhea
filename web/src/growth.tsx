@@ -36,7 +36,7 @@ export function Board({ u, data, List }: Kit) {
   return (
     <>
       <p className="hint">
-        {u.role === 'admin' ? '모든 크리에이터의' : '소속 크리에이터(소속 등록 또는 소속 계약 연결)의'} 월별 판매·방송·커미션·관리 수수료와 계약 상태를 한눈에 봅니다. 줄을 누르면
+        {data.focus ? '선택 계정의' : u.role === 'admin' ? '모든 크리에이터의' : '소속 크리에이터(소속 등록 또는 소속 계약 연결)의'} 월별 판매·방송·커미션·관리 수수료와 계약 상태를 한눈에 봅니다. 줄을 누르면
         제휴·방송·샘플 메뉴로 이동할 수 있어요.
       </p>
       <div className="boardTools">
@@ -84,16 +84,16 @@ export function Board({ u, data, List }: Kit) {
               {c.samples}건 · 위반 {c.violations}건{u.role === 'admin' && c.agencyName ? ' · 소속 ' + c.agencyName : ''}
             </p>
             <div className="rowActions">
-              <a className="btn" href="#offers">
+              <a className="btn" href={u.role==='admin'?'#offers?account='+c.id:'#offers'}>
                 제휴 보기
               </a>
-              <a className="btn" href="#live">
+              <a className="btn" href={u.role==='admin'?'#live?account='+c.id:'#live'}>
                 방송 일정
               </a>
-              <a className="btn" href="#training">
+              <a className="btn" href={u.role==='admin'?'#training?account='+c.id:'#training'}>
                 샘플·교육
               </a>
-              <a className="btn" href="#links">
+              <a className="btn" href={u.role==='admin'?'#links?account='+c.id:'#links'}>
                 소속 계약
               </a>
             </div>
@@ -109,8 +109,10 @@ export function Ranking({ u, data, action, List, userOptions }: Kit) {
   const admin = u.role === 'admin',
     agency = u.role === 'agency',
     creator = u.role === 'creator'
-  const r = data.ranking
+  const brand = u.role === 'brand'
+  const r = brand ? { sales: (data.brandRanking as Row[]).map((p,i)=>({...p,rank:i+1})) } : data.ranking
   const [tab, choose] = useState<'sales' | 'live' | 'rookie'>('sales')
+  const target = data.focus ? { [data.focus.role]: data.focus.id } : {}
   const challengeFields = (h: Row = {}): Field[] => [
     ['title', '챌린지 이름'],
     ['starts', '시작일', 'date'],
@@ -118,12 +120,16 @@ export function Ranking({ u, data, action, List, userOptions }: Kit) {
     ['metric', '목표 기준', ['판매 건수', '판매액', '라이브 횟수'], h.metric || '판매 건수'],
     ['target', '목표 값', 'number'],
     ['reward', '보상 (선택, 예: 추가 샘플, 상금)'],
-    ...(admin ? ([['agency', '대상 (선택: 비우면 전체)', [['', '전체 크리에이터'], ...userOptions('agency')], h.agency ?? '']] as Field[]) : []),
+    ...(admin ? ([
+      ['agency', '대상 에이전시 (선택)', [['', '지정 안 함'], ...userOptions('agency')], h.agency ?? ''],
+      ['brand', '대상 브랜드 (선택, 에이전시와 중복 불가)', [['', '지정 안 함'], ...userOptions('brand')], h.brand ?? ''],
+    ] as Field[]) : []),
   ]
   if (!r) return null
   const list: Row[] = r[tab]
   return (
     <>
+      {!data.focus && <>{brand ? <p className="hint">이번 달 자사 지정 제휴를 수락한 셀러의 자사 상품 판매 순위입니다. 챌린지도 해당 제휴 실적만 집계합니다.</p> : <>
       <p className="hint">
         {monthLabel(r.month)} 순위입니다. 메인 사이트에는 쇼룸에 공개된 크리에이터의 순위와 이름만 보이고 금액은 보이지 않습니다.
         {creator ? ' 내 순위는 굵게 표시됩니다.' : agency ? ' 소속 크리에이터는 굵게 표시되고 금액도 볼 수 있어요.' : ''}
@@ -141,6 +147,7 @@ export function Ranking({ u, data, action, List, userOptions }: Kit) {
           </button>
         ))}
       </div>
+      </>}
       <ol className="rankList">
         {list.map((x) => (
           <li key={x.id} className={x.mine ? 'mine' : ''}>
@@ -153,21 +160,24 @@ export function Ranking({ u, data, action, List, userOptions }: Kit) {
           </li>
         ))}
         {!list.length && <p className="noData">이번 달 기록이 아직 없습니다.</p>}
-      </ol>
+      </ol></>}
       <section className="partnerSection">
         <div className="sectionHead">
           <div>
             <h3>챌린지</h3>
             <p>기간과 목표를 정해 크리에이터의 판매·방송을 응원합니다. {agency ? '에이전시는 소속 크리에이터 대상 챌린지를 열 수 있어요.' : ''}</p>
           </div>
-          {(admin || agency) && action('챌린지 만들기', 'challenge', { metric: '판매 건수' }, challengeFields())}
+          {!creator && action('챌린지 만들기', 'challenge', { metric: '판매 건수', ...target }, challengeFields(target))}
         </div>
         <List
-          data={(data.challenges as Row[]).map((h) => ({ ...h, status: h.ends < new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10) ? '종료' : '진행' }))}
+          data={(data.challenges as Row[]).map((h) => {
+            const today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0,10)
+            return {...h, status:h.ends<today?'종료':h.starts>today?'예정':'진행'}
+          })}
           render={(h) => (
             <>
               <strong>{h.title}</strong>
-              <span>{h.agencyName || '전체'}</span>
+              <span>{h.brandName || h.agencyName || '전체'}</span>
               <Badge s={h.status} />
               <span>
                 {h.starts} ~ {h.ends} · {h.metric} {h.metric === '판매액' ? money(h.target) : num(h.target)} 목표
@@ -187,7 +197,7 @@ export function Ranking({ u, data, action, List, userOptions }: Kit) {
                 </div>
               ))}
               {!h.progress.length && <p className="noData">아직 기록이 없습니다.</p>}
-              {(admin || (agency && h.agency === u.id)) && (
+              {(admin || (agency && h.agency === u.id) || (brand && h.brand === u.id)) && (
                 <div className="rowActions">
                   {action('챌린지 수정', 'challenge', h, challengeFields(h))}
                   {action('챌린지 삭제', 'removeChallenge', { id: h.id })}
@@ -389,9 +399,10 @@ export function SampleRules({ data, action, List }: Kit) {
 }
 
 /** B5 메시지 템플릿 관리 */
-export function Templates({ u, data, action, List }: Kit) {
+export function Templates({ u, data, action, List, userOptions }: Kit) {
   const admin = u.role === 'admin'
   const fields = (t: Row = {}): Field[] => [
+    ...(admin && !t.id ? [['owner','사용 범위', [['','전체 공통'], ...userOptions('agency')], data.focus?.id ?? '']] as Field[] : []),
     ['kind', '용도', ['영입', '계약 요청', '제휴 제안'], t.kind || '영입'],
     ['title', '템플릿 이름'],
     ['body', '내용 ({이름} {상품} {수수료율} {링크} {소속사} {기간} {형식} 자리에 자동으로 채워집니다)'],
@@ -400,7 +411,7 @@ export function Templates({ u, data, action, List }: Kit) {
     <>
       <p className="hint">
         영입 리드·소속 계약·지정 제휴 화면의 "메시지 복사·카카오톡 공유" 버튼에서 쓰는 문구입니다. 메일은 보내지 않고, 문구를 복사하거나 카카오톡으로
-        공유합니다. {admin ? '최고 관리자 템플릿은 모든 MCN이 함께 씁니다.' : '내가 만든 템플릿은 우리 MCN만 씁니다.'}
+        공유합니다. {admin ? '전체 공통 문구와 에이전시 전용 문구를 관리합니다.' : '전용 문구는 우리 에이전시와 최고 관리자가 관리합니다.'}
       </p>
       {action('템플릿 만들기', 'template', { kind: '영입' }, fields())}
       <List
@@ -408,7 +419,7 @@ export function Templates({ u, data, action, List }: Kit) {
         render={(t) => (
           <>
             <strong>{t.title}</strong>
-            <span>{t.owner == null ? '공통' : '우리 MCN'}</span>
+            <span>{t.owner == null ? '공통' : t.ownerName || '에이전시 전용'}</span>
             <Badge s={t.kind} />
             <span>{String(t.body).slice(0, 40)}…</span>
           </>
@@ -416,7 +427,7 @@ export function Templates({ u, data, action, List }: Kit) {
         details={(t) => (
           <>
             <p className="templateBody">{t.body}</p>
-            {(t.owner === u.id || (admin && t.owner == null)) && (
+            {(t.owner === u.id || admin) && (
               <div className="rowActions">
                 {action('템플릿 수정', 'template', t, fields(t))}
                 {action('템플릿 삭제', 'removeTemplate', { id: t.id })}
@@ -456,7 +467,7 @@ export function TemplateShare({ templates, kind, vars, label = '메시지 복사
             <div className="roomOptions">
               {list.map((x, i) => (
                 <button key={x.id} aria-pressed={i === pick} onClick={() => choose(i)}>
-                  {x.title}
+                  {x.ownerName ? x.ownerName + ' · ' : ''}{x.title}
                 </button>
               ))}
             </div>

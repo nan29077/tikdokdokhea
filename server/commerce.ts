@@ -5,6 +5,7 @@ import { accountChange, handovers } from './account.ts'
 import { campaignStatus, partnerChange, partnerData, sampleSteps } from './partner.ts'
 import { capChange, capData, stampItem } from './cap.ts'
 import { growthChange, growthData, publicRanking } from './growth.ts'
+import { matchData, matchChange } from './matches.ts'
 import { billingChange, billingData, liveCharge, pricingOf } from './billing.ts'
 import { feeChange, feeData } from './fees.ts'
 export function check(test: unknown, msg = '접근 권한이 없습니다.', code = 403): asserts test {
@@ -150,7 +151,8 @@ export function dashboard(u: Row) {
   const joins =
     ' FROM campaigns c JOIN products p ON p.id=c.product JOIN users u ON u.id=c.creator '
   const items = rows(
-    `SELECT i.id,o.external,o.created,o.source,i.status,i.qty,s.name optionName,p.name,t.price,${a ? 'i.tracking,' : ''}${brand ? 't.cost,t.cost*i.qty supply' : 'u.name creator,coalesce(i.rate,t.rate) rate,i.actual,i.payment,i.platform_rate,i.mgmt_rate,round(t.price*coalesce(i.rate,t.rate)*i.qty/100) estimate'}${a ? ',t.cost,t.cost*i.qty supply' : ''} FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN skus s ON s.id=i.sku JOIN campaigns c ON c.id=i.campaign JOIN users u ON u.id=c.creator JOIN products p ON p.id=c.product WHERE ${where} ORDER BY i.id DESC`,
+    `SELECT i.id,o.external,o.created,o.source,i.status,i.qty,s.name optionName,p.name,p.id product,t.price,${agency ? 'coalesce(i.mgmt_agency=?,0) ownManagement,' : ''}${a ? 'i.tracking,p.brand,c.creator creatorId,' : ''}${brand ? 't.cost,t.cost*i.qty supply' : 'u.name creator,coalesce(i.rate,t.rate) rate,i.actual,i.payment,i.platform_rate,i.mgmt_rate,round(t.price*coalesce(i.rate,t.rate)*i.qty/100) estimate'}${a ? ',t.cost,t.cost*i.qty supply' : ''} FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN skus s ON s.id=i.sku JOIN campaigns c ON c.id=i.campaign JOIN users u ON u.id=c.creator JOIN products p ON p.id=c.product WHERE ${where} ORDER BY i.id DESC`,
+    ...(agency ? [u.id] : []),
     ...args,
   )
   for (const item of items)
@@ -182,7 +184,8 @@ export function dashboard(u: Row) {
       ...args,
     ).map((c): Row => ({ ...c, stage: campaignStatus(c) })),
     lives: rows(
-      'SELECT l.*,u.name person,(SELECT stream FROM live_streams WHERE live=l.id) stream' +
+      'SELECT l.*,' + (brand ? "CASE WHEN c.tap IS NULL THEN u.name ELSE 'TAP 참여 셀러' END" : 'u.name') +
+        ' person,(SELECT stream FROM live_streams WHERE live=l.id) stream' +
         joins +
         'JOIN lives l ON l.campaign=c.id WHERE ' +
         where +
@@ -204,9 +207,10 @@ export function dashboard(u: Row) {
     ...partnerData(u),
     ...capData(u),
     ...growthData(u),
+    ...matchData(u),
     ...billingData(u),
     ...feeData(u),
-    invites:
+    invites: a ? rows('SELECT i.*,a.name team,c.name person FROM invites i JOIN users a ON a.id=i.agency JOIN users c ON c.id=i.creator ORDER BY i.id DESC') :
       agency || u.role === 'creator'
         ? rows(
             'SELECT i.*,a.name team,c.name person FROM invites i JOIN users a ON a.id=i.agency JOIN users c ON c.id=i.creator WHERE ' +
@@ -284,7 +288,7 @@ export function change(u: Row, action: string, b: Row) {
     )
     return c
   }
-  const extra = accountChange(u, action, b) ?? partnerChange(u, action, b) ?? capChange(u, action, b) ?? growthChange(u, action, b) ?? billingChange(u, action, b) ?? feeChange(u, action, b)
+  const extra = accountChange(u, action, b) ?? partnerChange(u, action, b) ?? capChange(u, action, b) ?? growthChange(u, action, b) ?? matchChange(u, action, b) ?? billingChange(u, action, b) ?? feeChange(u, action, b)
   if (extra) return extra
   switch (action) {
     case 'profile': {
@@ -366,14 +370,16 @@ export function change(u: Row, action: string, b: Row) {
       )
       break
     case 'invite': {
-      check(u.role === 'agency')
+      const agency = admin ? id.parse(b.agency) : u.id
+      check((admin || u.role === 'agency') && one("SELECT 1 FROM users WHERE id=? AND role='agency'", agency))
       // 화면과 같은 기준: 쇼룸에 공개된 무소속 크리에이터만 초대합니다.
       const c = one(
         "SELECT id FROM users WHERE id=? AND role='creator' AND agency IS NULL AND visible=1",
         key(),
       )
       valid(c, '쇼룸에 공개된 무소속 크리에이터만 초대할 수 있습니다.')
-      run('INSERT INTO invites(agency,creator) VALUES(?,?)', u.id, key())
+      valid(!one('SELECT 1 FROM invites WHERE agency=? AND creator=?',agency,key()), '이미 초대 내역이 있습니다.')
+      run('INSERT INTO invites(agency,creator) VALUES(?,?)', agency, key())
       break
     }
     case 'join': {
@@ -401,8 +407,8 @@ export function change(u: Row, action: string, b: Row) {
       break
     }
     case 'cancelInvite': {
-      check(u.role === 'agency')
-      const i = one("SELECT id FROM invites WHERE id=? AND agency=? AND status='초대'", key(), u.id)
+      check(admin || u.role === 'agency')
+      const i = one("SELECT id FROM invites WHERE id=? AND (agency=? OR ?=1) AND status='초대'", key(), u.id, Number(admin))
       valid(i, '대기 중인 초대만 취소할 수 있습니다.')
       run('DELETE FROM invites WHERE id=?', key())
       break

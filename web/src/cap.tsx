@@ -26,7 +26,7 @@ export function Links(kit: Kit) {
     changes: Row[] = data.linkChanges,
     candidates: Row[] = data.linkCandidates
   const requestFields = (preset: Row = {}): Field[] => [
-    ...(admin ? ([['agency', '계약 주체', [[u.id, '셀러브릭스 직속'], ...userOptions('agency')], preset.agency ?? u.id]] as Field[]) : []),
+    ...(admin ? ([['agency', '계약 주체', data.focus?.role==='agency' ? userOptions('agency') : [[u.id, '셀러브릭스 직속'], ...userOptions('agency')], preset.agency ?? (data.focus?.role==='agency' ? data.focus.id : data.focus?.agency || u.id)]] as Field[]) : []),
     [
       'creator',
       '크리에이터',
@@ -314,7 +314,7 @@ export function Fees(kit: Kit) {
           ? '소속 계약에 따라 내 TikTok Shop 커미션에서 소속사 몫으로 계산된 관리 수수료입니다. 주문이 들어온 날의 계약 수수료율로 계산하고, 확정 커미션이 없으면 예상 커미션으로 보여 드립니다.'
           : '주문마다 그날의 소속 계약 수수료율(LIVE는 LIVE 전용 수수료율)을 기록해 월별로 계산합니다. TikTok CAP 정산 리포트를 올리면 TikTok 정산액과 차이를 함께 보여 줍니다.'}
       </p>
-      {!creator && (
+      {!creator && !data.focus && (
         <section className="partnerSection">
           <h3>정산 이상 알림</h3>
           <Anomalies {...kit} />
@@ -364,7 +364,7 @@ export function Fees(kit: Kit) {
           </>
         )}
       />
-      {!creator && <CapUpload {...kit} />}
+      {!creator && !data.focus && <CapUpload {...kit} />}
     </>
   )
 }
@@ -475,7 +475,7 @@ function BulkLinks({ u, data, refresh, notify, mode, close }: Kit & { mode: 'req
           .filter((l) => l.status === '연결' && l.left <= 30 && (admin || l.agency === u.id))
           .map((l) => ({ id: l.id, label: `${l.creatorName} · 만료 ${l.expires} (D-${l.left})` }))
   const [picked, pick] = useState<number[]>([])
-  const [form, set] = useState<Row>({ expires: plus(mode === 'request' ? 60 : 365), fee: '', live_fee: '', agency: admin ? '' : undefined })
+  const [form, set] = useState<Row>({ expires: plus(mode === 'request' ? 60 : 365), fee: '', live_fee: '', agency: admin ? data.focus?.id ?? '' : undefined })
   const [results, show] = useState<Row[]>()
   const send = async () => {
     try {
@@ -502,7 +502,7 @@ function BulkLinks({ u, data, refresh, notify, mode, close }: Kit & { mode: 'req
             </label>
           ))}
         </div>
-        {mode === 'request' && admin && (
+        {mode === 'request' && admin && !data.focus && (
           <label>
             계약 주체 (비우면 셀러브릭스 직속, MCN 번호 입력)
             <input value={form.agency || ''} onChange={(e) => set({ ...form, agency: e.target.value })} placeholder="예: 2" />

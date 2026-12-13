@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS anomaly_done(key TEXT PRIMARY KEY,by INTEGER REFERENC
 CREATE TABLE IF NOT EXISTS challenges(id INTEGER PRIMARY KEY,title TEXT,starts TEXT,ends TEXT,metric TEXT,target INTEGER,reward TEXT DEFAULT '',agency INTEGER REFERENCES users,by INTEGER REFERENCES users,created TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS msg_templates(id INTEGER PRIMARY KEY,owner INTEGER REFERENCES users,kind TEXT,title TEXT,body TEXT,updated TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS briefs(campaign INTEGER PRIMARY KEY REFERENCES campaigns,points TEXT DEFAULT '',must TEXT DEFAULT '',banned TEXT DEFAULT '',hashtags TEXT DEFAULT '',due TEXT DEFAULT '',by INTEGER REFERENCES users,updated TEXT DEFAULT CURRENT_TIMESTAMP);`)
+column('challenges', 'brand', 'INTEGER REFERENCES users')
 // 샘플 자동 승인 기본 규칙(전체 상품, product=0): 팔로워 1천 명 이상 + 최근 90일 위반 없음
 run('INSERT OR IGNORE INTO sample_rules(product,enabled,min_followers,no_violation_days,need_content) VALUES(0,1,1000,90,0)')
 if (!one('SELECT 1 FROM msg_templates WHERE owner IS NULL'))
@@ -123,19 +124,23 @@ export function publicRanking() {
 // ---- 챌린지 진행률 ----
 function progress(ch: Row, creator: number) {
   const ends = ch.ends + ' 23:59:59'
+  const scope = ch.brand ? ' AND c.tap IS NULL AND c.accepted=1 AND c.product IN (SELECT id FROM products WHERE brand=?)' : ''
+  const args = ch.brand ? [ch.brand] : []
   if (ch.metric === '라이브 횟수')
     return one(
-      "SELECT count(*) n FROM lives l JOIN campaigns c ON c.id=l.campaign WHERE c.creator=? AND l.status IN ('방송 중','종료') AND l.at>=? AND l.at<=?",
+      "SELECT count(*) n FROM lives l JOIN campaigns c ON c.id=l.campaign WHERE c.creator=? AND l.status IN ('방송 중','종료') AND replace(l.at,'T',' ')>=? AND replace(l.at,'T',' ')<=?" + scope,
       creator,
       ch.starts,
       ends,
+      ...args,
     )!.n as number
   return (one(
     `SELECT ${ch.metric === '판매액' ? 'coalesce(sum(t.price*i.qty),0)' : 'coalesce(sum(i.qty),0)'} n FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN campaigns c ON c.id=i.campaign
-     WHERE c.creator=? AND ${OK} AND datetime(o.created,'+9 hours')>=? AND datetime(o.created,'+9 hours')<=?`,
+     WHERE c.creator=? AND ${OK} AND datetime(o.created,'+9 hours')>=? AND datetime(o.created,'+9 hours')<=?` + scope,
     creator,
     ch.starts,
     ends,
+    ...args,
   )!.n || 0) as number
 }
 
@@ -232,13 +237,17 @@ export function growthData(u: Row) {
         live: ranks.live.map((r) => ({ id: r.id, name: r.name, rank: r.rank, mine: inTeam(r.id), ...(admin || (agency && inTeam(r.id)) ? { liveSales: r.liveSales, lives: r.lives } : {}) })),
         rookie: ranks.rookie.map((r) => ({ id: r.id, name: r.name, rank: r.rank, mine: inTeam(r.id) })),
       }
-  const challenges = brand
-    ? []
-    : rows(
-        `SELECT h.*,a.name agencyName FROM challenges h LEFT JOIN users a ON a.id=h.agency WHERE ${admin ? '1' : agency ? '(h.agency IS NULL OR h.agency=?)' : '(h.agency IS NULL OR h.agency=(SELECT agency FROM users WHERE id=?))'} ORDER BY h.ends DESC`,
-        ...(admin ? [] : [u.id]),
+  // 브랜드는 자사 지정 제휴를 수락한 셀러와 그 제휴의 실적만 조회한다.
+  const direct = 'SELECT DISTINCT c.creator FROM campaigns c JOIN products p ON p.id=c.product WHERE c.tap IS NULL AND c.accepted=1 AND p.brand='
+  const challengeScope = admin ? '1' : brand ? 'h.brand=?' : agency
+    ? 'h.brand IS NULL AND (h.agency IS NULL OR h.agency=?)'
+    : `(h.brand IS NULL AND (h.agency IS NULL OR h.agency=(SELECT agency FROM users WHERE id=?))) OR ? IN (${direct}h.brand)`
+  const challenges = rows(
+        `SELECT h.*,a.name agencyName,b.name brandName FROM challenges h LEFT JOIN users a ON a.id=h.agency LEFT JOIN users b ON b.id=h.brand WHERE ${challengeScope} ORDER BY h.ends DESC`,
+        ...(admin ? [] : creator ? [u.id, u.id] : [u.id]),
       ).map((h): Row => {
-        const who = creator ? [u.id] : (team ?? rows("SELECT id FROM users WHERE role='creator'").map((r) => r.id as number)).filter((c) => !h.agency || teamOf(h.agency).includes(c))
+        const who = creator ? [u.id] : h.brand ? rows(direct + '?', h.brand).map((r) => r.creator as number)
+          : h.agency ? teamOf(h.agency) : (team ?? rows("SELECT id FROM users WHERE role='creator'").map((r) => r.id as number))
         const list = who
           .map((c) => ({ creator: c, name: one('SELECT name FROM users WHERE id=?', c)?.name, value: progress(h, c) }))
           .filter((p) => creator || p.value > 0)
@@ -248,12 +257,18 @@ export function growthData(u: Row) {
   return {
     board,
     ranking,
+    brandRanking: brand ? rows(`SELECT u.id,u.name,sum(i.qty*t.price) sales,sum(i.qty) orders
+      FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN campaigns c ON c.id=i.campaign
+      JOIN users u ON u.id=c.creator JOIN products p ON p.id=c.product
+      WHERE p.brand=? AND c.tap IS NULL AND c.accepted=1 AND ${KM}=? AND ${OK}
+      GROUP BY u.id ORDER BY sales DESC,orders DESC,u.id LIMIT 10`, u.id, month()) : [],
     challenges,
     anomalies: anomalies(u),
     sampleRules: admin ? rows('SELECT r.*,p.name FROM sample_rules r LEFT JOIN products p ON p.id=r.product ORDER BY r.product') : [],
-    templates: brand ? [] : rows(`SELECT * FROM msg_templates WHERE owner IS NULL ${admin ? '' : 'OR owner=?'} ORDER BY owner IS NOT NULL,kind,id`, ...(admin ? [] : [u.id])),
+    templates: brand ? [] : rows(`SELECT t.*,a.name ownerName FROM msg_templates t LEFT JOIN users a ON a.id=t.owner
+      WHERE ${admin ? '1' : 't.owner IS NULL OR t.owner=?'} ORDER BY t.owner IS NOT NULL,t.kind,t.id`, ...(admin ? [] : [u.id])),
     briefs: rows(
-      `SELECT b.* FROM briefs b JOIN campaigns c ON c.id=b.campaign JOIN products p ON p.id=c.product WHERE ${admin ? '1' : brand ? 'p.brand=?' : agency ? 'c.creator IN (SELECT id FROM users WHERE agency=?)' : 'c.creator=?'}`,
+      `SELECT b.* FROM briefs b JOIN campaigns c ON c.id=b.campaign JOIN products p ON p.id=c.product WHERE ${admin ? '1' : brand ? 'p.brand=? AND c.tap IS NULL' : agency ? 'c.creator IN (SELECT id FROM users WHERE agency=?)' : 'c.creator=?'}`,
       ...(admin ? [] : [u.id]),
     ),
     categories,
@@ -286,7 +301,7 @@ export function afterSample(campaign: number, next: string) {
 }
 
 /** B1 상품별 추천 크리에이터 */
-export function recommend(product: number) {
+export function recommend(product: number, scope?: Row) {
   const p = one('SELECT * FROM products WHERE id=?', product)
   valid(p, '상품을 선택해 주세요.')
   const sameCat = p.category
@@ -302,8 +317,10 @@ export function recommend(product: number) {
       (SELECT count(*) FROM campaigns WHERE creator=u.id AND accepted=1) accepted,
       (SELECT count(*) FROM campaigns WHERE creator=u.id AND content<>'') contents,
       (SELECT count(*) FROM violations WHERE creator=u.id AND at>=date('now','+9 hours','-90 days')) violations
-     FROM users u LEFT JOIN tiktok_accounts t ON t.uid=u.id WHERE u.role='creator' AND u.id NOT IN (SELECT creator FROM campaigns WHERE product=?)`,
+     FROM users u LEFT JOIN tiktok_accounts t ON t.uid=u.id WHERE u.role='creator' AND u.id NOT IN (SELECT creator FROM campaigns WHERE product=?)
+       ${scope?.role === 'brand' ? 'AND u.visible=1' : scope?.role === 'agency' ? 'AND u.agency=?' : ''}`,
     product,
+    ...(scope?.role === 'agency' ? [scope.id] : []),
   ).map((c): Row => {
     const fields = creatorFields(c.id)
     const reasons: string[] = []
@@ -321,7 +338,7 @@ export function recommend(product: number) {
     }
     if (c.violations) (score -= 20 * c.violations), reasons.push(`최근 위반 ${c.violations}건`)
     else reasons.push('최근 위반 없음')
-    return { ...c, fields, score, reasons }
+    return { ...c, fields, score, reasons, matched: !!p.category && fields.includes(p.category) }
   })
   return list.sort((a, b) => b.score - a.score || String(a.name).localeCompare(String(b.name))).slice(0, 10)
 }
@@ -377,22 +394,26 @@ export function growthChange(u: Row, action: string, b: Row): Row | undefined {
       return { ok: true }
     }
     case 'challenge': {
-      check(admin || agency)
+      check(admin || agency || brand)
       const f = z
         .object({ title: z.string().trim().min(1).max(80), starts: date, ends: date, metric: z.enum(metrics), target: z.coerce.number().int().min(1).max(1e10), reward: maybe })
         .parse(b)
       valid(f.starts <= f.ends, '종료일이 시작일보다 빠릅니다.')
-      const scope = agency ? u.id : b.agency ? id.parse(b.agency) : null
+      const scope = agency ? u.id : admin && b.agency ? id.parse(b.agency) : null
+      const owner = brand ? u.id : admin && b.brand ? id.parse(b.brand) : null
+      valid(!(scope && owner), '브랜드 또는 에이전시 중 한 곳만 선택해 주세요.')
+      if (scope) check(one("SELECT id FROM users WHERE id=? AND role='agency'", scope))
+      if (owner) check(one("SELECT id FROM users WHERE id=? AND role='brand'", owner))
       if (b.id) {
         const h = one('SELECT * FROM challenges WHERE id=?', id.parse(b.id))
-        check(h && (admin || h.agency === u.id))
-        run('UPDATE challenges SET title=?,starts=?,ends=?,metric=?,target=?,reward=?,agency=? WHERE id=?', f.title, f.starts, f.ends, f.metric, f.target, f.reward, scope, h.id)
-      } else run('INSERT INTO challenges(title,starts,ends,metric,target,reward,agency,by) VALUES(?,?,?,?,?,?,?,?)', f.title, f.starts, f.ends, f.metric, f.target, f.reward, scope, u.id)
+        check(h && (admin || (agency && h.agency === u.id) || (brand && h.brand === u.id)))
+        run('UPDATE challenges SET title=?,starts=?,ends=?,metric=?,target=?,reward=?,agency=?,brand=? WHERE id=?', f.title, f.starts, f.ends, f.metric, f.target, f.reward, scope, owner, h.id)
+      } else run('INSERT INTO challenges(title,starts,ends,metric,target,reward,agency,brand,by) VALUES(?,?,?,?,?,?,?,?,?)', f.title, f.starts, f.ends, f.metric, f.target, f.reward, scope, owner, u.id)
       return { ok: true }
     }
     case 'removeChallenge': {
       const h = one('SELECT * FROM challenges WHERE id=?', id.parse(b.id))
-      check(h && (admin || (agency && h.agency === u.id)))
+      check(h && (admin || (agency && h.agency === u.id) || (brand && h.brand === u.id)))
       run('DELETE FROM challenges WHERE id=?', h.id)
       return { ok: true }
     }
@@ -401,24 +422,28 @@ export function growthChange(u: Row, action: string, b: Row): Row | undefined {
       const f = z.object({ kind: z.enum(templateKinds), title: z.string().trim().min(1).max(60), body: z.string().trim().min(1).max(2000) }).parse(b)
       if (b.id) {
         const t = one('SELECT * FROM msg_templates WHERE id=?', id.parse(b.id))
-        check(t && (t.owner === u.id || (admin && t.owner == null)))
+        check(t && (admin || t.owner === u.id))
         run('UPDATE msg_templates SET kind=?,title=?,body=?,updated=CURRENT_TIMESTAMP WHERE id=?', f.kind, f.title, f.body, t.id)
-      } else run('INSERT INTO msg_templates(owner,kind,title,body) VALUES(?,?,?,?)', admin ? null : u.id, f.kind, f.title, f.body)
+      } else {
+        const owner = admin ? (b.owner ? id.parse(b.owner) : null) : u.id
+        if (owner) check(one("SELECT id FROM users WHERE id=? AND role='agency'", owner))
+        run('INSERT INTO msg_templates(owner,kind,title,body) VALUES(?,?,?,?)', owner, f.kind, f.title, f.body)
+      }
       return { ok: true }
     }
     case 'removeTemplate': {
       const t = one('SELECT * FROM msg_templates WHERE id=?', id.parse(b.id))
-      check(t && (t.owner === u.id || (admin && t.owner == null)))
+      check(t && (admin || (agency && t.owner === u.id)))
       run('DELETE FROM msg_templates WHERE id=?', t.id)
       return { ok: true }
     }
     case 'brief': {
       // 브랜드(자기 상품) 또는 최고 관리자가 제휴별 콘텐츠 브리프를 씁니다. 같은 상품의 다른 제휴에 복사할 수 있습니다.
       const c = one('SELECT c.*,p.brand FROM campaigns c JOIN products p ON p.id=c.product WHERE c.id=?', id.parse(b.campaign))
-      check(c && (admin || (brand && c.brand === u.id)))
+      check(c && (admin || (brand && c.brand === u.id && !c.tap)))
       const f = z.object({ points: maybe, must: maybe, banned: maybe, hashtags: maybe, due: z.union([z.literal(''), date]).default('') }).parse(b)
       valid(f.points || f.must, '촬영 포인트나 필수 문구를 입력해 주세요.')
-      const targets = b.copy ? rows('SELECT id FROM campaigns WHERE product=?', c.product).map((r) => r.id) : [c.id]
+      const targets = b.copy ? rows('SELECT id FROM campaigns WHERE product=?' + (brand ? ' AND tap IS NULL' : ''), c.product).map((r) => r.id) : [c.id]
       for (const t of targets)
         run(
           `INSERT INTO briefs(campaign,points,must,banned,hashtags,due,by) VALUES(?,?,?,?,?,?,?)
@@ -429,7 +454,7 @@ export function growthChange(u: Row, action: string, b: Row): Row | undefined {
     }
     case 'contentReview': {
       const c = one('SELECT c.*,p.brand FROM campaigns c JOIN products p ON p.id=c.product WHERE c.id=?', id.parse(b.campaign))
-      check(c && (admin || (brand && c.brand === u.id)))
+      check(c && (admin || (brand && c.brand === u.id && !c.tap)))
       valid(c.content, '제출된 콘텐츠가 없습니다.')
       const status = z.enum(['승인', '수정 요청']).parse(b.status)
       const note = maybe.parse(b.note)

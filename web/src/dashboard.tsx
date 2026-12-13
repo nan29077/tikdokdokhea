@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Menu,
   X,
@@ -37,7 +37,8 @@ import {
   Trophy,
   CreditCard,
   MessageSquareText,
-  AlertTriangle,
+  ContactRound,
+  Sparkles,
   SlidersHorizontal,
 } from 'lucide-react'
 import { api, avatar, labels, Logo, Modal, money, thumbnail } from './shared'
@@ -53,12 +54,18 @@ import { Picker, noticeBox } from './ui'
 import { AccountSecurity, AddCreator, ShareLink, TikTokAccount } from './account'
 import { Badge, Creators, Imports, Shops, Tap, type Kit } from './partner'
 import { Fees, Leads, Links, Violations } from './cap'
-import { Anomalies, Billing, Board, BriefBlock, categoryOptions, pricingFields, pricingText, Ranking, Recommend, SampleRules, Templates, TemplateShare } from './growth'
+import { Billing, Board, BriefBlock, categoryOptions, pricingFields, pricingText, Ranking, Recommend, SampleRules, Templates, TemplateShare } from './growth'
 import { FeeSettings } from './fees'
-import { AdminHome } from './AdminHome'
+import { DashboardHome } from './AdminHome'
+import { AccountOperations, accountHref } from './AccountOperations'
+import { accountRoles, scopeAccount, scopePages } from './accountScope'
+import { MatchDesk } from './MatchDesk'
+import { partnerTasks } from './RolePanels'
 import { adminTasks, needsSettlement, orderDay, orderStages, periodItems } from './adminStats'
 const pages: Record<string, [string, typeof Menu]> = {
   home: ['운영 현황', LayoutDashboard],
+  operations: ['계정별 운영 현황', ContactRound],
+  matches: ['추천·제휴 요청', Sparkles],
   apply: ['모집 신청', ClipboardList],
   ask: ['문의 관리', Inbox],
   people: ['파트너 관리', Users],
@@ -92,10 +99,10 @@ const pages: Record<string, [string, typeof Menu]> = {
 const groups: Record<string, [string, string[]][]> = {
   admin: [
     ['', ['home']],
-    ['회원·상담', ['apply', 'people', 'creators', 'ask', 'templates']],
+    ['회원·상담', ['operations', 'apply', 'people', 'creators', 'ask', 'templates']],
     ['TSP · 상점 운영', ['shops', 'products', 'connect']],
     ['TAP · 파트너 캠페인', ['tap', 'tapOffers']],
-    ['제휴·샘플 관리', ['offers', 'training']],
+    ['제휴·샘플 관리', ['matches','offers', 'training']],
     ['CAP · 소속 관리', ['leads', 'links', 'board', 'violations']],
     ['방송·성장', ['live', 'ranking']],
     ['주문·배송', ['orders', 'imports']],
@@ -105,26 +112,27 @@ const groups: Record<string, [string, string[]][]> = {
   ],
   brand: [
     ['', ['home']],
-    ['제휴', ['offers', 'tap']],
-    ['상품·방송', ['products', 'live']],
-    ['주문·정산', ['orders', 'money', 'billing']],
-    ['계약', ['shops']],
+    ['상점·상품', ['shops','products']],
+    ['셀러·제휴', ['matches','offers','tap','training']],
+    ['방송·성장', ['live','ranking']],
+    ['주문·매출', ['orders', 'money', 'billing']],
     ['내 계정', ['profile']],
   ],
   agency: [
     ['', ['home']],
-    ['소속 관리', ['team', 'board', 'links', 'leads', 'violations', 'creators', 'templates']],
-    ['제휴', ['offers', 'tap', 'training']],
-    ['상품·방송', ['products', 'live', 'ranking']],
-    ['정산', ['money', 'fees', 'billing', 'feeset']],
+    ['셀러 영입·소통', ['team','leads','templates']],
+    ['CAP · 계약·자격', ['links','creators','violations']],
+    ['상품·제휴', ['matches','products','offers','tap','training']],
+    ['방송·성과', ['live','board','ranking']],
+    ['매출·정산', ['money', 'fees', 'billing', 'feeset']],
     ['내 계정', ['profile']],
   ],
   creator: [
     ['', ['home']],
-    ['제휴', ['offers', 'tap', 'training', 'links']],
-    ['상품·방송', ['live', 'connect', 'products', 'ranking']],
-    ['정산', ['money', 'fees', 'billing']],
-    ['내 계정', ['profile']],
+    ['상품·제휴', ['matches','offers','tap','products']],
+    ['콘텐츠·방송', ['training','live','ranking']],
+    ['수익·정산', ['money', 'fees', 'billing']],
+    ['소속·계정', ['links','connect','profile']],
   ],
 }
 const nav: Record<string, string[]> = Object.fromEntries(
@@ -133,6 +141,9 @@ const nav: Record<string, string[]> = Object.fromEntries(
 // 화면 안에서 처리하는 기능도 메뉴 검색으로 찾을 수 있게 한다.
 const keywords: Record<string, string> = {
   home: '대시보드 통계',
+  operations: '통합 관리 계정별 셀러 에이전시 브랜드',
+  matches: '셀러 추천 상품 매칭 제휴 신청 검토',
+  team: '셀러 등록 초대',
   apply: '가입 승인 입점',
   people: '브랜드 MCN 에이전시 크리에이터 셀러 쇼룸 초대 직접 등록 비밀번호 재설정',
   creators: 'TikTok 계정 인증 팔로워',
@@ -156,10 +167,11 @@ const keywords: Record<string, string> = {
   site: '메인 디자인 테마 게시 약관 회사 정보',
   logs: '기록 로그',
 }
-const growthMenus = new Set(['templates', 'offers', 'tapOffers', 'training', 'links', 'board', 'ranking', 'fees'])
+const growthMenus = new Set(['matches','templates', 'offers', 'tapOffers', 'training', 'links', 'board', 'ranking', 'fees'])
 const normalizeMenu = (value: string) => value.toLowerCase().replace(/[\s·()]/g, '')
 
-function AdminMenu({ page, tasks, item }: {
+function DashboardMenu({ role, page, tasks, item }: {
+  role: string
   page: string
   tasks: ReturnType<typeof adminTasks>
   item: (key: string, count?: number) => ReactNode
@@ -167,26 +179,26 @@ function AdminMenu({ page, tasks, item }: {
   const [query, search] = useState('')
   const [folded, fold] = useState<string[]>([])
   const term = normalizeMenu(query)
-  const titles = groups.admin.map(([title]) => title).filter(Boolean)
+  const titles = groups[role].map(([title]) => title).filter(Boolean)
   const counts: Record<string, number> = {}
   for (const task of tasks) counts[task.key] = (counts[task.key] || 0) + task.count
   useEffect(() => {
     search('')
-    const active = groups.admin.find(([, keys]) => keys.includes(page))
+    const active = groups[role].find(([, keys]) => keys.includes(page))
     if (active) fold((prev) => prev.filter((title) => title !== active[0]))
-  }, [page])
-  const matches = groups.admin.map(([title, keys]) => ({
+  }, [page, role])
+  const matches = groups[role].map(([title, keys]) => ({
     title,
     keys: keys.filter((key) => {
       const growth = growthMenus.has(key) ? 'SaaS 성장 기능' : ''
-      return normalizeMenu([title, pages[key][0], keywords[key], growth].join(' ')).includes(term)
+      return normalizeMenu([title, pageName(key,role), keywords[key], growth].join(' ')).includes(term)
     }),
   })).filter(({ keys }) => keys.length)
   const allFolded = folded.length === titles.length
   return (
     <>
       <div className="menuTools">
-        <label><Search size={16} /><input aria-label="관리 메뉴 검색" placeholder="메뉴·기능 검색" value={query}
+        <label><Search size={16} /><input aria-label={role==='admin'?'관리 메뉴 검색':'메뉴 검색'} placeholder="메뉴·기능 검색" value={query}
           onChange={(e) => search(e.target.value)} onKeyDown={(e) => {
             if (e.key === 'Escape') search('')
           }} /></label>
@@ -220,7 +232,11 @@ function AdminMenu({ page, tasks, item }: {
 }
 // MCN과 크리에이터는 상품을 조회만 하므로 이름을 따로 씁니다.
 const pageName = (k: string, role: string) =>
-  k === 'products' && ['agency', 'creator'].includes(role)
+  k === 'training' && role === 'brand' ? '샘플 발송·콘텐츠 검수'
+    : k === 'matches' && role === 'creator' ? '추천 상품·제휴 요청'
+    : k === 'offers' && ['agency','creator'].includes(role) ? '제휴 제안·브리프'
+    : k === 'ranking' && role === 'brand' ? '셀러 순위·챌린지'
+    : k === 'products' && ['agency', 'creator'].includes(role)
     ? '제휴 상품'
     : role === 'creator' && k === 'links'
       ? '소속 계약'
@@ -279,7 +295,7 @@ function DialogForm({
               <span>{n}</span>
               <Picker
                 name={k}
-                required
+                required={!t.some(option=>Array.isArray(option) && option[0]==='')}
                 label={n}
                 options={t}
                 defaultValue={value === '' ? undefined : value}
@@ -524,7 +540,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
     brand = role === 'brand',
     creator = role === 'creator',
     agency = role === 'agency'
-  const [data, set] = useState<Row>(),
+  const [snapshot, set] = useState<Row>(),
     [mobile, show] = useState(false),
     [task, ask] = useState<Task>(),
     [message, notify] = useState(''),
@@ -532,10 +548,14 @@ export default function Dashboard({ d }: { d: PublicData }) {
     [adding, add] = useState(false)
   const current = () => {
     const hash = location.hash.slice(1)
-    return nav[role].includes(hash) || (admin && hash.startsWith('orders?')) ? hash : 'home'
+    const key = hash.split('?')[0]
+    return nav[role].includes(hash) || (admin && (key==='operations'||scopePages.includes(key))) ? hash : 'home'
   }
   const [route, go] = useState(current)
   const [page, query] = route.split('?')
+  const accountId = Number(new URLSearchParams(query).get('account'))
+  const focus = admin && page !== 'operations' && accountId ? snapshot?.people.find((p:Row)=>p.id===accountId && accountRoles.includes(p.role) && !p.left_at) : undefined
+  const data: Row | undefined = snapshot && focus ? scopeAccount(snapshot, focus) : snapshot
   const selectedMenu = useRef<HTMLAnchorElement>(null)
   useEffect(() => {
     if (mobile || window.matchMedia('(min-width: 941px)').matches) {
@@ -545,7 +565,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
   }, [mobile, page, !!data])
   useEffect(() => {
     const change = (event: HashChangeEvent) => {
-      if (admin && (current() === 'home' || new URL(event.oldURL).hash === '#ask'))
+      if (current() === 'home' || (admin && new URL(event.oldURL).hash === '#ask'))
         api('dashboard').then(set).catch(() => location.assign('/login'))
       go(current())
       show(false)
@@ -587,7 +607,14 @@ export default function Dashboard({ d }: { d: PublicData }) {
   )
   const options = (arr: Row[], key = 'name'): Options =>
     arr.map((x) => [x.id, '#' + x.id + ' ' + x[key] + (x.person ? ' · ' + x.person : '')])
-  const userOptions = (r: string) => options(people.filter((x) => x.role === r))
+  const userOptions = (r: string) => options(people.filter((x) => {
+    if (x.role !== r) return false
+    if (focus?.role === r && page !== 'people') return x.id===focus.id
+    if (page==='offers' && focus?.role==='agency' && r==='creator') return x.agency===focus.id
+    return true
+  }))
+  const offerProducts:Row[] = focus && focus.role!=='brand' ? snapshot!.products : products
+  const offerSkus:Row[] = focus && focus.role!=='brand' ? snapshot!.skus : skus
   const kit: Kit = {
     u,
     data,
@@ -633,8 +660,9 @@ export default function Dashboard({ d }: { d: PublicData }) {
   ]
   if (admin) liveFields.push(['visible', '공개', 'checkbox'])
   // Brand and creator profiles leave the showroom after an edit until the administrator republishes them.
-  const pending = admin ? people.filter((x) => ['brand', 'creator'].includes(x.role) && !x.visible) : []
-  const tasks = admin ? adminTasks(data, pending.length) : []
+  const allPending = admin ? people.filter((x) => ['brand', 'creator'].includes(x.role) && !x.visible) : []
+  const pending = focus ? allPending.filter(x=>x.id===focus.id) : allPending
+  const tasks = admin ? adminTasks(snapshot!, allPending.length) : partnerTasks(data,role)
   const sum = (k: string) => items.reduce((s, x) => s + (x[k] || 0), 0)
   const sales = items.reduce(
     (s, x) => s + (['취소', '반품'].includes(x.status) ? 0 : x.price * x.qty),
@@ -642,7 +670,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
   )
   const byProduct = Object.values(
     items.reduce((acc: Record<string, Row>, x) => {
-      const r = (acc[x.name] ||= { id: x.name, name: x.name, count: 0, qty: 0, sales: 0, supply: 0, estimate: 0, actual: 0, cancelled: 0 })
+      const r = (acc[x.product] ||= { id: x.product, name: x.name, count: 0, qty: 0, sales: 0, supply: 0, estimate: 0, actual: 0, cancelled: 0 })
       if (['취소', '반품'].includes(x.status)) r.cancelled++
       else {
         r.count++
@@ -659,7 +687,6 @@ export default function Dashboard({ d }: { d: PublicData }) {
   const live = items.filter((x) => !['취소', '반품'].includes(x.status))
   const cut = (k: string) => live.reduce((s, x) => s + Math.round(((x.actual ?? x.estimate ?? 0) * (x[k] || 0)) / 100), 0)
   const deduction = brand ? null : { platform: cut('platform_rate'), mgmt: cut('mgmt_rate'), base: live.reduce((s, x) => s + (x.actual ?? x.estimate ?? 0), 0) }
-  const upcoming = lives.filter((x) => x.status === '방송 예정').sort((x, y) => x.at.localeCompare(y.at))
   const stats = (
     <div className="metrics">
       {[
@@ -700,7 +727,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
       render={(x) => (
         <>
           <strong>{x.external}</strong>
-          <span>{admin ? orderDay(x) : x.created.slice(0, 10)}</span>
+          <span>{orderDay(x)}</span>
           <mark>{x.status}</mark>
           <b>{money(x.price * x.qty)}</b>
           {!brand && (
@@ -859,82 +886,18 @@ export default function Dashboard({ d }: { d: PublicData }) {
     />
   )
   function content(): ReactNode {
+    if (admin && page !== 'operations' && new URLSearchParams(query).has('account') && !focus)
+      return <p>계정을 찾을 수 없습니다. <a href="#operations">계정 목록으로 이동</a></p>
     switch (page) {
       case 'home':
-        if (admin) return <>
-          <AdminHome data={data!} tasks={tasks} refresh={kit.refresh} notify={notify} />
+        return <>
+          <DashboardHome data={data!} role={role} tasks={tasks} refresh={kit.refresh} notify={notify} />
           {orderList}
         </>
-        return (
-          <>
-            {stats}
-            <div className="overview">
-              <article style={{ '--cover': 'url(' + thumbnail('/img/s6.webp') + ')' } as CSSProperties}>
-                <Radio />
-                <h3>다가오는 방송</h3>
-                <h2>{upcoming[0]?.title || '편성 대기 중'}</h2>
-                <p>{upcoming[0]?.at.replace('T', ' ')}</p>
-                <a href="#live">
-                  일정 확인 <ArrowUpRight size={16} />
-                </a>
-              </article>
-              <article>
-                <Handshake />
-                <h3>제휴 캠페인</h3>
-                <h2>{campaigns.length}건</h2>
-                <a href={brand ? '#products' : '#offers'}>
-                  내역 확인 <ArrowUpRight size={16} />
-                </a>
-              </article>
-            </div>
-            {agency && !!(data!.anomalies as Row[])?.length && (
-              <a className="supportSummary" href="#fees">
-                <AlertTriangle size={18} />
-                정산 이상 알림 {(data!.anomalies as Row[]).length}건 <ChevronRight size={17} />
-              </a>
-            )}
-            {creator && data!.ranking?.sales.some((r: Row) => r.mine) && (
-              <a className="supportSummary" href="#ranking">
-                <Trophy size={18} />
-                이달 판매 순위 {data!.ranking.sales.find((r: Row) => r.mine).rank}위 <ChevronRight size={17} />
-              </a>
-            )}
-            {(data!.challenges as Row[] | undefined)
-              ?.filter((h) => creator && h.ends >= new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10))
-              .map((h) => (
-                <a key={'h' + h.id} className="supportSummary" href="#ranking">
-                  <Trophy size={18} />
-                  챌린지 · {h.title} {h.progress[0]?.value ?? 0} / {h.target} <ChevronRight size={17} />
-                </a>
-              ))}
-            {brand && (data!.charges as Row[])?.some((g) => g.status === '결제 대기') && (
-              <a className="supportSummary" href="#billing">
-                <CreditCard size={18} />
-                결제할 고정비 {(data!.charges as Row[]).filter((g) => g.status === '결제 대기').length}건 <ChevronRight size={17} />
-              </a>
-            )}
-            {((data!.capAlerts as Row[]) || []).map((x) => (
-              <a key={x.key} className="supportSummary" href="#links">
-                <FileSignature size={18} />
-                {x.text} <ChevronRight size={17} />
-              </a>
-            ))}
-            {(data!.expiring as Row[]).map((x) => (
-              <a key={x.id} className="supportSummary" href="#shops">
-                <Store size={18} />
-                샵 위임 만료 예정 · {x.name} {x.auth_expires} <ChevronRight size={17} />
-              </a>
-            ))}
-            {agency && handovers.some((h) => h.status === '동의 대기') && (
-              <a className="supportSummary" href="#team">
-                <UserPlus size={18} />
-                크리에이터 동의 대기 {handovers.filter((h) => h.status === '동의 대기').length}건 <ChevronRight size={17} />
-              </a>
-            )}
-            <h3>최근 판매 내역</h3>
-            {orderList}
-          </>
-        )
+      case 'operations':
+        return <AccountOperations kit={kit} id={accountId} />
+      case 'matches':
+        return <MatchDesk {...kit} />
       case 'ask':
         return <SupportDesk />
       case 'apply':
@@ -1024,7 +987,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
               </p>
             )}
             <List
-              data={admin ? [...pending, ...people.filter((x) => !pending.includes(x))] : people}
+              data={focus ? [focus] : admin ? [...pending, ...people.filter((x) => !pending.includes(x))] : people}
               tag="role"
               render={(x) => (
                 <>
@@ -1043,6 +1006,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
               details={(x) => (
                 <>
                   <p>{x.bio || '등록된 소개가 없습니다.'}</p>
+                  {admin && accountRoles.includes(x.role) && <a href={accountHref(x.id)}>계정별 운영 현황 보기 <ArrowUpRight size={16}/></a>}
                   {admin && (
                     <p>
                       로그인 · {[x.email && '이메일 ' + x.email, ...(x.providers ? String(x.providers).split(',') : [])].filter(Boolean).join(' · ') || '없음'}
@@ -1089,7 +1053,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
       case 'products':
         return (
           <>
-            {(admin || brand) &&
+            {(brand || (admin && (!focus || focus.role==='brand'))) &&
               action('상품 제안', 'product', {}, [
                 ...(admin
                   ? ([
@@ -1127,12 +1091,13 @@ export default function Dashboard({ d }: { d: PublicData }) {
                 [
                   'id',
                   '승인된 상품 (옵션 등록 완료)',
-                  options(products.filter((p) => p.status === '승인' && skus.some((s) => s.product === p.id))),
+                  options(offerProducts.filter((p) => p.status === '승인' && offerSkus.some((s) => s.product === p.id)
+                    && (focus?.role!=='creator' || !campaigns.some(c=>c.product===p.id)))),
                 ],
                 ['creator', '크리에이터', userOptions('creator')],
                 ...offerTerms,
               ])}
-            {admin && page === 'offers' && <Recommend {...kit} />}
+            {admin && !focus && page === 'offers' && <Recommend {...kit} />}
             {page === 'tapOffers' ? <p className="hint">
               <a href="#tap">TAP 캠페인</a>에서 승인된 상품과 크리에이터가 연결된 목록입니다. 수락 상태와 Shop 확인, 콘텐츠 검수를 관리합니다.
             </p> : <p className="hint">
@@ -1189,13 +1154,13 @@ export default function Dashboard({ d }: { d: PublicData }) {
         return (
           <>
             <p>
-              {agency
-                ? '소속 크리에이터의 샘플을 대신 신청하고 수령·콘텐츠 제출을 기록할 수 있습니다. 승인·발송은 최고 관리자가 합니다.'
+              {brand ? '자사 지정 제휴에서 승인된 샘플의 발송을 기록하고 제출 콘텐츠를 검수합니다.' : agency
+                ? '소속 크리에이터의 샘플을 대신 신청하고 수령·콘텐츠 제출을 기록할 수 있습니다. 샘플 승인은 최고 관리자가 담당합니다.'
                 : '샘플은 신청 → 승인 → 발송 → 수령 → 콘텐츠 제출 순서로 진행합니다. 교육·리허설 진행도 함께 기록합니다.'}
             </p>
-            {admin && <SampleRules {...kit} />}
+            {admin && !focus && <SampleRules {...kit} />}
             <List
-              data={campaigns.filter((c) => c.accepted).map((c) => ({ ...c, status: c.lesson }))}
+              data={campaigns.filter((c) => c.accepted).map((c) => ({ ...c, status: brand ? c.content_review || c.sample : c.lesson }))}
               render={(x) => (
                 <>
                   <strong>{x.name}</strong>
@@ -1223,16 +1188,18 @@ export default function Dashboard({ d }: { d: PublicData }) {
                         ['status', '샘플 단계', ['준비', '신청', '승인', '발송', '수령', '콘텐츠 제출', '반려'], x.sample],
                         ['tracking', '운송장 번호 (선택)'],
                       ])}
-                    {!admin && ['준비', '반려'].includes(x.sample) && x.sample_rule !== '샘플 없음' && action('샘플 신청', 'sample', { campaign: x.id, status: '신청' })}
-                    {!admin && x.sample === '발송' && action('샘플 수령 확인', 'sample', { campaign: x.id, status: '수령' })}
-                    {!admin &&
-                      ['수령', '콘텐츠 제출'].includes(x.sample) &&
+                    {brand && x.sample==='승인' && x.sample_rule!=='샘플 없음' && x.stage!=='종료' && action('샘플 발송 기록','shipSample',{campaign:x.id},[['tracking','운송장 번호']])}
+                    {!admin && !brand && ['준비', '반려'].includes(x.sample) && x.sample_rule !== '샘플 없음' && action('샘플 신청', 'sample', { campaign: x.id, status: '신청' })}
+                    {!admin && !brand && x.sample === '발송' && action('샘플 수령 확인', 'sample', { campaign: x.id, status: '수령' })}
+                    {!admin && !brand &&
+                      (['수령', '콘텐츠 제출'].includes(x.sample) || (x.sample_rule==='샘플 없음' && x.sample==='준비')) &&
                       action('콘텐츠 제출', 'sample', { campaign: x.id, status: '콘텐츠 제출', content: x.content || '' }, [['content', 'TikTok 영상 주소', 'url']])}
                     {(admin || creator) &&
                       action('교육 진행 기록', 'training', { campaign: x.id, sample: x.sample, lesson: x.lesson }, [
                         ['lesson', '진행 상태', ['교육 전', '교육 중', '교육 완료', '리허설 완료'], x.lesson],
                       ])}
                   </div>
+                  {brand && <BriefBlock {...kit} x={x}/>}
                 </>
               )}
             />
@@ -1438,14 +1405,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
             </small>
           </div>
         </a>
-        {admin ? <AdminMenu page={page} tasks={tasks} item={menuItem} /> : <nav aria-label="운영 메뉴">
-          {groups[role].map(([title, keys]) => (
-            <div key={title || 'top'} className="menuGroup" role="group" aria-label={title || undefined}>
-              {title && <h2>{title}</h2>}
-              {keys.map((k) => menuItem(k))}
-            </div>
-          ))}
-        </nav>}
+        <DashboardMenu role={role} page={page} tasks={tasks} item={menuItem} />
         <div className="bottom">
           <a href="/">
             <Home size={17} />
@@ -1473,6 +1433,10 @@ export default function Dashboard({ d }: { d: PublicData }) {
           </mark>
         </div>
         <div key={route} className="area">
+          {focus && <div className="orderScope focusBar">
+            <a href={accountHref(focus.id)}>{focus.name} #{focus.id} · 계정 현황</a>
+            <a href={'#'+page}>목록 필터 해제 <X size={14}/></a>
+          </div>}
           {content()}
         </div>
       </div>
