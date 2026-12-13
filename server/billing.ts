@@ -1,29 +1,19 @@
 // 정산 방식 3종(커미션형 / 고정비+커미션형 / 고정비형)과 고정비 결제(계좌 이체·카드), 취소·노쇼 환불 규칙.
-// 카드 결제는 토스페이먼츠 결제창(SDK v2)을 씁니다. TOSS_CLIENT_KEY·TOSS_SECRET_KEY가 없으면 카드 결제는
-// '준비 중'으로 보이고, 시연 모드에서만 시연 결제로 대신합니다.
-// 환불 규칙은 운영 정책이 정해질 때까지의 추천값입니다. BILLING 상수만 바꾸면 됩니다.
+// 카드 결제는 결제사(PG)를 골라 씁니다. 지금은 토스페이먼츠 결제창(SDK v2)이 연결되어 있고, CJ PG는 가맹 계약 후
+// 받은 연동 규격으로 pgCall('cj')을 채우면 켜집니다. 준비된 결제사가 없으면 카드 결제는 '준비 중'이고 시연 모드에서만 시연 결제로 대신합니다.
+// 중개 수수료·관리 수수료·환불 규칙은 관리자가 수수료 관리 메뉴에서 정합니다(server/fees.ts).
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
 import type { Express } from 'express'
 import { db, demo, one, rows, run, transaction } from './db.ts'
 import { check } from './commerce.ts'
 import type { Row } from '../web/src/catalog.ts'
+import { activePg, agencyOf, fee as feeOf, pgs, refundLabels, refundRules, type Pg } from './fees.ts'
 
 export const pricings = ['커미션형', '고정비+커미션형', '고정비형'] as const
-export const BILLING = {
-  platformShare: 20, // 고정비 중 셀러브릭스 중개 수수료 %
-  // 취소 시점별 환불 비율(브랜드 사정). 방송까지 남은 날 수 기준.
-  brandCancel: [
-    { days: 3, refund: 100, label: '방송 3일 전까지 취소: 전액 환불' },
-    { days: 1, refund: 50, label: '방송 2~1일 전 취소: 50% 환불' },
-    { days: 0, refund: 0, label: '방송 당일 취소: 환불 없음' },
-  ],
-  creatorNoShow: 100, // 크리에이터 노쇼·크리에이터 사정 취소: 전액 환불
-  operatorCancel: 100, // 셀러브릭스 사정 취소: 전액 환불
-}
 export const cancelReasons = ['브랜드 취소', '크리에이터 노쇼', '크리에이터 사정 취소', '운영 사정 취소'] as const
 const toss = { client: process.env.TOSS_CLIENT_KEY || '', secret: process.env.TOSS_SECRET_KEY || '' }
-export const cardReady = () => !!(toss.client && toss.secret)
+export const cardReady = () => !!activePg()
 
 const column = (table: string, name: string, type: string) => {
   if (!one(`SELECT 1 FROM pragma_table_info('${table}') WHERE name=?`, name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`)
@@ -33,6 +23,11 @@ column('products', 'fixed_fee', 'INTEGER')
 column('campaigns', 'pricing', "TEXT DEFAULT '커미션형'")
 column('campaigns', 'fixed_fee', 'INTEGER')
 db.exec(`CREATE TABLE IF NOT EXISTS charges(id INTEGER PRIMARY KEY,campaign INTEGER REFERENCES campaigns,live INTEGER REFERENCES lives,brand INTEGER REFERENCES users,amount INTEGER,status TEXT DEFAULT '결제 대기',method TEXT DEFAULT '',order_id TEXT UNIQUE,payment_key TEXT,depositor TEXT DEFAULT '',paid_at TEXT,refund INTEGER DEFAULT 0,refund_reason TEXT DEFAULT '',refunded_at TEXT,creator_paid TEXT,memo TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP);`)
+// 청구가 생길 때의 중개 수수료율과 소속 에이전시 관리 수수료율을 고정해 둡니다.
+column('charges', 'pg', "TEXT DEFAULT ''")
+column('charges', 'platform_rate', 'REAL')
+column('charges', 'mgmt_agency', 'INTEGER')
+column('charges', 'mgmt_rate', 'REAL')
 
 function valid(test: unknown, msg = '입력값을 확인해 주세요.'): asserts test {
   check(test, msg, 400)
@@ -61,14 +56,31 @@ export function liveCharge(live: number) {
   )
   if (!l || l.pricing === '커미션형' || !l.fixed_fee || l.status === '하이라이트') return
   if (one("SELECT 1 FROM charges WHERE live=? AND status NOT IN ('취소','환불 완료')", live)) return
-  run('INSERT INTO charges(campaign,live,brand,amount,order_id) VALUES(?,?,?,?,?)', l.campaign, l.id, l.brand, l.fixed_fee, orderId())
+  const cid = run('INSERT INTO charges(campaign,live,brand,amount,order_id) VALUES(?,?,?,?,?)', l.campaign, l.id, l.brand, l.fixed_fee, orderId())
+  stampCharge(cid)
+}
+/** 고정비 청구에 그때의 중개 수수료율과 관리 수수료율(소속 계약 LIVE 비율 우선)을 기록합니다. */
+export function stampCharge(charge: number) {
+  const g = one('SELECT g.id,g.brand,c.creator FROM charges g JOIN campaigns c ON c.id=g.campaign WHERE g.id=?', charge)
+  if (!g) return
+  const link = one("SELECT * FROM agency_links WHERE creator=? AND status='연결' ORDER BY id DESC LIMIT 1", g.creator)
+  const agency = link ? link.agency : agencyOf(g.creator)
+  const mgmt = link ? (link.live_fee ?? link.fee) : agency ? feeOf('mgmt_live_fee', { creator: g.creator, agency }) : null
+  run(
+    'UPDATE charges SET platform_rate=?,mgmt_agency=?,mgmt_rate=? WHERE id=?',
+    feeOf('fixed_platform', { brand: g.brand, creator: g.creator }),
+    agency,
+    mgmt,
+    g.id,
+  )
 }
 /** 환불 규칙: 사유와 방송까지 남은 날 수로 환불 비율을 정합니다. */
 export function refundRate(reason: string, liveAt?: string | null) {
-  if (reason === '크리에이터 노쇼' || reason === '크리에이터 사정 취소') return BILLING.creatorNoShow
-  if (reason === '운영 사정 취소') return BILLING.operatorCancel
+  const r = refundRules()
+  if (reason === '크리에이터 노쇼' || reason === '크리에이터 사정 취소') return r.creatorNoShow
+  if (reason === '운영 사정 취소') return r.operatorCancel
   const left = liveAt ? daysUntil(kstDay(liveAt)) : 99
-  return (BILLING.brandCancel.find((r) => left >= r.days) || BILLING.brandCancel.at(-1)!).refund
+  return (r.brandCancel.find((x) => left >= x.days) || r.brandCancel.at(-1)!).refund
 }
 
 export function billingData(u: Row) {
@@ -79,14 +91,26 @@ export function billingData(u: Row) {
   if (!admin && !brand && !agency && !creator) return { charges: [], billing: null }
   const scope = admin ? '1' : brand ? 'g.brand=?' : agency ? 'c.creator IN (SELECT id FROM users WHERE agency=?)' : 'c.creator=?'
   const charges = rows(
-    `SELECT g.*,c.creator,c.pricing,p.name productName,b.name brandName,u.name creatorName,l.title liveTitle,l.at liveAt,l.status liveStatus
-     FROM charges g JOIN campaigns c ON c.id=g.campaign JOIN products p ON p.id=c.product JOIN users b ON b.id=g.brand JOIN users u ON u.id=c.creator LEFT JOIN lives l ON l.id=g.live
+    `SELECT g.*,c.creator,c.pricing,ma.name mgmtName,ma.role mgmtRole,p.name productName,b.name brandName,u.name creatorName,l.title liveTitle,l.at liveAt,l.status liveStatus
+     FROM charges g JOIN campaigns c ON c.id=g.campaign JOIN products p ON p.id=c.product JOIN users b ON b.id=g.brand JOIN users u ON u.id=c.creator LEFT JOIN lives l ON l.id=g.live LEFT JOIN users ma ON ma.id=g.mgmt_agency
      WHERE ${scope} ORDER BY g.id DESC`,
     ...(admin ? [] : [u.id]),
   ).map((g): Row => {
     const net = g.amount - (g.refund || 0)
-    const platform = Math.round((net * BILLING.platformShare) / 100)
-    const row: Row = { ...g, net, platform, creatorShare: ['결제 완료', '부분 환불'].includes(g.status) ? net - platform : 0 }
+    const rate = g.platform_rate ?? feeOf('fixed_platform', { brand: g.brand, creator: g.creator })
+    const platform = Math.round((net * rate) / 100)
+    // 소속 에이전시 몫은 셀러브릭스 중개 수수료를 뺀 금액에 관리 수수료율을 곱합니다.
+    const agencyShare = g.mgmt_rate ? Math.round(((net - platform) * g.mgmt_rate) / 100) : 0
+    const paid = ['결제 완료', '부분 환불'].includes(g.status)
+    const row: Row = {
+      ...g,
+      net,
+      platform,
+      platformRate: rate,
+      agencyShare: paid ? agencyShare : 0,
+      agencyName: g.mgmtRole === 'admin' ? '셀러브릭스 직속' : g.mgmtName || '',
+      creatorShare: paid ? net - platform - agencyShare : 0,
+    }
     // 크리에이터·에이전시에게는 결제 키와 입금자 정보를 보내지 않습니다.
     if (!admin && !brand) {
       delete row.payment_key
@@ -101,12 +125,21 @@ export function billingData(u: Row) {
     billing: {
       card: cardReady(),
       demoCard: !cardReady() && demo,
-      platformShare: BILLING.platformShare,
-      rules: [...BILLING.brandCancel.map((r) => r.label), '크리에이터 노쇼·크리에이터 사정 취소: 전액 환불', '셀러브릭스 사정 취소: 전액 환불'],
+      pg: activePg() ? pgs[activePg() as Pg].name : '',
+      platformShare: feeOf('fixed_platform', u.role === 'brand' ? { brand: u.id } : u.role === 'creator' ? { creator: u.id } : {}),
+      rules: refundLabels(),
     },
   }
 }
 
+/** 결제사별 승인·취소. CJ PG는 가맹 계약 후 받은 규격(승인·취소 URL, 서명 방식)으로 채웁니다. */
+async function pgCall(pg: string, step: 'confirm' | 'cancel', body: Row) {
+  if (pg === 'toss') {
+    if (step === 'confirm') return tossCall('payments/confirm', { paymentKey: body.paymentKey, orderId: body.orderId, amount: body.amount })
+    return tossCall('payments/' + encodeURIComponent(body.paymentKey) + '/cancel', { cancelReason: body.reason, ...(body.amount ? { cancelAmount: body.amount } : {}) })
+  }
+  throw Object.assign(new Error(`${pgs[pg as Pg]?.name || pg} 연동 규격 적용 전입니다. 관리자에게 문의해 주세요.`), { code: 400 })
+}
 async function tossCall(path: string, body: Row) {
   const r = await fetch('https://api.tosspayments.com/v1/' + path, {
     method: 'POST',
@@ -145,7 +178,8 @@ export function billingChange(u: Row, action: string, b: Row): Row | undefined {
       valid(c, '제휴를 선택해 주세요.')
       const amount = fee.parse(b.amount)
       valid(amount > 0, '금액을 입력해 주세요.')
-      run('INSERT INTO charges(campaign,brand,amount,order_id,memo) VALUES(?,?,?,?,?)', c.id, c.brand, amount, orderId(), maybe.parse(b.memo))
+      const cid = run('INSERT INTO charges(campaign,brand,amount,order_id,memo) VALUES(?,?,?,?,?)', c.id, c.brand, amount, orderId(), maybe.parse(b.memo))
+      stampCharge(cid)
       return { ok: true }
     }
     case 'chargeTransfer': {
@@ -213,11 +247,14 @@ export function billing(app: Express, current: (req: any) => Row | undefined, or
   app.post('/api/pay/card', (req, res) => {
     const u = current(req)
     check(u?.role === 'brand' || u?.role === 'admin')
-    valid(cardReady(), '카드 결제 키가 설정되지 않았습니다. 계좌 이체를 이용해 주세요.')
+    const pg = activePg()
+    valid(pg, '카드 결제가 아직 준비되지 않았습니다. 계좌 이체를 이용해 주세요.')
     const g = one('SELECT g.*,p.name FROM charges g JOIN campaigns c ON c.id=g.campaign JOIN products p ON p.id=c.product WHERE g.id=?', id.parse(req.body.id))
     check(g && (u.role === 'admin' || g.brand === u.id))
     valid(g.status === '결제 대기', '결제할 수 있는 청구가 아닙니다.')
+    run('UPDATE charges SET pg=? WHERE id=?', pg, g.id)
     res.json({
+      pg,
       clientKey: toss.client,
       customerKey: 'brand-' + String(g.brand).padStart(20, '0'),
       orderId: g.order_id,
@@ -235,7 +272,7 @@ export function billing(app: Express, current: (req: any) => Row | undefined, or
     // 결제창에서 돌아온 금액이 청구 금액과 같은지 먼저 확인합니다.
     if (!g || g.amount !== q.data.amount || g.status !== '결제 대기') return back('청구 금액이 맞지 않거나 이미 처리된 결제입니다.')
     try {
-      await tossCall('payments/confirm', { paymentKey: q.data.paymentKey, orderId: q.data.orderId, amount: q.data.amount })
+      await pgCall(g.pg || 'toss', 'confirm', { paymentKey: q.data.paymentKey, orderId: q.data.orderId, amount: q.data.amount })
       transaction(() =>
         run("UPDATE charges SET status='결제 완료',method='카드',payment_key=?,paid_at=CURRENT_TIMESTAMP WHERE id=? AND status='결제 대기'", q.data.paymentKey, g.id),
       )
@@ -258,7 +295,7 @@ export function billing(app: Express, current: (req: any) => Row | undefined, or
     valid(g.payment_key && g.status === '결제 완료', '카드로 결제된 청구만 카드 취소할 수 있습니다.')
     const refund = Math.round((g.amount * refundRate(reason, g.liveAt)) / 100)
     valid(refund > 0, '환불 규칙상 환불 금액이 없습니다.')
-    await tossCall('payments/' + encodeURIComponent(g.payment_key) + '/cancel', { cancelReason: reason, ...(refund < g.amount ? { cancelAmount: refund } : {}) })
+    await pgCall(g.pg || 'toss', 'cancel', { paymentKey: g.payment_key, reason, amount: refund < g.amount ? refund : 0 })
     transaction(() =>
       run('UPDATE charges SET status=?,refund=?,refund_reason=?,refunded_at=CURRENT_TIMESTAMP WHERE id=?', refund >= g.amount ? '환불 완료' : '부분 환불', refund, reason, g.id),
     )

@@ -10,6 +10,7 @@ import { z } from 'zod'
 import { db, one, rows, run, transaction } from './db.ts'
 import { check } from './commerce.ts'
 import { normalizeHandle } from './tiktok.ts'
+import { fee as feeOf } from './fees.ts'
 import type { Row } from '../web/src/catalog.ts'
 
 export const CAP = {
@@ -40,6 +41,10 @@ const column = (table: string, name: string, type: string) => {
 column('items', 'channel', "TEXT DEFAULT ''")
 column('items', 'link', 'INTEGER')
 column('items', 'mgmt_rate', 'REAL')
+// 관리 수수료를 받는 소속사(소속 계약 또는 소속 등록 에이전시)와 셀러브릭스 커미션 중개 수수료율
+column('items', 'mgmt_agency', 'INTEGER')
+column('items', 'platform_rate', 'REAL')
+run('UPDATE items SET mgmt_agency=(SELECT agency FROM agency_links WHERE id=items.link) WHERE link IS NOT NULL AND mgmt_agency IS NULL')
 // 관리 수수료 정산: 에이전시 수령 확인과 이의 제기
 column('agency_payouts', 'received', 'TEXT')
 column('agency_payouts', 'dispute', "TEXT DEFAULT ''")
@@ -84,12 +89,24 @@ export function linkFor(creator: number, day = today()) {
 }
 /** 판매 항목에 소속 계약과 관리 수수료율을 기록합니다(주문 등록·CSV 반영 시). */
 export function stampItem(item: number, channel = '') {
-  const i = one('SELECT i.id,c.creator,o.created FROM items i JOIN campaigns c ON c.id=i.campaign JOIN orders o ON o.id=i.oid WHERE i.id=?', item)
+  const i = one('SELECT i.id,c.creator,p.brand,o.created FROM items i JOIN campaigns c ON c.id=i.campaign JOIN products p ON p.id=c.product JOIN orders o ON o.id=i.oid WHERE i.id=?', item)
   if (!i) return
   const ch = (channels as readonly string[]).includes(channel) ? channel : ''
   const l = linkFor(i.creator, String(i.created || '').slice(0, 10) || today())
-  const rate = l ? (ch === 'LIVE' && l.live_fee != null ? l.live_fee : l.fee) : null
-  run('UPDATE items SET channel=?,link=?,mgmt_rate=? WHERE id=?', ch, l?.id ?? null, rate, item)
+  // 소속 계약이 있으면 계약 비율, 없고 소속 에이전시만 있으면 수수료 관리의 관리 수수료를 씁니다.
+  const member = l ? null : (one('SELECT agency FROM users WHERE id=?', i.creator)?.agency ?? null)
+  const rate = l
+    ? ch === 'LIVE' && l.live_fee != null ? l.live_fee : l.fee
+    : member ? feeOf(ch === 'LIVE' ? 'mgmt_live_fee' : 'mgmt_fee', { creator: i.creator, agency: member }) : null
+  run(
+    'UPDATE items SET channel=?,link=?,mgmt_rate=?,mgmt_agency=?,platform_rate=? WHERE id=?',
+    ch,
+    l?.id ?? null,
+    rate,
+    l?.agency ?? member,
+    feeOf('commission_platform', { brand: i.brand, creator: i.creator }),
+    item,
+  )
   // 고정비형 제휴는 판매 커미션이 없습니다.
   run("UPDATE items SET rate=0 WHERE id=? AND campaign IN (SELECT id FROM campaigns WHERE pricing='고정비형')", item)
 }
@@ -166,11 +183,13 @@ function feeData(u: Row) {
     agency = u.role === 'agency'
   const scope = admin ? '1' : agency ? 'l.agency=?' : 'l.creator=?'
   const args = admin ? [] : [u.id]
+  // 소속 계약 건과 소속 등록(계약 없음) 건을 함께 계산합니다. 받는 곳은 items.mgmt_agency입니다.
+  const lineScope = admin ? '1' : agency ? 'i.mgmt_agency=?' : 'cp.creator=?'
   const lines = rows(
-    `SELECT substr(o.created,1,7) month,l.agency,l.creator,a.name agencyName,a.role agencyRole,c.name creatorName,i.channel,i.mgmt_rate,i.actual,
+    `SELECT substr(o.created,1,7) month,i.mgmt_agency agency,cp.creator,a.name agencyName,a.role agencyRole,c.name creatorName,i.channel,i.mgmt_rate,i.actual,
        round(t.price*coalesce(i.rate,t.rate)*i.qty/100) estimate
-     FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN agency_links l ON l.id=i.link JOIN users a ON a.id=l.agency JOIN users c ON c.id=l.creator
-     WHERE i.status NOT IN ('취소','반품') AND i.mgmt_rate IS NOT NULL AND ${scope}`,
+     FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN campaigns cp ON cp.id=i.campaign JOIN users a ON a.id=i.mgmt_agency JOIN users c ON c.id=cp.creator
+     WHERE i.status NOT IN ('취소','반품') AND i.mgmt_rate IS NOT NULL AND ${lineScope}`,
     ...args,
   )
   const groups: Record<string, Row> = {}
@@ -256,7 +275,13 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
         one('SELECT count(*) n FROM agency_links WHERE by=? AND requested=?', u.id, today())!.n < CAP.dailyRequests,
         `연결 요청은 하루 ${CAP.dailyRequests}건까지 보낼 수 있습니다.`,
       )
-      const f = z.object({ starts: date.default(today()), expires: date, fee, live_fee: liveFee, memo: maybe }).parse({ ...b, starts: b.starts || today() })
+      const f = z.object({ starts: date.default(today()), expires: date, fee, live_fee: liveFee, memo: maybe }).parse({
+        ...b,
+        starts: b.starts || today(),
+        // 비워 두면 수수료 관리의 관리 수수료(개별 지정 우선)를 씁니다.
+        fee: b.fee === '' || b.fee == null ? feeOf('mgmt_fee', { creator: target.id, agency: owner }) || 1 : b.fee,
+        live_fee: b.live_fee === '' || b.live_fee == null ? (ownerRow.role === 'agency' || ownerRow.role === 'admin' ? feeOf('mgmt_live_fee', { creator: target.id, agency: owner }) : null) : b.live_fee,
+      })
       valid(f.starts >= today() || admin, '시작일은 오늘 이후로 정해 주세요.')
       valid(f.expires > f.starts, '만료일은 시작일보다 늦어야 합니다.')
       const renewal = !!one(

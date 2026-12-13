@@ -56,7 +56,8 @@ V1 헤더와 모바일 메뉴에는 공간 둘러보기를 표시하지 않습�
 | server/partner.ts, web/src/partner.tsx | TSP·TAP 1단계: 샵 위임·계약, 지정 제휴 조건, TAP 캠페인(승인 시 campaigns로 연결), 제휴 자격, 샘플 단계, 주문 CSV 업로드 |
 | server/cap.ts, web/src/cap.tsx | CAP·MCN 소속 계약 1단계: 셀러브릭스 직속·MCN 공통 소속 계약(요청→크리에이터 동의→MCN은 관리자 승인), 수수료 변경·연장(크리에이터 동의), 만료 알림, TikTok 쪽 상태, 주문별 관리 수수료율 기록(items.link·mgmt_rate·channel)과 월별 정산, CAP 정산 CSV, 영입 리드, 위반 기록. 기간·기한 숫자는 CAP 상수 |
 | server/growth.ts, web/src/growth.tsx, web/src/ranking.tsx | 성장 기능: 소속 성과 보드, 관리 수수료 수령 확인·이의 제기, 일괄 소속 요청·연장, 상품별 추천 크리에이터, 샘플 자동 승인 규칙(sample_rules), 정산 이상 알림, 순위·챌린지(메인 TOP 10은 금액 없이 publicRanking), 메시지 템플릿(복사·카카오톡 공유), 콘텐츠 브리프·검수 |
-| server/billing.ts | 정산 방식(커미션형/고정비+커미션형/고정비형, products·campaigns.pricing·fixed_fee), 방송별 고정비 청구(charges), 계좌 이체·토스페이먼츠 카드 결제(/api/pay/card, /pay/success, /api/pay/cancel), 취소·노쇼 환불 규칙은 BILLING 상수 |
+| server/billing.ts | 정산 방식(커미션형/고정비+커미션형/고정비형, products·campaigns.pricing·fixed_fee), 방송별 고정비 청구(charges, 생성 시 중개·관리 수수료율 고정), 계좌 이체·카드 결제(결제사별 pgCall: 토스 구현, CJ PG는 규격 적용 전), /api/pay/card·/pay/success·/api/pay/cancel |
+| server/fees.ts, web/src/fees.tsx | 수수료 관리: 종류(feeKinds)별 관리자 일괄 기본값 + 브랜드·에이전시·셀러 개별 지정, 에이전시는 소속 셀러 관리 수수료 일괄·개별. feeFor 적용 순서: 관리자→셀러, 에이전시→셀러, 에이전시 일괄, 관리자→에이전시, 관리자→브랜드, 관리자 일괄, 기본값. 환불 규칙·카드 결제사 선택(fee_settings). 주문(items.platform_rate·mgmt_agency·mgmt_rate)과 청구에 당시 비율 기록 |
 | server/db.ts | SQLite 스키마와 최초 시연 데이터. WAL 및 트랜잭션 |
 | server/commerce.ts | 공개 데이터와 역할별 조회 분리, 승인·거래·게시 동작 |
 | tests | DB 시나리오, 운영 모드 격리, 브라우저 회귀 검사 |

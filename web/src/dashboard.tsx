@@ -35,6 +35,7 @@ import {
   CreditCard,
   MessageSquareText,
   AlertTriangle,
+  SlidersHorizontal,
 } from 'lucide-react'
 import { api, avatar, labels, Logo, Modal, money } from './shared'
 import { type PublicData, type Row, roles, statuses } from './catalog'
@@ -50,6 +51,7 @@ import { AccountSecurity, AddCreator, ShareLink, TikTokAccount } from './account
 import { Badge, Creators, Imports, Shops, Tap, type Kit } from './partner'
 import { Fees, Leads, Links, Violations } from './cap'
 import { Anomalies, Billing, Board, BriefBlock, categoryOptions, pricingFields, pricingText, Ranking, Recommend, SampleRules, Templates, TemplateShare } from './growth'
+import { FeeSettings } from './fees'
 const pages: Record<string, [string, typeof Menu]> = {
   home: ['운영 현황', LayoutDashboard],
   apply: ['모집 신청', ClipboardList],
@@ -66,6 +68,7 @@ const pages: Record<string, [string, typeof Menu]> = {
   board: ['소속 성과 보드', BarChart3],
   ranking: ['순위·챌린지', Trophy],
   billing: ['고정비 청구·결제', CreditCard],
+  feeset: ['수수료 관리', SlidersHorizontal],
   templates: ['메시지 템플릿', MessageSquareText],
   creators: ['틱톡 인증·제휴 자격', BadgeCheck],
   shops: ['샵 위임·계약', Store],
@@ -87,7 +90,7 @@ const groups: Record<string, [string, string[]][]> = {
     ['파트너·제휴', ['people', 'creators', 'offers', 'tap', 'training']],
     ['소속 관리 (CAP)', ['board', 'links', 'leads', 'violations', 'templates']],
     ['상품·방송', ['products', 'live', 'ranking']],
-    ['주문·정산', ['orders', 'imports', 'money', 'fees', 'billing']],
+    ['주문·정산', ['orders', 'imports', 'money', 'fees', 'billing', 'feeset']],
     ['연동·설정', ['shops', 'connect', 'site', 'logs']],
     ['내 계정', ['profile']],
   ],
@@ -104,7 +107,7 @@ const groups: Record<string, [string, string[]][]> = {
     ['소속 관리', ['board', 'team', 'links', 'leads', 'violations', 'creators', 'templates']],
     ['제휴', ['offers', 'tap', 'training']],
     ['상품·방송', ['products', 'live', 'ranking']],
-    ['정산', ['money', 'fees', 'billing']],
+    ['정산', ['money', 'fees', 'billing', 'feeset']],
     ['내 계정', ['profile']],
   ],
   creator: [
@@ -128,7 +131,9 @@ const pageName = (k: string, role: string) =>
         ? '관리 수수료'
         : role === 'creator' && k === 'billing'
           ? '고정비 정산'
-          : pages[k][0]
+          : role === 'agency' && k === 'feeset'
+            ? '소속 셀러 수수료'
+            : pages[k][0]
 // 760px 이하 하단 탭. 역할별로 자주 쓰는 4개 메뉴만 둡니다.
 const tabs: Record<string, string[]> = {
   admin: ['home', 'apply', 'live', 'orders'],
@@ -551,6 +556,10 @@ export default function Dashboard({ d }: { d: PublicData }) {
       return acc
     }, {}),
   )
+  // 커미션 공제: 주문 시점에 기록된 셀러브릭스 중개 수수료율과 소속사 관리 수수료율로 계산합니다.
+  const live = items.filter((x) => !['취소', '반품'].includes(x.status))
+  const cut = (k: string) => live.reduce((s, x) => s + Math.round(((x.actual ?? x.estimate ?? 0) * (x[k] || 0)) / 100), 0)
+  const deduction = brand ? null : { platform: cut('platform_rate'), mgmt: cut('mgmt_rate'), base: live.reduce((s, x) => s + (x.actual ?? x.estimate ?? 0), 0) }
   const upcoming = lives.filter((x) => x.status === '방송 예정').sort((x, y) => x.at.localeCompare(y.at))
   const stats = (
     <div className="metrics">
@@ -681,7 +690,8 @@ export default function Dashboard({ d }: { d: PublicData }) {
                 ['name', '옵션명'],
                 ext,
                 ['stock', '재고', 'number'],
-                ...terms,
+                // 새 옵션의 판매 수수료율은 수수료 관리의 기본 판매 커미션율(브랜드 개별 지정 우선)로 채웁니다.
+                ...terms.map((f): Field => (f[0] === 'rate' ? [f[0], f[1], f[2], data.feeMine?.product_rate?.value ?? ''] : f)),
               ])}
               {action('지정 제휴 제안', 'offer', { id: x.id }, [
                 ['creator', '크리에이터', userOptions('creator')],
@@ -1184,6 +1194,13 @@ export default function Dashboard({ d }: { d: PublicData }) {
               취소·반품 제외 ·{' '}
               {brand ? '주문 시점 공급가 기준' : '예상액은 확정 건 포함, 확정액은 대조 완료 건만 집계'}
             </p>
+            {deduction && (deduction.platform > 0 || deduction.mgmt > 0) && (
+              <div className="feeTotals">
+                <span>셀러브릭스 중개 수수료 {money(deduction.platform)}</span>
+                <span>소속사 관리 수수료 {money(deduction.mgmt)}</span>
+                {u.role === 'creator' && <span>공제 후 예상 {money(deduction.base - deduction.platform - deduction.mgmt)}</span>}
+              </div>
+            )}
             {admin || brand ? (
               <>
                 <h3>상품별 성과</h3>
@@ -1258,6 +1275,8 @@ export default function Dashboard({ d }: { d: PublicData }) {
         return <Board {...kit} />
       case 'ranking':
         return <Ranking {...kit} />
+      case 'feeset':
+        return <FeeSettings {...kit} />
       case 'billing':
         return <Billing {...kit} />
       case 'templates':

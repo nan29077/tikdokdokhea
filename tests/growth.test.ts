@@ -54,7 +54,8 @@ test('고정비 제휴는 방송 편성 시 청구서가 생기고, 계좌 이�
   act(admin, 'chargeConfirm', { id: g.id })
   const paid = (dashboard(harin).charges as Row[])[0]
   assert.equal(paid.status, '결제 완료')
-  assert.equal(paid.creatorShare, 160000, '중개 수수료 20%를 뺀 금액')
+  assert.equal(paid.agencyShare, 32000, '소속 에이전시 LIVE 관리 수수료 20%')
+  assert.equal(paid.creatorShare, 128000, '중개 수수료 20%와 관리 수수료를 뺀 금액')
   assert.equal(paid.depositor, undefined, '크리에이터는 입금자 정보를 보지 않습니다')
   assert.throws(() => act(brand, 'chargeCancel', { id: g.id, reason: '크리에이터 노쇼' }), /직접 취소/)
   act(brand, 'chargeCancel', { id: g.id, reason: '브랜드 취소' })

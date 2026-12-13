@@ -217,6 +217,8 @@ export function Billing({ u, data, action, List, notify }: Kit) {
   const card = async (g: Row) => {
     try {
       const p = await api('pay/card', { id: g.id })
+      // 결제사별 결제창. 지금은 토스페이먼츠만 연결되어 있고 CJ PG는 규격 적용 후 여기에 추가합니다.
+      if (p.pg !== 'toss') throw new Error('선택된 결제사의 결제창이 아직 연결되지 않았습니다.')
       await loadToss()
       const toss = (window as any).TossPayments(p.clientKey)
       await toss.payment({ customerKey: p.customerKey }).requestPayment({
@@ -248,9 +250,9 @@ export function Billing({ u, data, action, List, notify }: Kit) {
         {brand
           ? '고정비가 있는 제휴(고정비+커미션형, 고정비형)는 방송이 편성되면 청구서가 생깁니다. 계좌 이체 후 입금자명을 남기거나 카드로 결제하세요.'
           : admin
-            ? '방송 편성 시 자동으로 생긴 고정비 청구입니다. 계좌 이체는 입금 확인, 카드는 결제 즉시 완료됩니다. 중개 수수료를 뺀 금액을 크리에이터에게 지급하고 기록하세요.'
-            : '고정비 방송의 결제 상태와 내가 받을 금액입니다. 셀러브릭스 중개 수수료를 뺀 금액이 지급됩니다.'}{' '}
-        셀러브릭스 중개 수수료 {info?.platformShare}%.
+            ? '방송 편성 시 자동으로 생긴 고정비 청구입니다. 계좌 이체는 입금 확인, 카드는 결제 즉시 완료됩니다. 중개 수수료와 소속사 관리 수수료를 뺀 금액을 크리에이터에게 지급하고 기록하세요. 비율은 수수료 관리에서 정하고, 청구가 생길 때의 비율로 고정됩니다.'
+            : '고정비 방송의 결제 상태와 받을 금액입니다. 셀러브릭스 중개 수수료와 소속사 관리 수수료를 뺀 금액이 크리에이터에게 지급됩니다.'}{' '}
+        {!admin && <>현재 중개 수수료 {info?.platformShare}%.</>} {info?.pg ? `카드 결제: ${info.pg}.` : ''}
       </p>
       <details className="partnerEdit">
         <summary>취소·노쇼 환불 규칙</summary>
@@ -263,6 +265,8 @@ export function Billing({ u, data, action, List, notify }: Kit) {
       <div className="feeTotals">
         <span>청구 {money(total('amount'))}</span>
         <span>환불 {money(total('refund'))}</span>
+        {!brand && <span>셀러브릭스 {money(charges.reduce((s, g) => s + (['결제 완료', '부분 환불'].includes(g.status) ? g.platform : 0), 0))}</span>}
+        {!brand && <span>소속사 몫 {money(total('agencyShare'))}</span>}
         {!brand && <span>크리에이터 몫 {money(total('creatorShare'))}</span>}
       </div>
       {admin &&
@@ -290,6 +294,8 @@ export function Billing({ u, data, action, List, notify }: Kit) {
               {g.pricing} · {g.liveTitle || g.memo || '고정비'} · 결제 {g.method || '전'} {g.paid_at && '· ' + g.paid_at + ' UTC'}
               {g.depositor && ' · 입금자 ' + g.depositor}
               {g.refund > 0 && ` · 환불 ${money(g.refund)} (${g.refund_reason})`}
+              {!brand && ` · 중개 수수료 ${g.platformRate}%`}
+              {!brand && g.mgmt_rate != null && ` · ${g.agencyName || '소속사'} 관리 수수료 ${g.mgmt_rate}% (${money(g.agencyShare)})`}
               {!brand && ` · 크리에이터 몫 ${money(g.creatorShare)}${g.creator_paid ? ' 지급 완료' : ''}`}
             </p>
             <div className="rowActions">

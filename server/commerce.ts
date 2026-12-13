@@ -6,6 +6,7 @@ import { campaignStatus, partnerChange, partnerData, sampleSteps } from './partn
 import { capChange, capData, stampItem } from './cap.ts'
 import { growthChange, growthData, publicRanking } from './growth.ts'
 import { billingChange, billingData, liveCharge, pricingOf } from './billing.ts'
+import { feeChange, feeData } from './fees.ts'
 export function check(test: unknown, msg = '접근 권한이 없습니다.', code = 403): asserts test {
   if (!test) throw Object.assign(new Error(msg), { code })
 }
@@ -149,7 +150,7 @@ export function dashboard(u: Row) {
   const joins =
     ' FROM campaigns c JOIN products p ON p.id=c.product JOIN users u ON u.id=c.creator '
   const items = rows(
-    `SELECT i.id,o.external,o.created,o.source,i.status,i.qty,s.name optionName,p.name,t.price,${a ? 'i.tracking,' : ''}${brand ? 't.cost,t.cost*i.qty supply' : 'u.name creator,coalesce(i.rate,t.rate) rate,i.actual,i.payment,round(t.price*coalesce(i.rate,t.rate)*i.qty/100) estimate'}${a ? ',t.cost,t.cost*i.qty supply' : ''} FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN skus s ON s.id=i.sku JOIN campaigns c ON c.id=i.campaign JOIN users u ON u.id=c.creator JOIN products p ON p.id=c.product WHERE ${where} ORDER BY i.id DESC`,
+    `SELECT i.id,o.external,o.created,o.source,i.status,i.qty,s.name optionName,p.name,t.price,${a ? 'i.tracking,' : ''}${brand ? 't.cost,t.cost*i.qty supply' : 'u.name creator,coalesce(i.rate,t.rate) rate,i.actual,i.payment,i.platform_rate,i.mgmt_rate,round(t.price*coalesce(i.rate,t.rate)*i.qty/100) estimate'}${a ? ',t.cost,t.cost*i.qty supply' : ''} FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN skus s ON s.id=i.sku JOIN campaigns c ON c.id=i.campaign JOIN users u ON u.id=c.creator JOIN products p ON p.id=c.product WHERE ${where} ORDER BY i.id DESC`,
     ...args,
   )
   for (const item of items)
@@ -204,6 +205,7 @@ export function dashboard(u: Row) {
     ...capData(u),
     ...growthData(u),
     ...billingData(u),
+    ...feeData(u),
     invites:
       agency || u.role === 'creator'
         ? rows(
@@ -282,7 +284,7 @@ export function change(u: Row, action: string, b: Row) {
     )
     return c
   }
-  const extra = accountChange(u, action, b) ?? partnerChange(u, action, b) ?? capChange(u, action, b) ?? growthChange(u, action, b) ?? billingChange(u, action, b)
+  const extra = accountChange(u, action, b) ?? partnerChange(u, action, b) ?? capChange(u, action, b) ?? growthChange(u, action, b) ?? billingChange(u, action, b) ?? feeChange(u, action, b)
   if (extra) return extra
   switch (action) {
     case 'profile': {
