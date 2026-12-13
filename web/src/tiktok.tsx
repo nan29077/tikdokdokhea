@@ -3,6 +3,7 @@ import { BadgeCheck, Check, Clapperboard, ExternalLink, Eye, EyeOff, Link2, Radi
 import { api } from './shared'
 import type { PublicData, Row } from './catalog'
 import './tiktok.css'
+import { confirmBox } from './ui'
 
 // 공식 API로 가능한 범위. 화면 안내와 README 설명을 같게 유지합니다.
 const scope: [string, string, boolean][] = [
@@ -169,7 +170,11 @@ export function TikTokPanel({ d, notify }: { d: PublicData; notify: (m: string) 
                 <button
                   aria-label="삭제"
                   disabled={!!busy}
-                  onClick={() => confirm('이 숏폼 연결을 삭제할까요? TikTok 원본은 그대로입니다.') && run('remove', { id: k.id }, '삭제했습니다.')}
+                  onClick={() =>
+                    void confirmBox('이 숏폼 연결을 삭제할까요?\nTikTok 원본은 그대로입니다.', '삭제', true).then(
+                      (ok) => void (ok && run('remove', { id: k.id }, '삭제했습니다.')),
+                    )
+                  }
                 >
                   <Trash2 size={16} />
                 </button>

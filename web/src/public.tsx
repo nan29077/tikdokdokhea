@@ -1,4 +1,5 @@
-import { useEffect, useState, useRef, type CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
+import { useSlidePaging } from './useSlidePaging'
 import {
   ArrowUpRight,
   ArrowRight,
@@ -19,7 +20,7 @@ import {
   Camera,
   Sparkles,
 } from 'lucide-react'
-import { apply, floors, themes, titles, docs, type Row, type PublicData } from './catalog'
+import { apply, floors, themes, titles, docs, type PublicData } from './catalog'
 import { Guide } from './guide'
 import {
   buildingFinish,
@@ -150,38 +151,7 @@ const details = [
 ]
 export function Slides({ d, open }: Props) {
   const design = studioStyle(d.config)
-  const [active, set] = useState(0),
-    root = useRef<HTMLElement>(null)
-  const go = (i: number) => document.getElementById('slide' + i)?.scrollIntoView({ block: 'start' })
-  useEffect(() => {
-    const el = root.current!
-    const onscroll = () => {
-      const nodes = [...el.querySelectorAll('section')]
-      set(
-        Math.max(
-          0,
-          nodes.findLastIndex((node) => node.getBoundingClientRect().top < el.clientHeight * 0.46),
-        ),
-      )
-    }
-    const key = (e: KeyboardEvent) => {
-      if (document.querySelector('dialog[open]')) return
-      const delta: Row = { ArrowDown: 1, ArrowUp: -1, PageDown: 1, PageUp: -1, Home: -9, End: 9 }
-      if (e.key in delta) {
-        e.preventDefault()
-        go(Math.min(8, Math.max(0, active + delta[e.key])))
-      }
-    }
-    el.addEventListener('scroll', onscroll)
-    window.addEventListener('keydown', key)
-    return () => {
-      el.removeEventListener('scroll', onscroll)
-      window.removeEventListener('keydown', key)
-    }
-  }, [active])
-  useEffect(() => {
-    if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView()
-  }, [])
+  const { active, root, go } = useSlidePaging()
   return (
     <>
       <main className="slides" ref={root}>

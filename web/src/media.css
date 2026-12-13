@@ -149,13 +149,9 @@
   .links .hamb svg {
     width: 21px;
   }
-  .slides {
-    scroll-snap-type: y proximity;
-  }
   .slide {
     align-items: flex-end;
-    padding: max(18svh, 92px) 6vw 128px;
-    min-height: 100svh;
+    padding: calc(var(--bar) + 12px) 6vw 128px;
   }
   .slide picture {
     mask-image: linear-gradient(black 64%, transparent);
@@ -269,8 +265,7 @@
     font-size: 13px;
   }
   .n8 {
-    padding-top: 90px;
-    padding-bottom: 178px;
+    padding-bottom: 166px;
   }
   .n8 .copy .schedule,
   .n8 .copy .recruit,
@@ -280,8 +275,9 @@
   .n8:after {
     background: linear-gradient(transparent 10%, #05050a88 28%, #05050af5 66%);
   }
-  .n8 footer {
-    bottom: 123px;
+  .stage .slides .n8 footer {
+    bottom: 120px;
+    font-size: 12px;
   }
   .login {
     display: block;
@@ -563,6 +559,122 @@
   }
   .floorCard span {
     letter-spacing: -0.07em;
+  }
+}
+/* Keep the nine full-screen panels usable on short displays and in landscape. */
+@media (min-width: 761px) and (max-height: 760px), (max-height: 650px) {
+  .stage .slides .kicker {
+    margin-bottom: 9px;
+    padding-block: 0;
+  }
+  .slides .copy h1 {
+    font-size: min(6.5dvh, 7.8vw);
+  }
+  .slides .copy p,
+  .slides .copy p.detail {
+    font-size: clamp(13px, 2.25dvh, 16px);
+    margin-top: 8px;
+    line-height: 1.45;
+  }
+  .slides .copy :is(.stats, .recruit, .schedule, .explore) {
+    margin-top: 10px;
+  }
+  .stage .slides .copy .btn {
+    min-height: 40px;
+    padding-block: 8px;
+  }
+  .slides .stats b {
+    font-size: 24px;
+  }
+}
+@media (min-width: 761px) and (max-height: 760px) {
+  .slides .slide {
+    padding-block: calc(var(--bar) + 12px) 82px;
+  }
+  .slides .copy p,
+  .slides .copy p.detail {
+    max-width: min(60vw, 620px);
+  }
+}
+@media (min-width: 540px) and (max-height: 520px) {
+  .stage:has(.slides) {
+    --bar: 48px;
+  }
+  .slides .slide {
+    align-items: center;
+    padding: 54px 15vw 50px 5vw;
+  }
+  .slides .slide picture {
+    height: 100%;
+    top: 0;
+  }
+  .slides .slide:after {
+    background: linear-gradient(90deg, #05050af5, #05050aab 55%, transparent);
+  }
+  .slides .copy p,
+  .slides .copy p.detail {
+    max-width: min(77vw, 600px);
+  }
+  .slides .copy h1 br {
+    display: none;
+  }
+  .slides .copy h1 em {
+    margin-left: 0.22em;
+  }
+  .stage:not(.look1) .slides .n0 .copy h1 {
+    font-size: min(5vw, 7dvh);
+  }
+  .stage .slides .copy .recruit {
+    display: flex;
+    width: fit-content;
+  }
+  .stage .slides .copy .btn {
+    padding: 6px 8px;
+    font-size: 12px;
+    gap: 4px;
+    min-height: 34px;
+  }
+  .slides .stats {
+    justify-content: flex-start;
+    gap: 5vw;
+  }
+  .slides .copy :is(.stats, .recruit, .schedule, .explore) {
+    margin-top: 6px;
+  }
+  .slides .stats strong {
+    display: inline;
+    font-size: 12px;
+  }
+  .slides .stats b {
+    font-size: 18px;
+  }
+  .stage .slides .n8 footer,
+  .slides ~ .counter {
+    bottom: 4px;
+  }
+  .slides ~ .counter {
+    left: 5vw;
+  }
+  .slides ~ .counter span,
+  .slides ~ .scrollHint,
+  .slides .designAccent {
+    display: none;
+  }
+  .stage .slides ~ .rail {
+    top: 40%;
+    right: 1vw;
+    max-height: none;
+  }
+  .slides ~ .rail button {
+    min-height: 6dvh;
+  }
+  .slides ~ .rail .current:after {
+    height: 4dvh;
+    margin: 0;
+  }
+  .stage .slides ~ .actions {
+    flex-direction: row;
+    bottom: 10px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

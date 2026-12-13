@@ -1,0 +1,51 @@
+/* The first rendered screen (including login or retry) replaces the loader. */
+.dashboardLoader {
+  display: none;
+}
+#root:empty ~ .dashboardLoader {
+  --size: 84px;
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #fff;
+}
+.dashboardLoader img,
+.dashboardLoader::before {
+  grid-area: 1 / 1;
+  width: var(--size);
+  height: var(--size);
+}
+.dashboardLoader::before {
+  content: '';
+  border-radius: 50%;
+  box-shadow:
+    -12px 0 28px 4px #25f4ee33,
+    12px 0 28px 4px #ff285829;
+}
+.dashboardLoader img {
+  position: relative;
+}
+@media (max-width: 640px), (max-height: 500px) {
+  #root:empty ~ .dashboardLoader {
+    --size: 60px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dashboardLoader img {
+    animation: dashboardHeartbeat 1.25s ease-in-out infinite;
+  }
+  .dashboardLoader::before {
+    animation: dashboardGlow 1.25s ease-out infinite;
+  }
+}
+@keyframes dashboardHeartbeat {
+  0%, 28%, 55%, 100% { transform: scale(1); }
+  15% { transform: scale(1.15); }
+  40% { transform: scale(1.1); }
+}
+@keyframes dashboardGlow {
+  0%, 55%, 100% { opacity: 0.4; transform: scale(1); }
+  15%, 40% { opacity: 1; transform: scale(1.15); }
+}

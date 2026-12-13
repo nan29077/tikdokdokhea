@@ -81,9 +81,28 @@ try {
       await page.fill('dialog [name="' + key + '"]', val)
     await page.fill('dialog [name=contact]', '00000000000')
     await page.check('dialog input[type=checkbox]')
-    await page.click('dialog form button')
+    await page.click('dialog form button.submit')
     await locator(k === '문의하기' ? '.chatHistory .mine' : '.done').waitFor()
     await close()
+  }
+  // 회원가입 페이지: 이메일 가입 → 신청 정보 → 완료. 끝나면 로그아웃해 다음 검사를 이어 갑니다.
+  async function signup(kind, fields, choices = {}) {
+    await goto('/signup?type=' + kind, '.joinMethod')
+    assert.match(await page.locator('.joinMethod .social').first().textContent(), /TikTok/)
+    await page.fill('.joinMethod [name=email]', kind + '-' + Date.now() + '@example.com')
+    await page.fill('.joinMethod [name=password]', 'test1234')
+    await page.fill('.joinMethod [name=confirm]', 'test1234')
+    await page.getByRole('button', { name: /다음/ }).click()
+    await locator('.methodLine').waitFor()
+    for (const [key, val] of Object.entries(fields)) await page.fill('form [name="' + key + '"]', val)
+    for (const [label, names] of Object.entries(choices))
+      for (const name of names)
+        await page.locator('.field', { hasText: label }).getByRole('button', { name, exact: true }).click()
+    await page.fill('form [name=contact]', '00000000000')
+    await page.check('form label.check input')
+    await page.getByRole('button', { name: /회원가입 완료하기/ }).click()
+    await locator('.done').waitFor()
+    await post('logout', {})
   }
   async function checkLogo() {
     await page.waitForFunction(() => {
@@ -115,6 +134,35 @@ try {
     await goto('/', '.slides')
     await checkLogo()
     assert.equal(await page.locator('.rail button').count(), 9)
+    const onSlide = (index) =>
+      page.waitForFunction((i) => {
+        const slide = document.querySelector('#slide' + i)
+        return (
+          document.querySelectorAll('.rail button')[i].matches('.current') &&
+          Math.abs(slide.getBoundingClientRect().top) < 1 &&
+          slide.clientHeight === innerHeight
+        )
+      }, index)
+    if (mobile) {
+      const input = await page.context().newCDPSession(page)
+      for (const [from, to, index] of [[640, 100, 1], [100, 640, 0]]) {
+        await input.send('Input.dispatchTouchEvent', {
+          type: 'touchStart', touchPoints: [{ x: 160, y: from }],
+        })
+        await input.send('Input.dispatchTouchEvent', {
+          type: 'touchMove', touchPoints: [{ x: 160, y: to }],
+        })
+        await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        await onSlide(index)
+      }
+      await input.detach()
+    } else {
+      await page.mouse.move(720, 440)
+      for (const delta of [2400, 420, 125, 25]) await page.mouse.wheel(0, delta)
+      await onSlide(1)
+      await page.mouse.wheel(0, -1800)
+      await onSlide(0)
+    }
     assert.equal(await page.locator('header nav a').count(), 8)
     const menus = await page.locator('header nav a').allTextContents()
     const menuUrls = await page
@@ -134,19 +182,13 @@ try {
     await page.locator('.faqBot strong').waitFor()
     await close()
     await widthCheck()
-    await form('브랜드 입점 신청', {
-      company: '테스트',
-      manager: 'test',
-      quantity: '10',
-      link: 'https://example.com',
-    })
-    await form('MCN·에이전시 제휴 신청', {
-      company: '제휴',
-      manager: 'test',
-      size: '10',
-      channel: '@test',
-    })
-    await form('크리에이터 참여 신청', { handle: '@test', field: '뷰티', experience: '처음' })
+    // 로그인하지 않은 방문자의 파트너 신청 버튼은 회원가입 페이지로 이동합니다.
+    await button('브랜드 입점 신청').click()
+    await page.waitForURL(/\/signup\?type=brand/)
+    await signup('brand', { company: '테스트', manager: 'test', quantity: '10', link: 'https://example.com' })
+    await signup('agency', { company: '제휴', manager: 'test', size: '10', channel: '@test' })
+    await signup('creator', { handle: '@test' }, { '활동 분야': ['뷰티'], '라이브 경험': ['처음이에요'] })
+    await goto('/', '.slides')
     await page.keyboard.press('End')
     await page.waitForFunction(
       () => document.querySelector('.current')?.textContent === '라이브 스튜디오',
@@ -279,6 +321,35 @@ try {
   }
   for (const name of ['브랜드', '에이전시', '틱톡 크리에이터', '최고 관리자']) {
     await demo(name)
+    if (name === '브랜드') {
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: 844 })
+        const gate = Promise.withResolvers()
+        const endpoint = root + '/api/dashboard'
+        await page.route(endpoint, async (route) => {
+          await gate.promise
+          await route.continue()
+        }, { times: 1 })
+        const pending = page.waitForRequest(endpoint)
+        await page.goto(root + '/dashboard', { waitUntil: 'domcontentloaded' })
+        await pending
+        const icon = page.locator('.dashboardLoader img')
+        try {
+          await icon.waitFor()
+          await icon.evaluate((img) => img.decode())
+          const box = await icon.boundingBox()
+          assert.equal(box.width, width === 390 ? 60 : 84)
+          assert.equal(box.x + box.width / 2, width / 2)
+          assert.equal(box.y + box.height / 2, 422)
+          assert.equal(await page.locator('body').innerText(), '')
+          assert.equal(await icon.evaluate((img) => img.getAnimations().length), 0)
+        } finally {
+          gate.resolve()
+        }
+        await locator('.metrics').waitFor()
+        await icon.waitFor({ state: 'hidden' })
+      }
+    }
     for (const width of [1280, 360]) {
       await page.setViewportSize({ width, height: 390 })
       if (width === 360) {
@@ -307,12 +378,22 @@ try {
     }
     if (name !== '최고 관리자') await post('action/publish', {}, 403)
     if (name === '틱톡 크리에이터') {
-      await page.click('.avatars button:nth-child(20)')
+      // 캐릭터 목록 없이 배정 이미지와 직접 올린 이미지만 씁니다.
+      assert.equal(await page.locator('.avatars').count(), 0)
+      await page.setInputFiles('.uploadButton input', {
+        name: 'me.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDK+mmyAAAAABJRU5ErkJggg==',
+          'base64',
+        ),
+      })
+      await page.waitForSelector('.profilePhoto img[src^="/uploads/"]')
       await button('프로필 저장').click()
-      await page.waitForSelector('.identity img[src="/img/a20.webp"]', { state: 'attached' })
+      await page.waitForSelector('.identity img[src^="/uploads/"]', { state: 'attached' })
       await post('logout', {})
       await demo(name)
-      assert.match(await page.getAttribute('.identity img', 'src'), /a20.webp/)
+      assert.match(await page.getAttribute('.identity img', 'src'), /^\/uploads\//)
     }
     console.log('role pages passed', name)
   }
@@ -375,7 +456,10 @@ try {
     for (const status of ['배송 중', '배송 완료', '확정', '반품']) {
       const settle = status === '확정'
       await record.getByRole('button', { name: settle ? '수수료 확정' : '배송·반품 처리' }).click()
-      if (!settle) await page.selectOption('dialog select[name=status]', status)
+      if (!settle) {
+        await page.locator('dialog .picker:has([name=status]) .pickerButton').click()
+        await page.getByRole('option', { name: status, exact: true }).click()
+      }
       await button('확인').click()
       await page.waitForSelector('dialog', { state: 'detached' })
       const item = (await dashboard()).items.find((x) => x.external === order)
@@ -426,8 +510,9 @@ try {
   await locator('.toast').waitFor()
   assert.equal((await dashboard()).draft.theme, 15)
   assert.equal((await dashboard()).draft.studioEdits[9].heading, '나의 라이브|시작하는 날')
-  await button('게시').click()
-  await page.waitForSelector('[aria-label="게시 이력"] option:nth-child(3)', { state: 'attached' })
+  // 게시하면 화면을 새로 불러오고, 게시 이력은 앱 선택창으로 고릅니다.
+  await Promise.all([page.waitForEvent('load'), button('게시').click()])
+  assert.ok((await dashboard()).history.length >= 2)
   await goto('/', '.tower')
   assert.equal(await page.getAttribute('.land', 'src'), '/img/t15.webp')
   await post('action/restore', { id: 1 })

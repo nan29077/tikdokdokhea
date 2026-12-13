@@ -10,8 +10,12 @@ import {
   CheckCircle,
   ChevronDown,
   ArrowRight,
+  Store,
+  Users,
+  Video,
 } from 'lucide-react'
 import { api, Logo, Modal, labels } from './shared'
+import { Chips, Picker, noticeBox } from './ui'
 import { apply, roles, docs, themes, type PublicData, type Row } from './catalog'
 import { navigation, pages, pageHref, studioStyle } from './studio'
 import type { Selection } from './Player'
@@ -19,17 +23,43 @@ import { Help } from './Support'
 import { Slides, Tower, Floor, Live, Recruit } from './public'
 import '@fontsource-variable/noto-sans-kr'
 import './style.css'
+import './referral.css'
 const Dashboard = lazy(() => import('./dashboard'))
 const path = location.pathname
+// MCN·에이전시 가입 링크(/signup?join=코드)는 크리에이터 회원가입을 열고 코드를 고정합니다.
+const joinCode = (new URLSearchParams(location.search).get('join') || '').trim().toUpperCase()
+// 예전 주소(/?join=, /?apply=)는 회원가입 페이지로 옮깁니다.
+const applyKind = new URLSearchParams(location.search).get('apply') || ''
+if (path !== '/signup' && (joinCode || Object.keys(apply).includes(applyKind)))
+  location.replace(
+    joinCode ? '/signup?type=creator&join=' + encodeURIComponent(joinCode) : '/signup?type=' + applyKind,
+  )
 const query = new URLSearchParams(location.search)
 export async function logout() {
   await api('logout', {})
   location.assign('/')
 }
-function Login({ data: d }: { data: PublicData }) {
-  const [msg, set] = useState(
-    query.has('error') ? '계정 인증에 실패했습니다. 기존 연동을 확인해 주세요.' : '',
+const providerList = [
+  ['tiktok', 'TikTok', '♪'],
+  ['kakao', '카카오', '●'],
+  ['naver', '네이버', 'N'],
+  ['google', 'Google', 'G'],
+] as const
+// 소셜 버튼. 로그인과 회원가입 모두 TikTok을 맨 위에 둡니다.
+function Socials({ verb, onPick }: { verb: string; onPick: (p: string, name: string) => void }) {
+  return (
+    <div className="socials">
+      {providerList.map(([p, s, mark], i) => (
+        <button type="button" key={p} className={'social provider' + i} onClick={() => onPick(p, s)}>
+          <b>{mark}</b>
+          {s}
+          {i === 1 || i === 2 ? '로' : '으로'} {verb}
+        </button>
+      ))}
+    </div>
   )
+}
+function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
     <main className="login">
       <div className="loginArt">
@@ -45,51 +75,7 @@ function Login({ data: d }: { data: PublicData }) {
       </div>
       <div className="loginPanel">
         <Logo />
-        <h2>로그인</h2>
-        {['TikTok', '카카오', '네이버', 'Google'].map((s, i) => {
-          const p = ['tiktok', 'kakao', 'naver', 'google'][i]
-          return (
-            <button
-              key={s}
-              className={'social provider' + i}
-              onClick={() =>
-                d.providers.includes(p)
-                  ? location.assign('/auth/' + p)
-                  : set(
-                      s +
-                        ' 로그인 설정 대기 중입니다.' +
-                        (d.demo ? ' 아래에서 역할을 선택해 체험해 보세요.' : ''),
-                    )
-              }
-            >
-              <b>{['♪', '●', 'N', 'G'][i]}</b>
-              {s}
-              {i === 1 || i === 2 ? '로' : '으로'} 계속하기
-            </button>
-          )
-        })}
-        <p role="status">{msg}</p>
-        {d.demo && (
-          <>
-            <h3>역할별 대시보드 체험</h3>
-            <div className="demos">
-              {Object.entries(roles)
-                .slice(0, 4)
-                .map(([r, name]) => (
-                  <button
-                    key={r}
-                    onClick={async () => {
-                      await api('demo', { role: r })
-                      location.assign('/dashboard')
-                    }}
-                  >
-                    {name} 체험 <ArrowUpRight size={15} />
-                  </button>
-                ))}
-            </div>
-            <p>시연 전용 공간입니다. 실제 개인정보는 입력하지 마세요.</p>
-          </>
-        )}
+        {children}
         <a href="/" className="back">
           메인으로 돌아가기
         </a>
@@ -97,37 +83,281 @@ function Login({ data: d }: { data: PublicData }) {
     </main>
   )
 }
+const signupTypes = [
+  ['creator', Video, '크리에이터', '라이브·숏폼으로 제휴 상품 판매 · MCN 추천 코드 입력 가능'],
+  ['brand', Store, '브랜드', '상품 입점과 크리에이터 라이브 판매'],
+  ['agency', Users, 'MCN·에이전시', '소속 크리에이터 관리와 추천 가입 링크 발급'],
+] as const
+function Login({ data: d }: { data: PublicData }) {
+  const [msg, set] = useState(
+    query.has('error') ? '계정 인증에 실패했습니다. 기존 연동을 확인해 주세요.' : '',
+  )
+  const [busy, wait] = useState(false)
+  return (
+    <AuthLayout>
+      <h2>로그인</h2>
+      <Socials
+        verb="계속하기"
+        onPick={(p, s) =>
+          d.providers.includes(p)
+            ? location.assign('/auth/' + p)
+            : set(s + ' 로그인 설정 대기 중입니다.' + (d.demo ? ' 이메일로 로그인하거나 아래에서 역할을 선택해 체험해 보세요.' : ' 이메일로 로그인해 주세요.'))
+        }
+      />
+      <div className="or">
+        <span>또는 이메일로 로그인</span>
+      </div>
+      <form
+        className="emailLogin"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          wait(true)
+          try {
+            await api('login/email', Object.fromEntries(new FormData(e.currentTarget)))
+            location.assign('/dashboard')
+          } catch (err) {
+            set(String(err).replace(/^Error: /, ''))
+          } finally {
+            wait(false)
+          }
+        }}
+      >
+        <input name="email" type="email" required autoComplete="email" placeholder="이메일" aria-label="이메일" />
+        <input name="password" type="password" required autoComplete="current-password" placeholder="비밀번호" aria-label="비밀번호" />
+        <button className="btn primary" disabled={busy}>
+          이메일로 로그인
+        </button>
+      </form>
+      <p role="status">{msg}</p>
+      <section className="signup" aria-labelledby="signup-title">
+        <h3 id="signup-title">회원가입</h3>
+        <p>가입 유형을 고르면 회원가입 페이지로 이동합니다. TikTok 등 간편 가입과 이메일 가입을 모두 쓸 수 있어요.</p>
+        <div>
+          {signupTypes.map(([k, Icon, title, desc]) => (
+            <a key={k} href={'/signup?type=' + k} className={'signup-' + k}>
+              <Icon size={20} />
+              <span>
+                <strong>{title} 회원가입</strong>
+                <small>{desc}</small>
+              </span>
+              <ArrowRight size={16} />
+            </a>
+          ))}
+        </div>
+      </section>
+      {d.demo && (
+        <>
+          <h3>역할별 대시보드 체험</h3>
+          <div className="demos">
+            {Object.entries(roles)
+              .slice(0, 4)
+              .map(([r, name]) => (
+                <button
+                  key={r}
+                  onClick={async () => {
+                    await api('demo', { role: r })
+                    location.assign('/dashboard')
+                  }}
+                >
+                  {name} 체험 <ArrowUpRight size={15} />
+                </button>
+              ))}
+          </div>
+          <p>시연 전용 공간입니다. 실제 개인정보는 입력하지 마세요.</p>
+        </>
+      )}
+    </AuthLayout>
+  )
+}
+// 회원가입 페이지: 유형 선택 → 가입 방법(TikTok 등 간편 가입 또는 이메일) → 신청 정보
+function Signup({ data: d }: { data: PublicData }) {
+  const requested = query.get('type') || ''
+  const [kind, choose] = useState(joinCode ? 'creator' : Object.keys(apply).includes(requested) ? requested : 'creator')
+  return (
+    <AuthLayout>
+      <h2>회원가입</h2>
+      {!joinCode && (
+        <div className="typeTabs" role="tablist" aria-label="가입 유형">
+          {signupTypes.map(([k, Icon, title]) => (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={kind === k}
+              onClick={() => {
+                choose(k)
+                history.replaceState(null, '', '/signup?type=' + k)
+              }}
+            >
+              <Icon size={17} />
+              {title}
+            </button>
+          ))}
+        </div>
+      )}
+      <p className="typeDesc">{signupTypes.find(([k]) => k === kind)?.[3]}</p>
+      <Form key={kind} d={d} kind={kind} join={kind === 'creator' ? joinCode : ''} signup />
+      <p className="toLogin">
+        이미 계정이 있으신가요? <a href="/login">로그인</a>
+      </p>
+    </AuthLayout>
+  )
+}
+// 크리에이터 신청서의 선택 항목: MCN·에이전시 추천 코드.
+// 코드를 입력하면 바로 어느 MCN인지 확인하고, 가입 링크로 들어오면 코드를 잠가 수정할 수 없게 합니다.
+function Referral({ join }: { join: string }) {
+  const [code, type] = useState(join),
+    [found, setFound] = useState<Row>(),
+    [checked, setChecked] = useState(false)
+  useEffect(() => {
+    const value = code.trim().toUpperCase()
+    setFound(undefined)
+    setChecked(false)
+    if (!/^[A-Z0-9]{4,12}$/.test(value)) return
+    const timer = setTimeout(() => {
+      fetch('/api/referral?code=' + encodeURIComponent(value))
+        .then((r) => r.json())
+        .then((x) => {
+          setFound(x.id ? x : undefined)
+          setChecked(true)
+        })
+        .catch(() => setChecked(true))
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [code])
+  const locked = !!join && !!found
+  return (
+    <fieldset className={'referral' + (locked ? ' locked' : '')}>
+      <legend>{locked ? '추천 MCN·에이전시' : 'MCN·에이전시 추천 코드 (선택)'}</legend>
+      <label>
+        추천 코드
+        <input
+          name="code"
+          value={code}
+          readOnly={locked}
+          aria-readonly={locked || undefined}
+          maxLength={12}
+          autoCapitalize="characters"
+          placeholder="소속 MCN·에이전시에서 받은 코드"
+          onChange={(e) => type(e.target.value.toUpperCase())}
+        />
+      </label>
+      {found ? (
+        <small className="referralOk">
+          {found.name} · 승인되면 이 MCN·에이전시 소속으로 등록됩니다.
+          {locked && ' 가입 링크에 적용된 코드라 바꿀 수 없습니다.'}
+        </small>
+      ) : checked ? (
+        <small className="referralBad">확인되지 않는 코드입니다. 코드를 다시 확인하거나 비워 두세요.</small>
+      ) : (
+        <small>소속이 없다면 비워 두셔도 됩니다.</small>
+      )}
+    </fieldset>
+  )
+}
+const fieldChoices: Record<string, string[]> = {
+  field: ['뷰티', '패션', '푸드', '리빙·인테리어', '육아·키즈', '테크·가전', '건강·운동', '여행', '반려동물', '게임·엔터'],
+  experience: ['처음이에요', '1년 미만', '1~3년', '3년 이상'],
+}
+type Method = { kind: 'email'; email: string; password: string } | { kind: 'social'; provider: string; name: string }
 function Form({
   kind,
   d,
   onTicket,
+  join = '',
+  signup = false,
 }: {
   kind: string
   d: PublicData
   onTicket?: (id: number) => void
+  join?: string
+  signup?: boolean
 }) {
-  const [done, setDone] = useState(0),
+  const [done, setDone] = useState<{ id: number; account?: boolean }>(),
     [error, setError] = useState(''),
-    [busy, setBusy] = useState(false)
+    [busy, setBusy] = useState(false),
+    [method, setMethod] = useState<Method>()
   const ask = kind === '문의'
+  const needAccount = signup && !d.user && !ask
   if (done)
     return (
       <div className="done">
         <CheckCircle size={48} />
-        <h2>접수가 완료되었습니다</h2>
-        <p>접수 번호 #{done} · 입력한 연락처로 안내해 드릴게요.</p>
-        {!ask && !d.user && (
-          <>
-            <p>
-              {d.demo
-                ? '최고 관리자 체험에서 접수를 확인하세요.'
-                : '이 브라우저에서 7일 이내 로그인해 신청을 계정과 연결하세요.'}
-            </p>
-            <a className="btn primary" href="/login">
-              로그인
-            </a>
-          </>
+        <h2>{done.account ? '회원가입이 완료되었습니다' : '접수가 완료되었습니다'}</h2>
+        <p>
+          접수 번호 #{done.id} ·{' '}
+          {done.account ? '관리자가 승인하면 대시보드를 바로 이용할 수 있어요.' : '입력한 연락처로 안내해 드릴게요.'}
+        </p>
+        {done.account ? (
+          <a className="btn primary" href="/dashboard">
+            내 계정 보기
+          </a>
+        ) : (
+          !ask &&
+          !d.user && (
+            <>
+              <p>
+                {d.demo
+                  ? '최고 관리자 체험에서 접수를 확인하세요.'
+                  : '이 브라우저에서 7일 이내 로그인해 신청을 계정과 연결하세요.'}
+              </p>
+              <a className="btn primary" href="/login">
+                로그인
+              </a>
+            </>
+          )
         )}
+      </div>
+    )
+  // 1단계: 가입 방법 고르기
+  if (needAccount && !method)
+    return (
+      <div className="stack joinMethod">
+        <h3>가입 방법</h3>
+        <Socials
+          verb="가입하기"
+          onPick={(p, name) =>
+            d.providers.includes(p)
+              ? setMethod({ kind: 'social', provider: p, name })
+              : void noticeBox(name + ' 간편 가입은 설정 대기 중입니다.\n이메일로 가입해 주세요.')
+          }
+        />
+        <div className="or">
+          <span>또는 이메일로 가입</span>
+        </div>
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            e.preventDefault()
+            const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>
+            const problem =
+              f.password.length < 8 || !/[A-Za-z]/.test(f.password) || !/\d/.test(f.password)
+                ? '비밀번호는 영문과 숫자를 포함해 8자 이상 입력해 주세요.'
+                : f.password !== f.confirm
+                  ? '비밀번호 확인이 일치하지 않습니다.'
+                  : ''
+            setError(problem)
+            if (!problem) setMethod({ kind: 'email', email: f.email.trim(), password: f.password })
+          }}
+        >
+          <label>
+            이메일
+            <input name="email" type="email" required autoComplete="email" maxLength={120} placeholder="name@example.com" />
+          </label>
+          <label>
+            비밀번호
+            <input name="password" type="password" required autoComplete="new-password" minLength={8} maxLength={72} placeholder="영문·숫자 포함 8자 이상" />
+          </label>
+          <label>
+            비밀번호 확인
+            <input name="confirm" type="password" required autoComplete="new-password" maxLength={72} />
+          </label>
+          {error && <p role="alert">{error}</p>}
+          <button className="btn primary">
+            다음 · 신청 정보 입력
+            <ArrowRight size={18} />
+          </button>
+        </form>
       </div>
     )
   const fields: Record<string, string[]> = {
@@ -145,19 +375,33 @@ function Form({
         try {
           const r = await api('apply', {
             ...Object.fromEntries(new FormData(e.currentTarget)),
+            ...(method?.kind === 'email' ? { email: method.email, password: method.password } : {}),
             kind,
             consent: true,
           })
+          if (method?.kind === 'social') {
+            // 신청서를 이 브라우저에 연결해 두고 소셜 계정 인증으로 이동합니다.
+            location.assign('/auth/' + method.provider)
+            return
+          }
           if (onTicket) onTicket(r.id)
-          else setDone(r.id)
+          else setDone({ id: r.id, account: r.account })
         } catch (e) {
-          setError(String(e))
+          setError(String(e).replace(/^Error: /, ''))
         } finally {
           setBusy(false)
         }
       }}
     >
-      {!ask && (
+      {method && (
+        <p className="methodLine">
+          가입 방법 · {method.kind === 'email' ? '이메일 ' + method.email : method.name + ' 간편 가입'}{' '}
+          <button type="button" onClick={() => setMethod(undefined)}>
+            변경
+          </button>
+        </p>
+      )}
+      {!ask && !signup && (
         <img
           className="formBanner"
           src={'/img/s' + ({ brand: 3, agency: 4, creator: 5 } as Row)[kind] + '-m.webp'}
@@ -165,38 +409,48 @@ function Form({
         />
       )}
       {d.demo && <small>시연 전용 · 실제 개인정보는 입력하지 마세요.</small>}
-      {fields[kind].map((k) => (
-        <label key={k}>
-          {labels[k]}
-          {k === 'category' ? (
-            <select name={k}>
-              {['서비스 이용', '입점·제휴', '배송·반품', '기타'].map((o) => (
-                <option key={o}>{o}</option>
-              ))}
-            </select>
-          ) : k === 'message' ? (
-            <textarea name={k} maxLength={2500} required />
-          ) : (
-            <input
-              name={k}
-              required
-              minLength={k === 'contact' ? 5 : 1}
-              maxLength={200}
-              placeholder={
-                k === 'link'
-                  ? 'https://'
-                  : k === 'contact'
-                    ? '전화번호 또는 이메일'
-                    : k === 'handle'
-                      ? '@아이디'
-                      : ''
-              }
-              type={k === 'link' ? 'url' : ['quantity', 'size'].includes(k) ? 'number' : 'text'}
-              min={1}
-            />
-          )}
-        </label>
-      ))}
+      {fields[kind].map((k) =>
+        k === 'category' ? (
+          <div key={k} className="field">
+            <span>{labels[k]}</span>
+            <Picker name={k} required label={labels[k]} options={['서비스 이용', '입점·제휴', '배송·반품', '기타']} />
+          </div>
+        ) : fieldChoices[k] ? (
+          <div key={k} className="field">
+            <span>
+              {labels[k]}
+              {k === 'field' && <small> · 여러 개 선택 가능</small>}
+            </span>
+            <Chips name={k} required label={labels[k]} options={fieldChoices[k]} multiple={k === 'field'} />
+          </div>
+        ) : (
+          <label key={k}>
+            {labels[k]}
+            {k === 'message' ? (
+              <textarea name={k} maxLength={2500} required />
+            ) : (
+              <input
+                name={k}
+                required
+                minLength={k === 'contact' ? 5 : 1}
+                maxLength={200}
+                placeholder={
+                  k === 'link'
+                    ? 'https://'
+                    : k === 'contact'
+                      ? '전화번호 또는 이메일'
+                      : k === 'handle'
+                        ? '@아이디'
+                        : ''
+                }
+                type={k === 'link' ? 'url' : ['quantity', 'size'].includes(k) ? 'number' : 'text'}
+                min={1}
+              />
+            )}
+          </label>
+        ),
+      )}
+      {kind === 'creator' && <Referral join={join} />}
       <details>
         <summary>개인정보 수집·이용 안내</summary>
         <p>{d.config.docs[1]}</p>
@@ -206,8 +460,14 @@ function Form({
         개인정보 수집 및 이용에 동의합니다 (필수)
       </label>
       {error && <p role="alert">{error}</p>}
-      <button className="btn primary" disabled={busy}>
-        {ask ? '문의 접수하기' : '신청서 제출하기'}
+      <button className="btn primary submit" disabled={busy}>
+        {ask
+          ? '문의 접수하기'
+          : method?.kind === 'email'
+            ? '회원가입 완료하기'
+            : method?.kind === 'social'
+              ? method.name + '으로 가입 계속하기'
+              : '신청서 제출하기'}
         <ArrowRight size={18} />
       </button>
     </form>
@@ -278,6 +538,11 @@ function App({ data: original }: { data: PublicData }) {
   const [, , ink, bg] = themes[c.theme - 1]
   const design = studioStyle(c)
   const open = (p: string, selection?: Selection) => {
+    // 로그인하지 않은 방문자의 파트너 신청은 회원가입 페이지에서 진행합니다.
+    if (!d.user && Object.keys(apply).includes(p)) {
+      location.assign('/signup?type=' + p)
+      return
+    }
     toggle(false)
     select(selection)
     set(p)
@@ -288,6 +553,7 @@ function App({ data: original }: { data: PublicData }) {
     </a>
   ))
   const u = d.user
+  if (path === '/signup') return <Signup data={d} />
   if (path === '/login' || (path === '/dashboard' && !u)) return <Login data={d} />
   if (path === '/dashboard' && u) {
     if (u.role === 'guest')
@@ -305,7 +571,7 @@ function App({ data: original }: { data: PublicData }) {
         </div>
       )
     return (
-      <Suspense fallback="운영 정보를 불러오는 중…">
+      <Suspense fallback={null}>
         <Dashboard d={d} />
       </Suspense>
     )

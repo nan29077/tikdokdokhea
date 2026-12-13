@@ -51,6 +51,28 @@ CREATE TABLE IF NOT EXISTS settlement_log(id INTEGER PRIMARY KEY,item INTEGER RE
 CREATE TABLE IF NOT EXISTS shop_scopes(shop INTEGER PRIMARY KEY REFERENCES shops,market TEXT,grants TEXT,updated TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS sync(id INTEGER PRIMARY KEY,status TEXT,updated TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE VIEW IF NOT EXISTS current_skus AS SELECT s.*,t.id term,t.price,t.cost,t.rate FROM skus s JOIN terms t ON t.id=(SELECT max(id) FROM terms WHERE sku=s.id);`)
+// MCN·에이전시 추천 코드. 기존 DB에는 열을 추가하고 시연 MCN에 기본 코드를 줍니다.
+if (!one("SELECT 1 FROM pragma_table_info('users') WHERE name='code'")) {
+  db.exec('ALTER TABLE users ADD COLUMN code TEXT')
+  if (demo) run("UPDATE users SET code='BRICKS' WHERE id=2 AND role='agency'")
+}
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_code ON users(code)')
+// 이메일 회원가입: 이메일은 소문자로 저장하고 비밀번호는 scrypt 해시만 보관합니다.
+if (!one("SELECT 1 FROM pragma_table_info('users') WHERE name='email'")) {
+  db.exec('ALTER TABLE users ADD COLUMN email TEXT')
+  db.exec('ALTER TABLE users ADD COLUMN password TEXT')
+}
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email)')
+// 헷갈리는 글자(0·O·1·I)를 뺀 6자리 추천 코드
+export function newCode() {
+  for (;;) {
+    const code = Array.from(randomBytes(6), (n) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n % 32]).join('')
+    if (!one('SELECT 1 FROM users WHERE code=?', code)) return code
+  }
+}
+// 승인된 MCN·에이전시에는 추천 코드가 항상 있도록 채웁니다.
+for (const { id } of rows("SELECT id FROM users WHERE role='agency' AND code IS NULL"))
+  run('UPDATE users SET code=? WHERE id=?', newCode(), id)
 if (!one('SELECT id FROM revisions'))
   transaction(() => {
     run('INSERT INTO revisions(settings,draft) VALUES(?,0)', JSON.stringify(initial))
@@ -61,7 +83,7 @@ if (!one('SELECT id FROM revisions'))
     account('하린', 'creator')
     account('로지랩', 'brand')
     account('윤슬', 'creator')
-    db.exec(`UPDATE users SET agency=2 WHERE id=3; UPDATE users SET visible=1,bio='일상의 빛을 담는 컬러 코스메틱' WHERE id=4;
+    db.exec(`UPDATE users SET agency=2 WHERE id=3; UPDATE users SET code='BRICKS' WHERE id=2; UPDATE users SET visible=1,bio='일상의 빛을 담는 컬러 코스메틱' WHERE id=4;
 INSERT INTO products VALUES(1,1,4,'로지 글로우 립 틴트','/img/product.webp','','P-01','수분 광택 립 틴트 · 4g','승인',1);
 INSERT INTO skus VALUES(1,1,'01 로즈',96,'R01'),(2,1,'02 코랄',59,'C02');
 INSERT INTO terms(sku,cost,price,rate) VALUES(1,9000,19000,12),(2,9000,19000,12);

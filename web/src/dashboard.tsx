@@ -30,6 +30,8 @@ import { TikTokPanel } from './tiktok'
 import './dashboard.css'
 import './navigation.css'
 import './dashboard-mobile.css'
+import './referral.css'
+import { Picker, noticeBox } from './ui'
 const pages: Record<string, [string, typeof Menu]> = {
   home: ['운영 현황', LayoutDashboard],
   apply: ['모집 신청', ClipboardList],
@@ -47,12 +49,44 @@ const pages: Record<string, [string, typeof Menu]> = {
   logs: ['운영 이력', History],
   profile: ['프로필·계정 설정', UserCircle],
 }
-const nav: Record<string, string[]> = {
-  admin: Object.keys(pages).filter((k) => k !== 'team'),
-  brand: ['home', 'products', 'live', 'orders', 'money', 'profile'],
-  agency: ['home', 'team', 'training', 'offers', 'products', 'live', 'money', 'profile'],
-  creator: ['home', 'offers', 'products', 'training', 'live', 'money', 'connect', 'profile'],
+// 왼쪽 메뉴는 1차 그룹 제목 아래 2차 메뉴를 둡니다. 제목이 빈 그룹은 제목 없이 표시합니다.
+const groups: Record<string, [string, string[]][]> = {
+  admin: [
+    ['', ['home']],
+    ['접수·소통', ['apply', 'ask']],
+    ['파트너·제휴', ['people', 'offers', 'training']],
+    ['상품·방송', ['products', 'live']],
+    ['주문·정산', ['orders', 'money']],
+    ['연동·설정', ['connect', 'site', 'logs']],
+    ['내 계정', ['profile']],
+  ],
+  brand: [
+    ['', ['home']],
+    ['상품·방송', ['products', 'live']],
+    ['주문·정산', ['orders', 'money']],
+    ['내 계정', ['profile']],
+  ],
+  agency: [
+    ['', ['home']],
+    ['소속·제휴', ['team', 'offers', 'training']],
+    ['상품·방송', ['products', 'live']],
+    ['정산', ['money']],
+    ['내 계정', ['profile']],
+  ],
+  creator: [
+    ['', ['home']],
+    ['제휴', ['offers', 'training']],
+    ['상품·방송', ['products', 'live', 'connect']],
+    ['정산', ['money']],
+    ['내 계정', ['profile']],
+  ],
 }
+const nav: Record<string, string[]> = Object.fromEntries(
+  Object.entries(groups).map(([r, g]) => [r, g.flatMap(([, keys]) => keys)]),
+)
+// MCN과 크리에이터는 상품을 조회만 하므로 이름을 따로 씁니다.
+const pageName = (k: string, role: string) =>
+  k === 'products' && ['agency', 'creator'].includes(role) ? '제휴 상품' : pages[k][0]
 // 760px 이하 하단 탭. 역할별로 자주 쓰는 4개 메뉴만 둡니다.
 const tabs: Record<string, string[]> = {
   admin: ['home', 'apply', 'live', 'orders'],
@@ -107,23 +141,22 @@ function DialogForm({
           const optional = n.includes('선택')
           return t === 'image' ? (
             <ImageField key={k} value={img} label={n} onChange={set} />
+          ) : Array.isArray(t) ? (
+            <div key={k} className="field">
+              <span>{n}</span>
+              <Picker
+                name={k}
+                required
+                label={n}
+                options={t}
+                defaultValue={value === '' ? undefined : value}
+                placeholder="먼저 연결할 자료를 등록하세요"
+              />
+            </div>
           ) : (
             <label key={k} className={t === 'checkbox' ? 'check' : ''}>
               {n}
-              {Array.isArray(t) ? (
-                <select name={k} required defaultValue={value}>
-                  {!t.length && <option value="">먼저 연결할 자료를 등록하세요</option>}
-                  {t.map((o) =>
-                    Array.isArray(o) ? (
-                      <option key={o[0]} value={o[0]}>
-                        {o[1]}
-                      </option>
-                    ) : (
-                      <option key={o}>{o}</option>
-                    ),
-                  )}
-                </select>
-              ) : t === 'checkbox' ? (
+              {t === 'checkbox' ? (
                 <input name={k} type={t} defaultChecked={!!value} />
               ) : (
                 <input
@@ -176,12 +209,13 @@ function List({
           onChange={(e) => search(e.target.value)}
         />
         {!!opts.length && (
-          <select aria-label="필터" value={filter} onChange={(e) => choose(e.target.value)}>
-            <option value="">전체</option>
-            {opts.map((o) => (
-              <option key={o} value={o}>{(roles as Row)[o] || o}</option>
-            ))}
-          </select>
+          <Picker
+            className="compact listFilter"
+            label="필터"
+            value={filter}
+            onChange={choose}
+            options={[['', '전체'], ...opts.map((o): [string, string] => [o, (roles as Row)[o] || o])]}
+          />
         )}
         <small>{filtered.length}건</small>
       </div>
@@ -197,6 +231,70 @@ function List({
       {!filtered.length && <p className="noData">표시할 내역이 없습니다.</p>}
       {filtered.length > n && <button onClick={() => count(n + 10)}>더 보기</button>}
     </div>
+  )
+}
+// MCN·에이전시 가입 링크: 추천 코드가 고정된 크리에이터 신청 주소를 복사하거나 공유합니다.
+function JoinLink({ code, name }: { code?: string; name: string }) {
+  const [status, say] = useState('')
+  if (!code)
+    return (
+      <section className="joinLink">
+        <h3>크리에이터 가입 링크</h3>
+        <p>추천 코드가 아직 없습니다. 관리자 승인과 함께 자동으로 부여되며, 새로고침하면 가입 링크가 보입니다.</p>
+      </section>
+    )
+  const url = location.origin + '/signup?join=' + encodeURIComponent(code)
+  const text = name + '의 추천으로 틱+똑똑해 크리에이터에 참여하세요.'
+  const copy = async (done = '가입 링크를 복사했습니다.') => {
+    try {
+      await navigator.clipboard.writeText(url)
+      say(done)
+    } catch {
+      say('복사하지 못했습니다. 주소를 길게 눌러 직접 복사해 주세요.')
+    }
+  }
+  const native = async () => {
+    try {
+      await navigator.share({ title: '틱+똑똑해 크리에이터 가입', text, url })
+      return true
+    } catch (e) {
+      return e instanceof DOMException && e.name === 'AbortError'
+    }
+  }
+  return (
+    <section className="joinLink">
+      <h3>
+        <Link size={18} /> 크리에이터 가입 링크
+      </h3>
+      <p>
+        추천 코드 <span className="code">{code}</span> · 이 링크로 신청하면 코드가 고정되고, 승인과 함께 {name} 소속이 됩니다.
+      </p>
+      <input readOnly aria-label="가입 링크" value={url} onFocus={(e) => e.currentTarget.select()} />
+      <div className="shareButtons">
+        <button onClick={() => copy()}>링크 복사</button>
+        <button
+          className="kakao"
+          onClick={async () => {
+            // 카카오 앱 키 없이 쓰는 방식: 휴대폰은 공유 창에서 카카오톡을 고르고, PC는 링크를 복사해 붙여 넣습니다.
+            if (typeof navigator.share === 'function' && (await native())) return
+            await copy('링크를 복사했습니다. 카카오톡 대화방에 붙여 넣어 주세요.')
+          }}
+        >
+          카카오톡 공유
+        </button>
+        <a href={'https://twitter.com/intent/tweet?' + new URLSearchParams({ text, url })} target="_blank" rel="noopener noreferrer">
+          X
+        </a>
+        <a href={'https://www.facebook.com/sharer/sharer.php?' + new URLSearchParams({ u: url })} target="_blank" rel="noopener noreferrer">
+          페이스북
+        </a>
+        <a href={'https://band.us/plugin/share?' + new URLSearchParams({ body: text + ' ' + url, route: location.host })} target="_blank" rel="noopener noreferrer">
+          밴드
+        </a>
+        {typeof navigator.share === 'function' && <button onClick={native}>다른 앱으로 공유</button>}
+      </div>
+      <p role="status">{status}</p>
+    </section>
   )
 }
 // Demo only: switch to any approved account, including approved applicants and 윤슬.
@@ -229,32 +327,55 @@ function DemoAccounts({ u }: { u: Row }) {
 }
 function Profile({ u, run, demo }: { u: Row; run: (a: string, b: Row) => void; demo?: boolean }) {
   const [custom, set] = useState(u.custom || ''),
+    [uploading, upload] = useState(false),
     [name, rename] = useState(u.name),
     [bio, edit] = useState(u.bio || '')
   return (
     <section className="profile stack">
-      <div className="toolbar">
+      {/* 캐릭터 목록은 보여 주지 않고, 가입 때 배정된 기본 이미지와 직접 올린 이미지만 씁니다. */}
+      <div className="toolbar profilePhoto">
         <img src={avatar({ ...u, custom })} alt="프로필" />
-        <button onClick={() => set('')}>기본 이미지로 복원</button>
+        <div>
+          <label className="uploadButton">
+            {uploading ? '올리는 중…' : '내 이미지 올리기'}
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              disabled={uploading}
+              onChange={async (e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (!file) return
+                upload(true)
+                try {
+                  set((await api('upload', file)).url)
+                } catch (err) {
+                  void noticeBox(String(err).replace(/^Error: /, ''))
+                } finally {
+                  upload(false)
+                }
+              }}
+            />
+          </label>
+          {custom && (
+            <button type="button" onClick={() => set('')}>
+              기본 이미지로 복원
+            </button>
+          )}
+          <small>JPG·PNG·WebP, 5MB 이하. 저장을 눌러야 반영됩니다.</small>
+        </div>
       </div>
-      <div className="avatars">
-        {Array.from({ length: 50 }, (_, i) => '/img/a' + (i + 1) + '.webp').map((src, i) => (
-          <button key={src} onClick={() => set(src)}>
-            <img src={src} alt={'캐릭터 ' + (i + 1)} />
-          </button>
-        ))}
-      </div>
-      <ImageField label="직접 업로드" value={custom} onChange={set} />
       <label>
         표시 이름
-        <input value={name} onChange={(e) => rename(e.target.value)} />
+        <input value={name} maxLength={40} required onChange={(e) => rename(e.target.value)} />
       </label>
       <label>
         소개
         <textarea value={bio} onChange={(e) => edit(e.target.value)} />
       </label>
       {['brand','creator'].includes(u.role) && <p>수정 후 쇼룸에 다시 공개하려면 관리자 확인이 필요합니다.</p>}
-      <button className="solid" onClick={() => run('profile', { name, custom, bio })}>
+      {!name.trim() && <p role="alert">표시 이름을 입력해 주세요.</p>}
+      <button className="solid" disabled={!name.trim()} onClick={() => run('profile', { name, custom, bio })}>
         프로필 저장
       </button>
       {demo && <DemoAccounts u={u} />}
@@ -292,9 +413,10 @@ export default function Dashboard({ d }: { d: PublicData }) {
     const timer = setTimeout(() => notify(''), 3800)
     return () => clearTimeout(timer)
   }, [message])
-  if (!data) return <p>운영 정보를 불러오는 중…</p>
+  if (!data) return null
   const { items, products, skus, campaigns, lives, people, invites } = data as Record<string, Row[]>
   const run = async (a: string, b: Row) => {
+    if (a === 'order' && b.pick) [b.campaign, b.sku] = String(b.pick).split(':')
     if (a === 'scope') b.grants = ['상품', '재고', '주문', '배송', '정산', '제휴'].filter((k) => b[k])
     const result = await api(a === 'unlink' ? 'unlink' : 'action/' + a, b)
     if (['profile', 'publish', 'restore'].includes(a)) {
@@ -340,6 +462,21 @@ export default function Dashboard({ d }: { d: PublicData }) {
   const sales = items.reduce(
     (s, x) => s + (['취소', '반품'].includes(x.status) ? 0 : x.price * x.qty),
     0,
+  )
+  const byProduct = Object.values(
+    items.reduce((acc: Record<string, Row>, x) => {
+      const r = (acc[x.name] ||= { id: x.name, name: x.name, count: 0, qty: 0, sales: 0, supply: 0, estimate: 0, actual: 0, cancelled: 0 })
+      if (['취소', '반품'].includes(x.status)) r.cancelled++
+      else {
+        r.count++
+        r.qty += x.qty
+        r.sales += x.price * x.qty
+        r.supply += x.supply || 0
+        r.estimate += x.estimate || 0
+        r.actual += x.actual || 0
+      }
+      return acc
+    }, {}),
   )
   const upcoming = lives.filter((x) => x.status === '방송 예정').sort((x, y) => x.at.localeCompare(y.at))
   const stats = (
@@ -577,11 +714,13 @@ export default function Dashboard({ d }: { d: PublicData }) {
             )}
             details={(x) => (
               <>
-                {Object.entries(JSON.parse(x.detail)).map(([k, v]) => (
-                  <p key={k}>
-                    {labels[k]} · {String(v)}
-                  </p>
-                ))}
+                {Object.entries(JSON.parse(x.detail))
+                  .filter(([k]) => !['kind', 'agencyId'].includes(k))
+                  .map(([k, v]) => (
+                    <p key={k}>
+                      {labels[k] || k} · {v === true ? '동의' : String(v)}
+                    </p>
+                  ))}
                 <p>연결 계정 {x.uid || '로그인 대기'}</p>
                 {action('상태 변경', 'request', { id: x.id }, [
                   [
@@ -599,6 +738,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
       case 'people':
         return (
           <>
+            {agency && <JoinLink code={u.code} name={u.name} />}
             {agency &&
               (data!.candidates?.length ? (
                 action('크리에이터 초대', 'invite', {}, [
@@ -627,12 +767,20 @@ export default function Dashboard({ d }: { d: PublicData }) {
                       {['brand', 'creator'].includes(x.role) ? (x.visible ? '쇼룸 공개' : '쇼룸 공개 대기') : ''}
                     </span>
                   )}
-                  <span>{x.agency && '소속 #' + x.agency}</span>
+                  <span>{x.agency ? '소속 #' + x.agency : x.role === 'agency' ? (x.code ? '코드 ' + x.code : '코드 미부여') : ''}</span>
                 </>
               )}
               details={(x) => (
                 <>
                   <p>{x.bio || '등록된 소개가 없습니다.'}</p>
+                  {admin && x.role === 'agency' && (
+                    <>
+                      <JoinLink code={x.code} name={x.name} />
+                      {action(x.code ? '추천 코드 변경' : '추천 코드 부여', 'agencyCode', { id: x.id, code: x.code || '' }, [
+                        ['code', '추천 코드 (영문·숫자 4~12자, 비우면 자동 생성, 선택)'],
+                      ])}
+                    </>
+                  )}
                   {admin &&
                     ['brand','creator'].includes(x.role) &&
                     action(x.visible ? '쇼룸 비공개' : '쇼룸 공개', 'brand', {
@@ -642,11 +790,12 @@ export default function Dashboard({ d }: { d: PublicData }) {
                 </>
               )}
             />
-            {agency && !!invites.length && <h3>보낸 초대</h3>}
+            {agency && !!invites.length && <h3>초대·추천 가입 내역</h3>}
             {agency &&
               invites.map((i) => (
-                <p key={i.id}>
-                  {i.person} · {i.status}
+                <p key={i.id} className="inviteRow">
+                  {i.person} · {i.status}{' '}
+                  {i.status === '초대' && action('초대 취소', 'cancelInvite', { id: i.id })}
                 </p>
               ))}
           </>
@@ -669,12 +818,6 @@ export default function Dashboard({ d }: { d: PublicData }) {
                 ['link', 'TikTok Shop 링크 (선택)', 'url'],
                 ['image', '상품 이미지', 'image'],
               ])}
-            {admin &&
-              action('위임 상점 등록', 'shop', {}, [
-                ['brand', '브랜드', userOptions('brand')],
-                ['name', '상점명'],
-                ['external', '외부 상점 ID'],
-              ])}
             {productList}
           </>
         )
@@ -682,6 +825,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
         return (
           <>
             {creator &&
+              !u.agency &&
               invites
                 .filter((i) => i.status === '초대')
                 .map((i) => (
@@ -689,7 +833,15 @@ export default function Dashboard({ d }: { d: PublicData }) {
                     {i.team}에서 소속 초대를 보냈습니다. {action('소속 초대 수락', 'join', { id: i.id })}
                   </p>
                 ))}
-            {admin && <p>상품·옵션·재고에서 승인한 상품을 열어 제안할 수 있습니다.</p>}
+            {admin &&
+              action('지정 제휴 제안', 'offer', {}, [
+                [
+                  'id',
+                  '승인된 상품 (옵션 등록 완료)',
+                  options(products.filter((p) => p.status === '승인' && skus.some((s) => s.product === p.id))),
+                ],
+                ['creator', '크리에이터', userOptions('creator')],
+              ])}
             <List
               data={campaigns.map((c) => ({ ...c, status: c.accepted ? '수락' : '제안 중' }))}
               render={(x) => (
@@ -782,16 +934,20 @@ export default function Dashboard({ d }: { d: PublicData }) {
             {admin &&
               action('수동 주문 등록', 'order', {}, [
                 ['external', '외부 주문 ID'],
-                ['campaign', '제휴', options(campaigns.filter((c) => c.accepted && c.confirmed))],
+                // 제휴마다 그 상품의 옵션만 고를 수 있게 제휴와 옵션을 한 번에 선택합니다.
                 [
-                  'sku',
-                  'SKU',
-                  options(
-                    skus.map((s) => ({
-                      ...s,
-                      name: products.find((x) => x.id === s.product)?.name + ' · ' + s.name,
-                    })),
-                  ),
+                  'pick',
+                  '제휴 · 옵션 (재고)',
+                  campaigns
+                    .filter((c) => c.accepted && c.confirmed)
+                    .flatMap((c) =>
+                      skus
+                        .filter((s) => s.product === c.product)
+                        .map((s): [string, string] => [
+                          c.id + ':' + s.id,
+                          '#' + c.id + ' ' + c.name + ' · ' + c.person + ' / ' + s.name + ' (재고 ' + s.stock + ')',
+                        ]),
+                    ),
                 ],
                 ['qty', '수량', 'number', 1],
               ])}
@@ -806,7 +962,22 @@ export default function Dashboard({ d }: { d: PublicData }) {
               취소·반품 제외 ·{' '}
               {brand ? '주문 시점 공급가 기준' : '예상액은 확정 건 포함, 확정액은 대조 완료 건만 집계'}
             </p>
-            {orderList}
+            {admin || brand ? (
+              <>
+                <h3>상품별 성과</h3>
+                {/* 주문별 내역과 처리는 주문·배송·반품 메뉴에서 합니다. */}
+                <List data={byProduct} tag="" render={(x) => (
+                  <>
+                    <strong>{x.name}</strong>
+                    <span>{x.count}건 · {x.qty}개</span>
+                    <b>{money(x.sales)}</b>
+                    <span>{brand ? '공급액 ' + money(x.supply) : '확정 ' + money(x.actual) + ' / 예상 ' + money(x.estimate)}</span>
+                  </>
+                )} details={(x) => <p>취소·반품 {x.cancelled}건 제외 · <a href="#orders">주문별 내역 보기</a></p>} />
+              </>
+            ) : (
+              orderList
+            )}
           </>
         )
       case 'connect':
@@ -836,6 +1007,11 @@ export default function Dashboard({ d }: { d: PublicData }) {
                   한국 상점의 승인 범위는 관리자가 확인해 기록합니다. 기록만으로 공식 API에 연결되지는
                   않습니다.
                 </p>
+                {action('위임 상점 등록', 'shop', {}, [
+                  ['brand', '브랜드', userOptions('brand')],
+                  ['name', '상점명'],
+                  ['external', '외부 상점 ID'],
+                ])}
                 {data!.shops.map((s: Row) => (
                   <div key={s.id}>
                     {s.name} · KR · {s.grants || '권한 대기'}{' '}
@@ -897,20 +1073,26 @@ export default function Dashboard({ d }: { d: PublicData }) {
           </div>
         </a>
         <nav aria-label="운영 메뉴">
-          {nav[role].map((k) => {
-            const [name, Icon] = pages[k]
-            return (
-              <a
-                key={k}
-                href={'#' + k}
-                className={k === page ? 'chosen' : ''}
-                onClick={() => show(false)}
-              >
-                <Icon size={18} />
-                {name}
-              </a>
-            )
-          })}
+          {groups[role].map(([title, keys]) => (
+            <div key={title || 'top'} className="menuGroup" role="group" aria-label={title || undefined}>
+              {title && <h2>{title}</h2>}
+              {keys.map((k) => {
+                const Icon = pages[k][1]
+                return (
+                  <a
+                    key={k}
+                    href={'#' + k}
+                    className={k === page ? 'chosen' : ''}
+                    aria-current={k === page ? 'page' : undefined}
+                    onClick={() => show(false)}
+                  >
+                    <Icon size={18} />
+                    {pageName(k, role)}
+                  </a>
+                )
+              })}
+            </div>
+          ))}
         </nav>
         <div className="bottom">
           <a href="/">
@@ -933,7 +1115,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
           <button aria-expanded={mobile} aria-label="대시보드 메뉴" onClick={() => show(!mobile)}>
             <Menu />
           </button>
-          <h1>{pages[page][0]}</h1>
+          <h1>{pageName(page, role)}</h1>
           <mark>
             {d.demo ? '시연' : '수동'} · {(roles as Row)[role]}
           </mark>
@@ -946,7 +1128,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
         {tabs[role].filter((k) => nav[role].includes(k)).map((k) => {
           const Icon = pages[k][1]
           return (
-            <a key={k} href={'#' + k} aria-label={pages[k][0]} className={page === k ? 'chosen' : ''} aria-current={page === k ? 'page' : undefined}>
+            <a key={k} href={'#' + k} aria-label={pageName(k, role)} className={page === k ? 'chosen' : ''} aria-current={page === k ? 'page' : undefined}>
               <Icon size={20} />
               <span>{tabNames[k]}</span>
             </a>

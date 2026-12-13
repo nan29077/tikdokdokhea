@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { config, demo, one, rows, run } from './db.ts'
+import { config, demo, newCode, one, rows, run } from './db.ts'
 import { statuses, themes, type Row } from '../web/src/catalog.ts'
 export function check(test: unknown, msg = '접근 권한이 없습니다.', code = 403): asserts test {
   if (!test) throw Object.assign(new Error(msg), { code })
@@ -94,7 +94,8 @@ function liveURL(raw: unknown) {
 }
 export function publicData(u?: Row) {
   return {
-    user: u || null,
+    // 비밀번호 해시와 이메일 같은 계정 정보는 화면으로 보내지 않습니다.
+    user: u ? (({ password, email, ...rest }) => ({ ...rest, hasEmail: !!email }))(u) : null,
     demo,
     config: config(),
     alerts: u
@@ -175,7 +176,7 @@ export function dashboard(u: Row) {
       return row
     }),
     people: a
-      ? rows('SELECT id,name,role,agency,visible,bio FROM users')
+      ? rows('SELECT id,name,role,agency,visible,bio,code FROM users')
       : agency
         ? rows('SELECT id,name,role,bio FROM users WHERE agency=?', u.id)
         : [],
@@ -289,6 +290,24 @@ export function change(u: Row, action: string, b: Row) {
         const person = one('SELECT role FROM users WHERE id=?', r.uid)
         valid(person?.role === 'guest' || person?.role === r.kind, '기존 권한과 일치하지 않습니다.')
         run('UPDATE users SET role=? WHERE id=?', r.kind, r.uid)
+        // MCN·에이전시는 승인과 함께 추천 코드와 가입 링크가 자동으로 생깁니다.
+        if (r.kind === 'agency')
+          run('UPDATE users SET code=? WHERE id=? AND code IS NULL', newCode(), r.uid)
+        // 추천 코드로 신청한 크리에이터는 승인과 함께 해당 MCN·에이전시 소속이 됩니다.
+        const referral = r.kind === 'creator' ? Number(JSON.parse(r.detail).agencyId) || 0 : 0
+        if (referral && one("SELECT 1 FROM users WHERE id=? AND role='agency'", referral)) {
+          run('UPDATE users SET agency=? WHERE id=? AND agency IS NULL', referral, r.uid)
+          run(
+            "INSERT INTO invites(agency,creator,status) VALUES(?,?,'추천 가입') ON CONFLICT(agency,creator) DO UPDATE SET status='추천 가입'",
+            referral,
+            r.uid,
+          )
+          run(
+            "UPDATE invites SET status='다른 곳 소속' WHERE creator=? AND status='초대' AND agency<>?",
+            r.uid,
+            referral,
+          )
+        }
       }
       valid(r.status !== '승인' || status === '승인', '승인된 내역은 변경할 수 없습니다.')
       run('UPDATE requests SET status=? WHERE id=?', status, key())
@@ -317,8 +336,12 @@ export function change(u: Row, action: string, b: Row) {
       break
     case 'invite': {
       check(u.role === 'agency')
-      const c = one("SELECT id FROM users WHERE id=? AND role='creator' AND agency IS NULL", key())
-      valid(c, '초대 가능한 크리에이터 번호를 입력해 주세요.')
+      // 화면과 같은 기준: 쇼룸에 공개된 무소속 크리에이터만 초대합니다.
+      const c = one(
+        "SELECT id FROM users WHERE id=? AND role='creator' AND agency IS NULL AND visible=1",
+        key(),
+      )
+      valid(c, '쇼룸에 공개된 무소속 크리에이터만 초대할 수 있습니다.')
       run('INSERT INTO invites(agency,creator) VALUES(?,?)', u.id, key())
       break
     }
@@ -328,6 +351,29 @@ export function change(u: Row, action: string, b: Row) {
       check(i)
       run('UPDATE users SET agency=? WHERE id=?', i.agency, u.id)
       run("UPDATE invites SET status='수락' WHERE id=?", key())
+      // 한 곳에 소속되면 다른 MCN의 대기 중인 초대는 마감합니다.
+      run(
+        "UPDATE invites SET status='다른 곳 소속' WHERE creator=? AND status='초대' AND id<>?",
+        u.id,
+        key(),
+      )
+      break
+    }
+    case 'agencyCode': {
+      needAdmin()
+      check(one("SELECT 1 FROM users WHERE id=? AND role='agency'", key()), 'MCN·에이전시 계정을 선택해 주세요.', 400)
+      const typed = maybe.parse(b.code).toUpperCase()
+      valid(!typed || /^[A-Z0-9]{4,12}$/.test(typed), '추천 코드는 영문 대문자와 숫자 4~12자로 입력해 주세요.')
+      const code = typed || newCode()
+      valid(!one('SELECT 1 FROM users WHERE code=? AND id<>?', code, key()), '이미 다른 곳에서 쓰는 추천 코드입니다.')
+      run('UPDATE users SET code=? WHERE id=?', code, key())
+      break
+    }
+    case 'cancelInvite': {
+      check(u.role === 'agency')
+      const i = one("SELECT id FROM invites WHERE id=? AND agency=? AND status='초대'", key(), u.id)
+      valid(i, '대기 중인 초대만 취소할 수 있습니다.')
+      run('DELETE FROM invites WHERE id=?', key())
       break
     }
     case 'scope': {
@@ -591,7 +637,8 @@ export function change(u: Row, action: string, b: Row) {
         .max(50)
         .parse(b.lines || [b])) {
         const s = one('SELECT * FROM current_skus WHERE id=? AND product=?', line.sku, c.product)
-        check(s && s.stock >= line.qty, '해당 상품의 옵션 또는 재고를 확인해 주세요.', 400)
+        check(s, '선택한 제휴 상품의 옵션이 아닙니다. 옵션을 다시 선택해 주세요.', 400)
+        valid(s.stock >= line.qty, '재고가 부족합니다. 현재 재고 ' + s.stock + '개')
         run('UPDATE skus SET stock=stock-? WHERE id=?', line.qty, s.id)
         run(
           'INSERT INTO items(oid,sku,terms,campaign,qty) VALUES(?,?,?,?,?)',

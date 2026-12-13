@@ -1,4 +1,6 @@
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
+import { rateLimit } from 'express-rate-limit'
+import { z } from 'zod'
 import type { Express, Request, Response } from 'express'
 import { account, dev, demo, hash, one, rows, run, token, transaction } from './db.ts'
 import { check } from './commerce.ts'
@@ -24,7 +26,28 @@ function logout(req: Request, res: Response) {
   run('DELETE FROM sessions WHERE id=? OR expires<=?', hash(cookie(req, 'sid')), Date.now())
   res.clearCookie('sid', opts)
 }
-function login(req: Request, res: Response, uid: number) {
+// 이메일 계정 비밀번호: scrypt$소금$해시 형식으로만 저장합니다.
+export const emailSchema = z.string().trim().toLowerCase().email('이메일 주소를 확인해 주세요.').max(120)
+export const passwordSchema = z
+  .string()
+  .min(8, '비밀번호는 8자 이상 입력해 주세요.')
+  .max(72)
+  .regex(/[A-Za-z]/, '비밀번호에 영문을 포함해 주세요.')
+  .regex(/\d/, '비밀번호에 숫자를 포함해 주세요.')
+export function hashPassword(password: string) {
+  const salt = randomBytes(16).toString('hex')
+  return 'scrypt$' + salt + '$' + scryptSync(password, salt, 64).toString('hex')
+}
+// 계정이 없을 때도 같은 계산을 해 응답 시간으로 가입 여부가 드러나지 않게 합니다.
+const decoy = hashPassword(randomBytes(12).toString('hex'))
+function verifyPassword(password: string, stored?: string) {
+  const [kind, salt, digest] = String(stored || decoy).split('$')
+  if (kind !== 'scrypt' || !salt || !digest) return false
+  const actual = scryptSync(password, salt, 64)
+  const expected = Buffer.from(digest, 'hex')
+  return expected.length === actual.length && timingSafeEqual(actual, expected)
+}
+export function login(req: Request, res: Response, uid: number) {
   logout(req, res)
   const sid = token(),
     maxAge = 86400000 * 7
@@ -139,6 +162,14 @@ async function verifyProfile(uid: number, accessToken: string, scope: string) {
 export function auth(app: Express) {
   app.post('/api/logout', (req, res) => {
     logout(req, res)
+    res.json({ ok: true })
+  })
+  app.post('/api/login/email', rateLimit({ windowMs: 60000, limit: dev ? 60 : 10 }), (req, res) => {
+    const email = emailSchema.safeParse(req.body.email)
+    const u = email.success ? one('SELECT id,password FROM users WHERE email=?', email.data) : undefined
+    const verified = verifyPassword(String(req.body.password || ''), u?.password)
+    check(u && verified, '이메일 또는 비밀번호가 맞지 않습니다.', 400)
+    login(req, res, u.id)
     res.json({ ok: true })
   })
   if (demo) {

@@ -54,6 +54,27 @@ test('production isolates data and disables demo', async () => {
     const own = await fetch(origin + '/api/' + path, { headers: { cookie } })
     assert.equal(own.status, 200)
     assert.equal((await own.json()).message, request.message)
+
+    // 운영 모드 이메일 회원가입: 계정이 만들어지고 바로 로그인되며, 화면에는 비밀번호 해시가 가지 않습니다.
+    const join = {
+      kind: 'creator', consent: true, contact: '01000000000', handle: '@prodjoin',
+      field: '뷰티', experience: '처음이에요', email: 'Join@Example.com', password: 'prod1234',
+    }
+    assert.equal((await send('apply', { ...join, password: 'short' })).status, 400)
+    const joined = await send('apply', join)
+    assert.equal(joined.status, 200)
+    assert.equal((await joined.json()).account, true)
+    const sid = joined.headers.getSetCookie().map((c) => c.split(';')[0]).find((c) => /^sid=.+/.test(c))!
+    const me = await (await fetch(origin + '/api/public', { headers: { cookie: sid } })).json()
+    assert.equal(me.user.role, 'guest')
+    assert.equal(me.user.password, undefined)
+    assert.equal(me.user.email, undefined)
+    assert.equal((await send('apply', join)).status, 409)
+    assert.equal((await send('login/email', { email: 'join@example.com', password: 'wrong123' })).status, 400)
+    assert.equal((await send('login/email', { email: 'nobody@example.com', password: 'prod1234' })).status, 400)
+    const signedIn = await send('login/email', { email: 'join@example.com', password: 'prod1234' })
+    assert.equal(signedIn.status, 200)
+    assert.ok(signedIn.headers.getSetCookie().some((c) => /^sid=[^;]+/.test(c)))
   } finally {
     child.kill()
   }

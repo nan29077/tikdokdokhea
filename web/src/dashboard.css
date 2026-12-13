@@ -191,6 +191,10 @@
 .record[open] summary > svg {
   transform: rotate(90deg);
 }
+.record summary:has(> img) {
+  grid-template-columns: 58px minmax(140px, 2fr) repeat(3, minmax(80px, 1fr));
+  gap: 16px;
+}
 .record summary img {
   width: 58px;
   height: 58px;

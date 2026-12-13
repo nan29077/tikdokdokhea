@@ -3,6 +3,7 @@ import { designs } from './studio'
 import { docs, themes, titles, initial as defaults, type Config, type Row } from './catalog'
 import { Check, Monitor, Smartphone } from 'lucide-react'
 import { api } from './shared'
+import { Picker, noticeBox } from './ui'
 export function ImageField({
   value,
   onChange,
@@ -32,7 +33,7 @@ export function ImageField({
           try {
             onChange((await api('upload', e.target.files[0])).url)
           } catch (e) {
-            alert(String(e))
+            void noticeBox(String(e).replace(/^Error: /, ''))
           } finally {
             set(false)
           }
@@ -241,13 +242,15 @@ export function Editor({
             <input value={c.stats[i]} onChange={(e) => list('stats', i, e.target.value)} />
           </label>
         ))}
-        <label>
-          스튜디오
-          <select value={c.studio} onChange={(e) => edit({ studio: e.target.value })}>
-            <option>준비 중</option>
-            <option>이용 가능</option>
-          </select>
-        </label>
+        <div className="field">
+          <span>스튜디오</span>
+          <Picker
+            label="스튜디오"
+            value={c.studio}
+            onChange={(v) => edit({ studio: v as Config['studio'] })}
+            options={['준비 중', '이용 가능']}
+          />
+        </div>
         <label>
           공식 TikTok LIVE 링크
           <input value={c.link} onChange={(e) => edit({ link: e.target.value })} />
@@ -263,14 +266,14 @@ export function Editor({
         ))}
       </details>
       <div className="toolbar">
-        <select aria-label="게시 이력" value={rev} onChange={(e) => pick(e.target.value)}>
-          <option value="">게시 이력 (UTC)</option>
-          {history.map((r) => (
-            <option key={r.id} value={r.id}>
-              #{r.id} · {r.created}
-            </option>
-          ))}
-        </select>
+        <Picker
+          className="compact"
+          label="게시 이력 (UTC)"
+          placeholder="게시 이력 (UTC)"
+          value={rev}
+          onChange={pick}
+          options={history.map((r): [string, string] => [String(r.id), '#' + r.id + ' · ' + r.created])}
+        />
         <button disabled={!rev} onClick={() => run('restore', { id: rev })}>
           선택 게시본 복원
         </button>

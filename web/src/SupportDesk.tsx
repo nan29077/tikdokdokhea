@@ -3,6 +3,7 @@ import { Bot, Clock3, MessagesSquare, Plus, RefreshCw } from 'lucide-react'
 import { api, Modal } from './shared'
 import { Conversation, useSupport } from './Support'
 import type { Row } from './catalog'
+import { Picker, confirmBox } from './ui'
 
 export function SupportDesk() {
   const [tab, switchTo] = useState('상담함'),
@@ -107,16 +108,13 @@ export function SupportDesk() {
                 <>
                   <div className="ticketHead">
                     <strong>{current.contact}</strong>
-                    <select
-                      aria-label="처리 상태"
+                    <Picker
+                      className="compact"
+                      label="처리 상태"
                       value={current.status}
-                      disabled={busy}
-                      onChange={(e) => save('status', { id: current.id, status: e.target.value })}
-                    >
-                      {['접수', '검토', '답변 완료'].map((s) => (
-                        <option key={s}>{s}</option>
-                      ))}
-                    </select>
+                      onChange={(v) => !busy && save('status', { id: current.id, status: v })}
+                      options={['접수', '검토', '답변 완료']}
+                    />
                   </div>
                   <Conversation
                     key={current.id}
@@ -197,7 +195,9 @@ export function SupportDesk() {
                     type="button"
                     disabled={busy}
                     onClick={() => {
-                      if (confirm('이 질문을 삭제할까요?')) save('remove', { id: editing.id })
+                      void confirmBox('이 질문을 삭제할까요?', '삭제', true).then(
+                        (ok) => void (ok && save('remove', { id: editing.id })),
+                      )
                     }}
                   >
                     질문 삭제

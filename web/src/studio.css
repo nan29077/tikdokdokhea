@@ -493,7 +493,7 @@
     padding: 16px;
   }
   .look3 .n0 .copy h1 {
-    font-size: 6.7vw !important;
+    font-size: min(6.7vw, 7dvh) !important;
   }
 }
 .subStage header {

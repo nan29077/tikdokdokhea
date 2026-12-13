@@ -179,8 +179,11 @@ header nav a:hover,
   color: #fff;
 }
 .slides {
+  height: 100vh;
   height: 100dvh;
-  overflow-y: auto;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: pan-x pinch-zoom;
   scroll-snap-type: y mandatory;
   scroll-behavior: smooth;
   scrollbar-width: none;
@@ -189,7 +192,7 @@ header nav a:hover,
   display: none;
 }
 .slide {
-  min-height: max(650px, 100dvh);
+  height: 100%;
   position: relative;
   isolation: isolate;
   display: flex;
@@ -222,6 +225,12 @@ header nav a:hover,
 .copy {
   position: relative;
   z-index: 1;
+}
+.slide .copy {
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 .kicker {
   font:
@@ -350,8 +359,13 @@ header nav a:hover,
   border-radius: 20px;
   padding: 7px 12px;
 }
-.rail button:is(:hover, :focus-visible) span {
+.rail button:focus-visible span {
   display: block;
+}
+@media (hover: hover) {
+  .rail button:hover span {
+    display: block;
+  }
 }
 .counter,
 .scrollHint {

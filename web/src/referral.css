@@ -1,0 +1,259 @@
+/* 크리에이터 신청서의 추천 MCN 항목과 대시보드 가입 링크 카드 */
+.referral {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid #e6e2f1;
+  border-radius: 14px;
+}
+.referral legend {
+  padding: 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.referral.locked input[readonly] {
+  background: #f4f2f9;
+  color: #3d3752;
+  cursor: not-allowed;
+}
+.joinLink {
+  display: grid;
+  gap: 10px;
+  padding: 18px;
+  margin-bottom: 14px;
+  background: #fff;
+  border: 1px solid #ece8f6;
+  border-radius: 16px;
+}
+.joinLink h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.joinLink .code {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+.joinLink input {
+  width: 100%;
+}
+.joinLink .shareButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.joinLink .shareButtons :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 13px;
+  border-radius: 10px;
+  border: 1px solid #e3dff0;
+  background: #f7f6fb;
+  color: #3d3752;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  margin: 0;
+}
+.joinLink .shareButtons .kakao {
+  background: #fee500;
+  border-color: #fee500;
+  color: #191600;
+}
+/* 로그인 화면 하단 회원가입 */
+.loginPanel .signup {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid #ebe8f2;
+}
+.loginPanel .signup > div {
+  display: grid;
+  gap: 8px;
+}
+.loginPanel .signup a {
+  display: grid;
+  grid-template-columns: 38px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid #e6e2f0;
+  background: #fff;
+  color: #2b2540;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.loginPanel .signup a:hover {
+  border-color: #c9bdf0;
+  box-shadow: 0 4px 14px #2b254012;
+}
+.loginPanel .signup a > svg:first-child {
+  width: 38px;
+  height: 38px;
+  padding: 9px;
+  border-radius: 11px;
+  background: #f1edff;
+  color: #6a4fc9;
+}
+.loginPanel .signup a.signup-creator > svg:first-child {
+  background: #ffe8ee;
+  color: #e5194a;
+}
+.loginPanel .signup a.signup-agency > svg:first-child {
+  background: #e3faf8;
+  color: #0f8c84;
+}
+.loginPanel .signup strong {
+  display: block;
+  font-size: 15px;
+}
+.loginPanel .signup small {
+  display: block;
+  margin-top: 2px;
+  color: #77718a;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.loginPanel .signup h3 {
+  margin: 0;
+}
+.loginPanel .signup p {
+  margin: 0 0 4px;
+}
+.loginPanel .signup + h3 {
+  margin-top: 22px;
+}
+/* 로그인·회원가입 공통 */
+.loginPanel .socials {
+  display: grid;
+  gap: 10px;
+}
+.loginPanel .or {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0 12px;
+  color: #8e899f;
+  font-size: 13px;
+}
+.loginPanel .or::before,
+.loginPanel .or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #e9e6f1;
+}
+.loginPanel .emailLogin {
+  display: grid;
+  gap: 8px;
+}
+.loginPanel .emailLogin input,
+.loginPanel .joinMethod input {
+  min-height: 46px;
+}
+.loginPanel .typeTabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 5px;
+  margin-bottom: 8px;
+  border-radius: 14px;
+  background: #f2f0f7;
+}
+.loginPanel .typeTabs button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 6px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: #5d5873;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.loginPanel .typeTabs button[aria-selected='true'] {
+  background: #fff;
+  color: #d3123f;
+  box-shadow: 0 2px 8px #2b25401a;
+}
+.loginPanel .typeDesc {
+  margin: 0 0 14px;
+  font-size: 13px;
+}
+.loginPanel .joinMethod h3 {
+  margin: 0;
+}
+.loginPanel .methodLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  margin: 0;
+  border-radius: 12px;
+  background: #f6f4fb;
+  font-size: 13px;
+}
+.loginPanel .methodLine button {
+  border: 0;
+  background: none;
+  color: #6a4fc9;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.loginPanel .toLogin {
+  margin-top: 16px;
+  font-size: 14px;
+}
+.loginPanel .toLogin a {
+  color: #d3123f;
+  font-weight: 700;
+}
+.referral .referralOk {
+  color: #0f8c84;
+  font-weight: 600;
+}
+.referral .referralBad {
+  color: #c4183f;
+}
+.field small {
+  color: #8e899f;
+  font-weight: 500;
+}
+.toolbar .listFilter {
+  width: auto;
+  min-width: 120px;
+}
+.profilePhoto > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.profilePhoto small {
+  flex-basis: 100%;
+}
+.uploadButton {
+  display: inline-flex;
+  align-items: center;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #6a4fc9;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.uploadButton input {
+  display: none;
+}
