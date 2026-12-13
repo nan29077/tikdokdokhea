@@ -167,11 +167,16 @@
   font-weight: 700;
 }
 @media (max-width: 940px) {
+  .dash .identity {
+    margin: 14px 0 10px;
+    padding-block: 10px;
+  }
   .dash aside nav a {
     padding: 9px 12px;
   }
   .dash aside {
     width: min(82vw, 290px);
+    padding-top: max(16px, env(safe-area-inset-top));
     visibility: hidden;
     transition:
       transform 0.2s,

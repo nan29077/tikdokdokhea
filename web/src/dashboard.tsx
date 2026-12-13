@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Menu,
   X,
@@ -104,7 +104,7 @@ const groups: Record<string, [string, string[]][]> = {
   ],
   agency: [
     ['', ['home']],
-    ['소속 관리', ['board', 'team', 'links', 'leads', 'violations', 'creators', 'templates']],
+    ['소속 관리', ['team', 'board', 'links', 'leads', 'violations', 'creators', 'templates']],
     ['제휴', ['offers', 'tap', 'training']],
     ['상품·방송', ['products', 'live', 'ranking']],
     ['정산', ['money', 'fees', 'billing', 'feeset']],
@@ -113,7 +113,7 @@ const groups: Record<string, [string, string[]][]> = {
   creator: [
     ['', ['home']],
     ['제휴', ['offers', 'tap', 'training', 'links']],
-    ['상품·방송', ['products', 'live', 'connect', 'ranking']],
+    ['상품·방송', ['live', 'connect', 'products', 'ranking']],
     ['정산', ['money', 'fees', 'billing']],
     ['내 계정', ['profile']],
   ],
@@ -134,17 +134,6 @@ const pageName = (k: string, role: string) =>
           : role === 'agency' && k === 'feeset'
             ? '소속 셀러 수수료'
             : pages[k][0]
-// 760px 이하 하단 탭. 역할별로 자주 쓰는 4개 메뉴만 둡니다.
-const tabs: Record<string, string[]> = {
-  admin: ['home', 'apply', 'live', 'orders'],
-  brand: ['home', 'products', 'orders', 'money'],
-  agency: ['home', 'team', 'live', 'money'],
-  creator: ['home', 'offers', 'live', 'connect'],
-}
-const tabNames: Record<string, string> = {
-  home: '현황', apply: '신청', live: '라이브', orders: '주문', products: '상품',
-  money: '정산', team: '팀', offers: '제휴', connect: 'TikTok',
-}
 type Options = (string | [string | number, string])[]
 type Field = [string, string, (string | Options)?, any?]
 type Task = { name: string; action: string; base: Row; fields: Field[] }
@@ -446,6 +435,11 @@ export default function Dashboard({ d }: { d: PublicData }) {
     [adding, add] = useState(false)
   const current = () => (nav[role].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home')
   const [page, go] = useState(current)
+  const selectedMenu = useRef<HTMLAnchorElement>(null)
+  useEffect(() => {
+    if (mobile || window.matchMedia('(min-width: 941px)').matches)
+      selectedMenu.current?.scrollIntoView({ block: 'nearest' })
+  }, [mobile, page, !!data])
   useEffect(() => {
     const change = () => {
       if(current()==='home' && admin)api('dashboard').then(set).catch(()=>location.assign('/login'))
@@ -1305,7 +1299,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
   return (
     <main className="dash">
       {mobile && <button className="veil" aria-label="닫기" onClick={() => show(false)} />}
-      <aside className={mobile ? 'open' : ''}>
+      <aside id="dashboard-menu" className={mobile ? 'open' : ''}>
         <Logo />
         <a href="#profile" className="identity" onClick={()=>show(false)}>
           <img src={avatar(u)} alt={u.name+' 프로필'} />
@@ -1325,6 +1319,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
                 return (
                   <a
                     key={k}
+                    ref={k === page ? selectedMenu : undefined}
                     href={'#' + k}
                     className={k === page ? 'chosen' : ''}
                     aria-current={k === page ? 'page' : undefined}
@@ -1356,7 +1351,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
       </aside>
       <div className="workspace">
         <div className="heading">
-          <button aria-expanded={mobile} aria-label="대시보드 메뉴" onClick={() => show(!mobile)}>
+          <button aria-controls="dashboard-menu" aria-expanded={mobile} aria-label="대시보드 메뉴" onClick={() => show(!mobile)}>
             <Menu />
           </button>
           <h1>{pageName(page, role)}</h1>
@@ -1368,21 +1363,6 @@ export default function Dashboard({ d }: { d: PublicData }) {
           {content()}
         </div>
       </div>
-      <nav className="tabbar" aria-label="빠른 메뉴">
-        {tabs[role].filter((k) => nav[role].includes(k)).map((k) => {
-          const Icon = pages[k][1]
-          return (
-            <a key={k} href={'#' + k} aria-label={pageName(k, role)} className={page === k ? 'chosen' : ''} aria-current={page === k ? 'page' : undefined}>
-              <Icon size={20} />
-              <span>{tabNames[k]}</span>
-            </a>
-          )
-        })}
-        <button aria-expanded={mobile} onClick={() => show(true)}>
-          <Menu size={20} />
-          <span>전체 메뉴</span>
-        </button>
-      </nav>
       {message && (
         <div role="status" className="toast">
           {message}

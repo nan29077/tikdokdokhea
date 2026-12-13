@@ -376,7 +376,7 @@
   }
   .workspace {
     margin: 0;
-    padding: 22px 4vw 60px;
+    padding: 22px 4vw calc(24px + env(safe-area-inset-bottom));
   }
   .heading h1 {
     font-size: 21px;

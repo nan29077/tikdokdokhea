@@ -46,7 +46,7 @@ V1 헤더와 모바일 메뉴에는 공간 둘러보기를 표시하지 않습�
 | web/src/Player.tsx, player.css | LIVE와 숏폼 탭, 게시물 플레이어, 제휴 상품 연결, 좌우 탐색 |
 | web/src/style.css, media.css | 공개 페이지와 760px 이하 전용 배치, 동작 줄이기 |
 | web/src/dashboard.tsx, dashboard.css | 역할별 메뉴, 검색, 요약과 상세, 양식. 경로는 /dashboard#메뉴키 |
-| web/src/navigation.css, dashboard-mobile.css | 상단 캐릭터와 하단 메인·로그아웃은 고정하고 가운데 메뉴만 스크롤. 모바일 바로가기 |
+| web/src/navigation.css, dashboard-mobile.css | 모든 계정에서 왼쪽 운영 메뉴를 공유합니다. 모바일은 상단 메뉴 버튼으로 열고, 프로필과 메인·로그아웃은 고정한 채 가운데 목록만 스크롤합니다. |
 | web/src/tiktok.tsx, tiktok.css, server/tiktok.ts | 계정 확인, 공개 게시물 등록·불러오기·숨김 |
 | web/src/editor.tsx | PC 1440×840, 모바일 390×844 미리보기. 같은 출처 /preview에 postMessage로 초안 전달 |
 | web/public/img | t1~t30 건물, -m 세로, -small 미리보기, a1~a50 캐릭터, hero와 s2~s9 소개 사진. 원본 프롬프트는 IMAGE-PROMPTS.md |

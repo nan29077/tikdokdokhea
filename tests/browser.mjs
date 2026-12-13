@@ -322,7 +322,13 @@ try {
     assert.ok(page.url().endsWith('/v2?theme=17'))
     console.log('public pages passed', mobile)
   }
-  for (const name of ['브랜드', '에이전시', '틱톡 크리에이터', '최고 관리자']) {
+  const formerShortcuts = {
+    브랜드: ['#home', '#products', '#orders', '#money'],
+    에이전시: ['#home', '#team', '#live', '#money'],
+    '틱톡 크리에이터': ['#home', '#offers', '#live', '#connect'],
+    '최고 관리자': ['#home', '#apply', '#live', '#orders'],
+  }
+  for (const name of Object.keys(formerShortcuts)) {
     await demo(name)
     if (name === '브랜드') {
       for (const width of [390, 1440]) {
@@ -355,9 +361,15 @@ try {
     }
     for (const width of [1280, 360]) {
       await page.setViewportSize({ width, height: 390 })
+      assert.equal(await page.locator('.dash > nav, .tabbar').count(), 0)
       if (width === 360) {
-        await page.locator('.heading button').click()
+        await button('대시보드 메뉴').click()
         await locator('aside.open').waitFor()
+      }
+      for (const hash of formerShortcuts[name]) {
+        const item = page.locator('aside nav a[href="' + hash + '"]')
+        assert.equal(await item.count(), 1, name + ' ' + hash)
+        assert.ok(await item.isVisible())
       }
       const fixed = await page.evaluate(() => {
         const box = (s) => document.querySelector(s).getBoundingClientRect()
@@ -375,7 +387,13 @@ try {
     await goto('/dashboard', '.metrics')
     const menus = await page.locator('aside nav a').evaluateAll((nodes) => nodes.map((n) => n.hash))
     for (const hash of menus) {
-      await page.evaluate((h) => (location.hash = h), hash)
+      if (formerShortcuts[name].includes(hash)) {
+        await button('대시보드 메뉴').click()
+        await page.locator('aside.open nav a[href="' + hash + '"]').click()
+        await page.locator('aside.open').waitFor({ state: 'detached' })
+      } else {
+        await page.evaluate((h) => (location.hash = h), hash)
+      }
       await locator('aside nav .chosen[href="' + hash + '"]').waitFor({ state: 'attached' })
       await widthCheck()
     }

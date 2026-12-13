@@ -1,8 +1,5 @@
 /* 대시보드 모바일 전용 배치. 760px 이하에서 목록을 카드로, 동작을 큰 터치 버튼으로 바꿉니다.
    PC 배치는 dashboard.css가 담당합니다. */
-.tabbar {
-  display: none;
-}
 @media (max-width: 940px) {
   .dash .heading {
     position: sticky;
@@ -30,44 +27,8 @@
   .dash .heading mark {
     flex: none;
   }
-  .workspace {
-    padding-bottom: calc(96px + env(safe-area-inset-bottom));
-  }
-  .tabbar {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: 1fr;
-    position: fixed;
-    inset: auto 0 0;
-    z-index: 9;
-    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
-    background: #fffffff2;
-    backdrop-filter: blur(14px);
-    border-top: 1px solid #ebeaf2;
-  }
-  .dash .tabbar a,
-  .dash .tabbar button {
-    display: grid;
-    justify-items: center;
-    gap: 3px;
-    padding: 7px 2px;
-    min-height: 52px;
-    border-radius: 12px;
-    color: #77768a;
-    font-size: 11px;
-    font-weight: 650;
-    background: none;
-    border: 0;
-    margin: 0;
-    line-height: 1.2;
-    white-space: nowrap;
-  }
-  .dash .tabbar .chosen {
-    color: var(--ink);
-    background: #f1edff;
-  }
   .dash .toast {
-    bottom: calc(84px + env(safe-area-inset-bottom));
+    bottom: calc(16px + env(safe-area-inset-bottom));
   }
 }
 @media (max-width: 760px) {
