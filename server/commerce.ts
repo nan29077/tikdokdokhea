@@ -122,7 +122,7 @@ export function publicData(u?: Row) {
               : [],
           )
       : [],
-    brands: rows("SELECT id,name,bio,custom FROM users WHERE role='brand' AND visible=1"),
+    brands: rows("SELECT id,name,bio,avatar,custom FROM users WHERE role='brand' AND visible=1"),
     products: rows(
       "SELECT p.id,p.brand,p.name,p.image,p.link,p.info,min(s.price) price FROM products p JOIN current_skus s ON s.product=p.id WHERE p.visible=1 AND p.status='승인' AND s.stock>0 GROUP BY p.id",
     ),
@@ -288,7 +288,8 @@ export function change(u: Row, action: string, b: Row) {
   if (extra) return extra
   switch (action) {
     case 'profile': {
-      const custom = image.parse(b.custom)
+      // Only an explicit empty string restores the assigned character.
+      const custom = image.parse(b.custom === undefined ? u.custom ?? '' : b.custom)
       valid(!custom || /^\/(uploads\/[a-f0-9]+|img\/a([1-9]|[1-4]\d|50))\.webp$/.test(custom))
       run(
         "UPDATE users SET name=?,bio=?,custom=?,visible=CASE WHEN role IN ('brand','creator') THEN 0 ELSE visible END WHERE id=?",

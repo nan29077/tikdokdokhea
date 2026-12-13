@@ -697,20 +697,11 @@
   gap: 20px;
   align-items: center;
 }
-.profileCard img,
-.brandArt {
+.profileCard img {
   width: clamp(75px, 8vw, 118px);
   flex-shrink: 0;
   aspect-ratio: 1;
   border-radius: 50%;
-}
-.brandArt {
-  background: var(--mist);
-  font-size: 42px;
-  display: grid;
-  place-items: center;
-  font-weight: 850;
-  color: var(--ink);
 }
 .profileCard h3 {
   margin-top: 6px;

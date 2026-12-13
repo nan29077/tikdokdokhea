@@ -394,7 +394,7 @@ function Profile({ u, run, demo, d, notify }: { u: Row; run: (a: string, b: Row)
             />
           </label>
           {custom && (
-            <button type="button" onClick={() => set('')}>
+            <button type="button" disabled={uploading} onClick={() => set('')}>
               기본 이미지로 복원
             </button>
           )}
@@ -411,7 +411,7 @@ function Profile({ u, run, demo, d, notify }: { u: Row; run: (a: string, b: Row)
       </label>
       {['brand','creator'].includes(u.role) && <p>수정 후 쇼룸에 다시 공개하려면 관리자 확인이 필요합니다.</p>}
       {!name.trim() && <p role="alert">표시 이름을 입력해 주세요.</p>}
-      <button className="solid" disabled={!name.trim()} onClick={() => run('profile', { name, custom, bio })}>
+      <button className="solid" disabled={uploading || !name.trim()} onClick={() => run('profile', { name, custom, bio })}>
         프로필 저장
       </button>
       {u.role === 'creator' && <TikTokAccount official={d.providers.includes('tiktok')} notify={notify} />}

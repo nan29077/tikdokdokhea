@@ -205,11 +205,7 @@ function Directory({ d, only }: { d: PublicData; only?: 'creators' | 'brands' })
       <div className="peopleGrid">
         {list.map((item) => (
           <article className="profileCard" key={item.id}>
-            {creator || item.custom ? (
-              <img src={avatar(item)} alt={item.name + ' 프로필'} />
-            ) : (
-              <div className="brandArt">{item.name.slice(0, 1)}</div>
-            )}
+            <img src={avatar(item)} alt={item.name + ' 프로필'} />
             <div>
               <small>
                 {creator

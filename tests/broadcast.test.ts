@@ -14,6 +14,24 @@ const user = (id: number) => one('SELECT * FROM users WHERE id=?', id)!
 const act = (uid: number, action: string, body: Row) =>
   transaction(() => change(user(uid), action, body))
 
+test('브랜드의 기본 캐릭터는 사진 등록과 소개 변경 후에도 유지되고 명시적으로 복원할 수 있다', () => {
+  const brand = user(4)
+  const entry = () => publicData().brands.find((x) => x.id === brand.id)
+  assert.ok(brand.avatar >= 1 && brand.avatar <= 50)
+  assert.equal(entry()?.avatar, brand.avatar)
+  const photo = '/uploads/abcdef1234.webp'
+  const profile = { name: brand.name, bio: brand.bio }
+  act(4, 'profile', { ...profile, custom: photo })
+  assert.equal(entry(), undefined)
+  act(4, 'profile', profile)
+  act(1, 'brand', { id: 4, visible: true })
+  assert.equal(entry()?.custom, photo)
+  act(4, 'profile', { ...profile, custom: '' })
+  act(1, 'brand', { id: 4, visible: true })
+  assert.equal(entry()?.custom, '')
+  assert.equal(entry()?.avatar, brand.avatar)
+})
+
 test('쇼룸에는 승인된 프로필만 표시하고 수정하면 다시 검토한다', () => {
   assert.equal(publicData().creators.length, 2)
   act(3, 'profile', { name: '하린', bio: '메이크업', custom: '/img/a23.webp' })

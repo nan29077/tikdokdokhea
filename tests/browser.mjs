@@ -132,6 +132,13 @@ try {
     await checkLogo()
     await widthCheck()
   }
+  const brandPhoto = page.locator('.profileCard img[alt="로지랩 프로필"]')
+  const brand = (await (await page.request.get(root + '/api/public')).json()).brands[0]
+  const character = '/img/a' + brand.avatar + '.webp'
+  const checkBrandPhoto = async (expected) => {
+    await brandPhoto.evaluate((img) => img.decode())
+    assert.equal(await brandPhoto.getAttribute('src'), expected)
+  }
   for (const mobile of [false, true]) {
     await page.setViewportSize(mobile ? { width: 360, height: 800 } : { width: 1440, height: 900 })
     await goto('/', '.slides')
@@ -212,7 +219,7 @@ try {
         await locator('.profileCard').waitFor()
       }
       if (href.endsWith('/brands')) {
-        await locator('.profileCard').waitFor()
+        await checkBrandPhoto(character)
         await locator('.exhibits article').waitFor()
       }
       if (href.endsWith('/live')) {
@@ -284,6 +291,7 @@ try {
       assert.ok(page.url().endsWith('/floor/' + i))
       assert.ok((await page.getAttribute('.roomArt img', 'src')).endsWith('-' + i + '.webp'))
       if (i === 3) {
+        await checkBrandPhoto(character)
         await page.locator('.directory .roomOptions button').last().click()
         await locator('.profileCard').waitFor()
       }
@@ -404,9 +412,12 @@ try {
       await widthCheck()
     }
     if (name !== '최고 관리자') await post('action/publish', {}, 403)
-    if (name === '틱톡 크리에이터') {
+    {
       // 캐릭터 목록 없이 배정 이미지와 직접 올린 이미지만 씁니다.
       assert.equal(await page.locator('.avatars').count(), 0)
+      const original = await page.getAttribute('.identity img', 'src')
+      assert.match(original, /^\/img\/a([1-9]|[1-4]\d|50)\.webp$/)
+      if (name === '브랜드') assert.equal(original, character)
       await page.setInputFiles('.uploadButton input', {
         name: 'me.png',
         mimeType: 'image/png',
@@ -416,11 +427,34 @@ try {
         ),
       })
       await page.waitForSelector('.profilePhoto img[src^="/uploads/"]')
+      const posted = await page.getAttribute('.profilePhoto img', 'src')
       await button('프로필 저장').click()
       await page.waitForSelector('.identity img[src^="/uploads/"]', { state: 'attached' })
       await post('logout', {})
       await demo(name)
-      assert.match(await page.getAttribute('.identity img', 'src'), /^\/uploads\//)
+      assert.equal(await page.getAttribute('.identity img', 'src'), posted)
+      if (name === '브랜드') {
+        const admin = await browser.newContext()
+        const headers = { origin: root }
+        assert.ok((await admin.request.post(root + '/api/demo', { headers, data: { role: 'admin' } })).ok())
+        const approve = async () => {
+          const data = { id: brand.id, visible: true }
+          assert.ok((await admin.request.post(root + '/api/action/brand', { headers, data })).ok())
+        }
+        await approve()
+        for (const path of ['/v1/brands', '/floor/1', '/floor/3']) {
+          await goto(path, '.profileCard')
+          await checkBrandPhoto(posted)
+        }
+        await goto('/dashboard#profile', '.profilePhoto')
+        await button('기본 이미지로 복원').click()
+        await button('프로필 저장').click()
+        await page.locator('.identity img[src="' + character + '"]').waitFor({ state: 'attached' })
+        await approve()
+        await admin.close()
+        await goto('/floor/3', '.profileCard')
+        await checkBrandPhoto(character)
+      }
     }
     console.log('role pages passed', name)
   }

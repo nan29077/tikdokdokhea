@@ -103,7 +103,7 @@
   border-color: var(--surface);
 }
 .edition
-  :is(.workshop article, .benefits em, .brandArt, .roomOptions button:not([aria-pressed='true'])) {
+  :is(.workshop article, .benefits em, .roomOptions button:not([aria-pressed='true'])) {
   background: var(--tint);
   color: var(--ink);
 }
@@ -239,7 +239,7 @@
 .edition.space3 .profileCard a {
   justify-content: center;
 }
-.edition.space3 .profileCard :is(.brandArt, img) {
+.edition.space3 .profileCard img {
   width: 98px;
 }
 .edition .directory h2 small {
@@ -1649,7 +1649,7 @@
     gap: 10px;
     font-size: 15px;
   }
-  .edition .profileCard :is(img, .brandArt) {
+  .edition .profileCard img {
     width: 70px;
   }
   .edition .profileCard p {
@@ -1663,7 +1663,7 @@
     padding: 18px 10px;
     gap: 12px;
   }
-  .edition.space3 .profileCard :is(img, .brandArt) {
+  .edition.space3 .profileCard img {
     width: 70px;
     min-height: 0;
   }
