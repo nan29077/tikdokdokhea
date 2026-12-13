@@ -7,8 +7,7 @@
     z-index: 6;
     margin: -22px -4vw 16px;
     padding: 12px 4vw;
-    background: #f6f6fbe8;
-    backdrop-filter: blur(12px);
+    background: #f6f6fb;
     border-bottom: 1px solid #ebeaf2;
   }
   .dash .heading button {
@@ -30,6 +29,51 @@
   .dash .toast {
     bottom: calc(16px + env(safe-area-inset-bottom));
   }
+  .dash dialog::backdrop {
+    backdrop-filter: none;
+  }
+}
+.dash .area .compactPreview {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  justify-content: flex-start;
+  align-items: flex-end;
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  max-height: 250px;
+  overflow: hidden;
+  margin: 0;
+  padding: 16px;
+  border: 0;
+  border-radius: 14px;
+  background: #141120;
+  color: white;
+  text-align: left;
+}
+.compactPreview img,
+.compactPreview::before {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -2;
+}
+.compactPreview::before {
+  content: '';
+  z-index: -1;
+  background: linear-gradient(10deg, #100d20f5, #100d2055 57%, transparent);
+}
+.compactPreview strong {
+  display: block;
+  font-size: 18px;
+}
+.compactPreview span span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+  font-size: 13px;
 }
 @media (max-width: 760px) {
   /* 입력창 글자 16px: iOS 자동 확대를 막습니다. */

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   Menu,
   X,
@@ -37,7 +37,7 @@ import {
   AlertTriangle,
   SlidersHorizontal,
 } from 'lucide-react'
-import { api, avatar, labels, Logo, Modal, money } from './shared'
+import { api, avatar, labels, Logo, Modal, money, thumbnail } from './shared'
 import { type PublicData, type Row, roles, statuses } from './catalog'
 import { Editor, ImageField } from './editor'
 import { SupportDesk } from './SupportDesk'
@@ -646,7 +646,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
         const variants = skus.filter((s) => s.product === x.id)
         return (
           <>
-            <img src={x.image || '/img/s2-m.webp'} alt="" />
+            <img loading="lazy" decoding="async" src={thumbnail(x.image || '/img/s2-m.webp')} alt="" />
             <strong>{x.name}</strong>
             <mark>
               {x.status}
@@ -753,7 +753,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
           <>
             {stats}
             <div className="overview">
-              <article>
+              <article style={{ '--cover': 'url(' + thumbnail('/img/s6.webp') + ')' } as CSSProperties}>
                 <Radio />
                 <h3>다가오는 방송</h3>
                 <h2>{upcoming[0]?.title || '편성 대기 중'}</h2>
@@ -1141,7 +1141,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
               </div>
               <div className="liveQueue">
                 {lives.filter(x=>x.visible&&['방송 예정','방송 중'].includes(x.status)).map(x=><article key={x.id}>
-                <img src={x.image||'/img/hero-m.webp'} alt=""/>
+                <img loading="lazy" decoding="async" src={thumbnail(x.image || '/img/hero-m.webp')} alt="" />
                 <div><strong>{x.title}</strong><p>{x.person} · {x.status}{x.hasStream?' · HLS 준비됨':''}{x.test?' · 시연':''}</p></div>
                 <div className="goLive">{action(x.status==='방송 중'?'링크 변경':'LIVE 링크 입력','onAir',{id:x.id,status:'방송 중',link:x.link || x.suggestedLink || ''},[['link',x.hasStream?'TikTok LIVE 공유 링크 (선택)':'TikTok LIVE 공유 링크','url']])}
                 {x.status==='방송 중'&&action('방송 종료','onAir',{id:x.id,status:'종료'})}</div>

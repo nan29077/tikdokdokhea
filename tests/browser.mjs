@@ -160,9 +160,15 @@ try {
       }
       await input.detach()
     } else {
-      await page.mouse.move(720, 440)
-      for (const delta of [2400, 420, 125, 25]) await page.mouse.wheel(0, delta)
+      // Keep the momentum tail in one gesture even on a busy test runner.
+      await page.evaluate(() => {
+        for (const deltaY of [2400, 420, 125, 25]) {
+          const event = new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true })
+          document.elementFromPoint(720, 440).dispatchEvent(event)
+        }
+      })
       await onSlide(1)
+      await page.mouse.move(720, 440)
       await page.mouse.wheel(0, -1800)
       await onSlide(0)
     }
@@ -497,6 +503,46 @@ try {
   await page.setViewportSize({ width: 1440, height: 900 })
   await goto('/dashboard', '.metrics')
   await page.screenshot({ path: folder + '/overview.png' })
+  {
+    const phone = await browser.newPage({
+      viewport: { width: 375, height: 667 },
+      isMobile: true,
+      hasTouch: true,
+      deviceScaleFactor: 2,
+    })
+    phone.setDefaultTimeout(10000)
+    phone.on('pageerror', (e) => errors.push(e.message))
+    phone.on('crash', () => errors.push('모바일 사이트 관리 탭 종료'))
+    const login = await phone.request.post(root + '/api/demo', {
+      data: { role: 'admin' },
+      headers: { origin: root },
+    })
+    assert.ok(login.ok())
+    await phone.goto(root + '/dashboard#site')
+    await phone.locator('.compactPreview').waitFor()
+    assert.equal(await phone.locator('.editor iframe').count(), 0)
+    const sample = phone.locator('.designGrid img').first()
+    await sample.scrollIntoViewIfNeeded()
+    await sample.evaluate((img) => img.decode())
+    assert.ok(await sample.evaluate((img) => Math.max(img.naturalWidth, img.naturalHeight) <= 480))
+    const touch = await phone.context().newCDPSession(phone)
+    for (const pageScaleFactor of [3, 1]) {
+      await touch.send('Emulation.setPageScaleFactor', { pageScaleFactor })
+      await phone.waitForFunction((s) => Math.abs(visualViewport.scale - s) < 0.05, pageScaleFactor)
+    }
+    await phone.locator('.themeGrid button').nth(18).tap()
+    await phone.getByRole('button', { name: '모바일', exact: true }).tap()
+    const opening = phone.waitForEvent('popup')
+    await phone.locator('.compactPreview').tap()
+    const preview = await opening
+    await preview.waitForURL('**/preview?device=mobile')
+    const portrait = preview.locator('.portrait[src="/img/t19-m.webp"]')
+    await portrait.evaluate((img) => img.decode())
+    assert.equal(await preview.locator('.mobileBack').evaluate((el) => getComputedStyle(el).filter), 'none')
+    assert.ok(await portrait.evaluate((img) => img.offsetHeight >= img.parentElement.clientHeight))
+    assert.equal(await preview.evaluate(() => sessionStorage.getItem('site-preview')), null)
+    await phone.context().close()
+  }
   await goto('/dashboard#site', '.themeGrid')
   assert.equal(await page.locator('.designGrid button').count(), 10)
   for (let i = 1; i <= 10; i++) {

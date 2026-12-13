@@ -192,7 +192,7 @@
     place-items: center;
   }
   .dash:has(.open) {
-    touch-action: pan-y;
+    touch-action: pan-y pinch-zoom;
   }
   body:has(.dash aside.open) {
     overflow: hidden;

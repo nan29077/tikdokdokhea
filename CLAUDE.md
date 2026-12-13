@@ -48,7 +48,7 @@ V1 헤더와 모바일 메뉴에는 공간 둘러보기를 표시하지 않습�
 | web/src/dashboard.tsx, dashboard.css | 역할별 메뉴, 검색, 요약과 상세, 양식. 경로는 /dashboard#메뉴키 |
 | web/src/navigation.css, dashboard-mobile.css | 모든 계정에서 왼쪽 운영 메뉴를 공유합니다. 모바일은 상단 메뉴 버튼으로 열고, 프로필과 메인·로그아웃은 고정한 채 가운데 목록만 스크롤합니다. |
 | web/src/tiktok.tsx, tiktok.css, server/tiktok.ts | 계정 확인, 공개 게시물 등록·불러오기·숨김 |
-| web/src/editor.tsx | PC 1440×840, 모바일 390×844 미리보기. 같은 출처 /preview에 postMessage로 초안 전달 |
+| web/src/editor.tsx | 데스크톱은 /preview 프레임에 postMessage로 초안 전달(PC 1440×840, 모바일 390×844). 좁은 화면과 터치 기기는 요청 시 새 탭을 열고 해당 탭의 sessionStorage로 초안을 한 번 전달 |
 | web/public/img | t1~t30 건물, -m 세로, -small 미리보기, a1~a50 캐릭터, hero와 s2~s9 소개 사진. 원본 프롬프트는 IMAGE-PROMPTS.md |
 | server/index.ts | Express, Vite 연결, 입력 검증, 업로드 재인코딩, 요청 출처 검사 |
 | server/auth.ts | OAuth state·콜백, 계정 연결과 철회, 서버 세션. server/admin.ts는 최초 관리자 지정 |

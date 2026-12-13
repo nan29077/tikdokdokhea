@@ -213,6 +213,18 @@ app.post('/api/action/:action', (req, res) => {
   )
 })
 app.use(['/api', '/auth'], (_, res) => res.status(404).json({ error: '경로가 없습니다.' }))
+// Bound decoded image sizes in the dashboard. Only read known local WebP files.
+app.get(/^\/thumb\/(img|uploads)\/([\w-]+\.webp)$/, async (req, res) => {
+  check(user(req))
+  const base = req.params[0] === 'uploads' ? folder + '/uploads' : dev ? 'web/public/img' : 'dist/img'
+  const image = await sharp(resolve(base, req.params[1]))
+    .resize({ width: 480, height: 480, fit: 'inside', withoutEnlargement: true })
+    .webp({ quality: 80 })
+    .toBuffer()
+    .catch(() => null)
+  if (!image) return res.sendStatus(404)
+  res.set('Cache-Control', 'private, max-age=86400').type('image/webp').send(image)
+})
 app.use('/uploads', express.static(folder + '/uploads', { fallthrough: false }))
 const handle: ErrorRequestHandler = (err, req, res, next) => {
   if (err instanceof z.ZodError)

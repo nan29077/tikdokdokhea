@@ -1,3 +1,29 @@
+/* In the separate preview tab, a 1440px layout viewport can be over 3000px
+   tall on a phone. Keep the actual preview at the desktop editor's dimensions. */
+.desktopProof body {
+  display: grid;
+  align-items: center;
+  min-height: 100dvh;
+  background: #191821;
+}
+.desktopProof #root {
+  width: 1440px;
+  height: 840px;
+  contain: layout paint;
+}
+.desktopProof .slides {
+  height: 840px;
+}
+.desktopProof .tower {
+  height: calc(840px - var(--bar));
+}
+.desktopProof .counter,
+.desktopProof .scrollHint {
+  bottom: 40px;
+}
+.desktopProof .glints {
+  display: none;
+}
 /* Keep the complete studio shot below the navigation. Light from the same
    photo continues through both edges on wider screens. */
 @media (min-width: 761px) and (min-aspect-ratio: 8/5) {
@@ -330,16 +356,17 @@
     background: var(--mist);
   }
   .scene {
-    --mobile-width: min(72cqw, calc(100cqh * 380 / 941));
+    --mobile-width: min(82cqw, calc(100cqh * 380 / 941));
     --mobile-height: calc(var(--mobile-width) * 941 / 380);
-    --mobile-left: max(0px, calc((100cqw - var(--mobile-width) - min(32cqw, 192px)) / 2));
+    --mobile-left: max(0px, calc((100cqw - var(--mobile-width) - min(38cqw, 192px)) / 2));
     --mobile-top: calc(100cqh - var(--mobile-height));
     --wall-x: calc(var(--mobile-left) + var(--phone-left) * var(--mobile-width));
   }
   .panorama .scene {
-    --mobile-height: min(110cqh, 228cqw);
+    --mobile-height: clamp(100cqh, 228cqw, 110cqh);
     --mobile-width: calc(var(--mobile-height) / 2);
-    --mobile-left: max(0px, calc((100cqw - var(--mobile-width)) / 2));
+    /* Keep the finished street on the right. Extend only past the outer wall. */
+    --mobile-left: clamp(0px, calc(100cqw - var(--mobile-width)), calc(56cqw - var(--mobile-width) * 0.32));
     --mobile-top: max(-2.2cqh, calc((100cqh - var(--mobile-height)) / 2));
   }
   .tower .storeys,
@@ -356,94 +383,39 @@
     left: var(--wall-x);
     width: calc(var(--mobile-width) * (var(--phone-right) - var(--phone-left)));
   }
+  /* Keep the original scenery sharp and at its natural aspect ratio. */
   .mobileBack {
     position: absolute;
     inset: 0;
-    display: flex;
     overflow: hidden;
+    background: var(--street) right bottom / auto 100% no-repeat;
   }
-  .mobileBack picture {
-    width: 50%;
-    height: 100%;
-    overflow: hidden;
+  .mobileBack::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: calc(var(--mobile-left) + var(--mobile-width) / 2);
+    background: var(--street) left bottom / auto 100% no-repeat;
   }
-  .mobileBack .land {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    object-position: left bottom;
+  .panorama .mobileBack::before {
+    background-position: calc(var(--mobile-left) - 72cqh) bottom;
   }
-  .mobileBack picture:last-child .land {
-    object-position: right bottom;
-  }
-  .panorama .mobileBack {
-    filter: blur(4px);
-    transform: scale(1.03);
-  }
-  @media (aspect-ratio < 11/20) {
-    .tower:not(.panorama) .mobileBack picture:first-child {
+  /* A portrait already covers the entire scene on long phones. */
+  @container (max-aspect-ratio: 11/20) {
+    .panorama .mobileBack:not(.custom) {
       display: none;
-    }
-    .tower:not(.panorama) .mobileBack picture:last-child {
-      width: 100%;
-    }
-    .tower:not(.panorama) .mobileBack .land {
-      transform: scale(1.2);
-      transform-origin: right bottom;
-    }
-  }
-  @media (min-aspect-ratio: 11/20) {
-    .mobileBack picture {
-      width: calc(var(--mobile-left) + var(--mobile-width) / 2);
-    }
-    .mobileBack picture:last-child {
-      flex: 1;
-      min-width: 0;
-    }
-    .panorama .mobileBack .land {
-      height: 118%;
-      transform: translateY(-15%);
     }
   }
   .tower .portrait {
     display: block;
     object-fit: contain;
-    mask-image:
-      linear-gradient(90deg, transparent, black 3%, black 97%, transparent),
-      linear-gradient(transparent, black 3%, black 96%, transparent);
-    mask-composite: intersect;
   }
   .tower:not(.panorama) .portrait {
-    mask-image:
-      linear-gradient(
-        90deg,
-        transparent,
-        black min(3%, var(--mobile-left)),
-        black 96%,
-        transparent
-      ),
-      linear-gradient(transparent, black min(3%, var(--mobile-top)));
-  }
-  .panorama .portrait {
-    --fade: max(0px, min(4%, var(--mobile-left)));
-    mask-image:
-      linear-gradient(
-        90deg,
-        transparent,
-        black var(--fade),
-        black calc(100% - var(--fade)),
-        transparent
-      ),
-      linear-gradient(
-        transparent,
-        black max(0px, var(--mobile-top)),
-        black calc(100% - max(0px, var(--mobile-top))),
-        transparent
-      );
+    mask-image: linear-gradient(transparent, black min(2%, var(--mobile-top)));
   }
   .floorCard {
     width: min(31.5cqw, 185px);
-    left: min(calc(100% - 7px), calc(65.6cqw - var(--wall-x)));
+    left: min(calc(100% - 7px), calc(97.1cqw - min(31.5cqw, 185px) - var(--wall-x)));
     gap: 3px;
     padding: 0 5px;
     border-radius: 11px;

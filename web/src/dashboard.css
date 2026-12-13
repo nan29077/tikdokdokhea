@@ -137,7 +137,7 @@
 .overview article:first-child {
   background:
     linear-gradient(90deg, #161227, #16122760),
-    url(/img/s6.webp) center/cover;
+    var(--cover) center/cover;
   color: white;
 }
 .overview p {

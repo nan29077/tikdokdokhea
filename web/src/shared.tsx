@@ -16,6 +16,8 @@ export async function api(path: string, body?: Row | File) {
 }
 export const money = (n: number) => Number(n || 0).toLocaleString('ko-KR') + '원'
 export const avatar = (u: Row) => u.custom || '/img/a' + u.avatar + '.webp'
+export const thumbnail = (src: string) =>
+  /^\/(img|uploads)\/[\w-]+\.webp$/.test(src) ? '/thumb' + src : src
 export function Logo({ href = '/', inverse = false }: { href?: string; inverse?: boolean }) {
   return (
     <a href={href} aria-label="TikTok똑해" className="logo">

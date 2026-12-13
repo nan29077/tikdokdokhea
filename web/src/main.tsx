@@ -37,6 +37,11 @@ if (path !== '/signup' && (joinCode || Object.keys(apply).includes(applyKind)))
     joinCode ? '/signup?type=creator&join=' + encodeURIComponent(joinCode) : '/signup?type=' + applyKind,
   )
 const query = new URLSearchParams(location.search)
+const standalonePreview = path === '/preview' && window.parent === window && query.has('device')
+if (standalonePreview && query.get('device') === 'pc') {
+  document.querySelector('meta[name="viewport"]')?.setAttribute('content', 'width=1440')
+  document.documentElement.classList.add('desktopProof')
+}
 export async function logout() {
   await api('logout', {})
   location.assign('/')
@@ -477,8 +482,10 @@ function App({ data: original }: { data: PublicData }) {
       if (e.origin === location.origin && e.source === window.parent && e.data?.preview)
         update({ ...original, config: e.data.preview })
     }
-    addEventListener('message', receive)
-    window.parent.postMessage('ready', location.origin)
+    if (!standalonePreview) {
+      addEventListener('message', receive)
+      window.parent.postMessage('ready', location.origin)
+    }
     return () => {
       removeEventListener('message', receive)
       document.removeEventListener('click', block, true)
@@ -711,7 +718,18 @@ function App({ data: original }: { data: PublicData }) {
 }
 const root = createRoot(document.getElementById('root')!)
 api('public')
-  .then((data) => root.render(<App data={data} />))
+  .then((data) => {
+    if (standalonePreview) {
+      const draft = sessionStorage.getItem('site-preview')
+      sessionStorage.removeItem('site-preview')
+      if (!draft || data.user?.role !== 'admin') {
+        root.render(<p role="alert">사이트 관리에서 미리보기를 다시 열어 주세요.</p>)
+        return
+      }
+      data.config = JSON.parse(draft)
+    }
+    root.render(<App data={data} />)
+  })
   .catch(() => root.render(<button onClick={() => location.reload()}>다시 불러오기</button>))
 import './media.css'
 import './spaces.css'

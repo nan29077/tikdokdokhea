@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { designs } from './studio'
+import { designs, studioStyle } from './studio'
 import { docs, themes, titles, initial as defaults, type Config, type Row } from './catalog'
-import { Check, Monitor, Smartphone } from 'lucide-react'
-import { api } from './shared'
+import { Check, ExternalLink, Monitor, Smartphone } from 'lucide-react'
+import { api, thumbnail } from './shared'
 import { Picker, noticeBox } from './ui'
 export function ImageField({
   value,
@@ -43,6 +43,45 @@ export function ImageField({
     </label>
   )
 }
+// Avoid rasterizing a scaled desktop iframe under a second layer of pinch zoom.
+// The draft belongs only to the new same-origin tab, never to a shared URL.
+function CompactPreview({ config, phone }: { config: Config; phone: boolean }) {
+  const studio = studioStyle(config)
+  const building = config.version === 'v2'
+  const name = building ? themes[config.theme - 1][0] : studio.name
+  const photo = !building
+    ? thumbnail(studio.photo)
+    : phone
+      ? thumbnail(config.mobile || '/img/t' + config.theme + '-m.webp')
+      : config.building
+        ? thumbnail(config.building)
+        : '/img/t' + config.theme + '-small.webp'
+  function openPreview() {
+    const tab = window.open('about:blank', '_blank')
+    if (!tab) return void noticeBox('미리보기를 열려면 이 사이트의 팝업을 허용해 주세요.')
+    try {
+      tab.sessionStorage.setItem('site-preview', JSON.stringify(config))
+      tab.opener = null
+      tab.location.replace('/preview?device=' + (phone ? 'mobile' : 'pc'))
+    } catch {
+      tab.close()
+      void noticeBox('미리보기를 열 수 없습니다. 브라우저의 사이트 저장소 설정을 확인해 주세요.')
+    }
+  }
+  return (
+    <button className="compactPreview" onClick={openPreview}>
+      <img alt="" decoding="async" src={photo} />
+      <span>
+        <strong>{name}</strong>
+        <span>
+          {phone ? '모바일' : 'PC'} 미리보기 · 새 탭에서 열기 <ExternalLink size={15} />
+        </span>
+      </span>
+    </button>
+  )
+}
+
+const compactScreen = '(max-width: 940px), (pointer: coarse)'
 export function Editor({
   initial,
   history,
@@ -53,25 +92,39 @@ export function Editor({
   run: (a: string, b: Row) => Promise<void>
 }) {
   const [c, set] = useState(() => ({ ...defaults, ...initial })),
-    [phone, toggle] = useState(false),
+    [compact, setCompact] = useState(() => matchMedia(compactScreen).matches),
+    [phone, toggle] = useState(compact),
     [rev, pick] = useState(''),
     [width, resize] = useState(0)
   const frame = useRef<HTMLIFrameElement>(null),
     box = useRef<HTMLDivElement>(null)
   const send = () => frame.current?.contentWindow?.postMessage({ preview: c }, location.origin)
   useEffect(() => {
+    if (compact) return
     send()
     const ready = (e: MessageEvent) => {
-      if (e.data === 'ready') send()
+      if (
+        e.origin === location.origin &&
+        e.source === frame.current?.contentWindow &&
+        e.data === 'ready'
+      )
+        send()
     }
     addEventListener('message', ready)
     return () => removeEventListener('message', ready)
-  }, [c, phone])
+  }, [c, phone, compact])
   useEffect(() => {
-    const ob = new ResizeObserver((entries) => resize(entries[0].contentRect.width))
-    ob.observe(box.current!)
-    return () => ob.disconnect()
+    const media = matchMedia(compactScreen)
+    const change = () => setCompact(media.matches)
+    media.addEventListener('change', change)
+    return () => media.removeEventListener('change', change)
   }, [])
+  useEffect(() => {
+    if (!box.current) return
+    const ob = new ResizeObserver(([entry]) => resize(Math.floor(entry.contentRect.width)))
+    ob.observe(box.current)
+    return () => ob.disconnect()
+  }, [compact])
   function edit(p: Partial<Config>) {
     set((x) => ({ ...x, ...p }))
   }
@@ -116,22 +169,28 @@ export function Editor({
           <Smartphone size={17} /> 모바일
         </button>
       </div>
-      <div className="viewBox" ref={box} style={{ height: scale * (phone ? 844 : 840) }}>
-        <iframe
-          key={String(phone)}
-          ref={frame}
-          title="게시 전 미리보기"
-          width={view}
-          height={phone ? 844 : 840}
-          style={{
-            left: (width - view * scale) / 2,
-            transform: 'scale(' + scale + ')',
-            transformOrigin: 'left top',
-            boxShadow: '0 8px 35px #21203530',
-          }}
-          src="/preview"
-        />
-      </div>
+      {compact ? (
+        <CompactPreview config={c} phone={phone} />
+      ) : (
+        <div className="viewBox" ref={box} style={{ height: scale * (phone ? 844 : 840) }}>
+          {width > 0 && (
+            <iframe
+              key={String(phone)}
+              ref={frame}
+              title="게시 전 미리보기"
+              width={view}
+              height={phone ? 844 : 840}
+              style={{
+                left: (width - view * scale) / 2,
+                transform: 'scale(' + scale + ')',
+                transformOrigin: 'left top',
+                boxShadow: '0 8px 35px #21203530',
+              }}
+              src="/preview"
+            />
+          )}
+        </div>
+      )}
       <h3>V1 디자인 · {designs[di][0]}</h3>
       <div className="designGrid">
         {designs.map(([name, , heading, , color, , photoIndex], i) => (
@@ -140,7 +199,12 @@ export function Editor({
             aria-pressed={c.version === 'v1' && di === i}
             onClick={() => edit({ studioTheme: i + 1, version: 'v1' })}
           >
-            <img alt="" loading="lazy" src={c.studioEdits[i].photo || c.images[photoIndex]} />
+            <img
+              alt=""
+              loading="lazy"
+              decoding="async"
+              src={thumbnail(c.studioEdits[i].photo || c.images[photoIndex])}
+            />
             <span>
               <i style={{ background: c.studioEdits[i].accent || color }} />
               {i + 1}. {name}
@@ -192,7 +256,7 @@ export function Editor({
             key={name}
             onClick={() => edit({ theme: i + 1, version: 'v2', building: '', mobile: '' })}
           >
-            <img loading="lazy" src={'/img/t' + (i + 1) + '-small.webp'} alt="" />
+            <img loading="lazy" decoding="async" src={'/img/t' + (i + 1) + '-small.webp'} alt="" />
             <span>{c.theme === i + 1 && <Check size={15} />}</span>
             <strong>{name}</strong>
             <small>{desc}</small>
@@ -272,7 +336,10 @@ export function Editor({
           placeholder="게시 이력 (UTC)"
           value={rev}
           onChange={pick}
-          options={history.map((r): [string, string] => [String(r.id), '#' + r.id + ' · ' + r.created])}
+          options={history.map((r): [string, string] => [
+            String(r.id),
+            '#' + r.id + ' · ' + r.created,
+          ])}
         />
         <button disabled={!rev} onClick={() => run('restore', { id: rev })}>
           선택 게시본 복원

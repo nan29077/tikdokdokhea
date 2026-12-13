@@ -366,16 +366,11 @@ export function Tower({ d, open }: Props) {
     >
       <div className="scene" key={t}>
         {narrow ? (
-          <div className="mobileBack" aria-hidden>
-            {['left', 'right'].map((side) => (
-              <picture key={side}>
-                {art && (
-                  <source media="(max-aspect-ratio: 11/20)" srcSet={'/img/t' + t + '-m.webp'} />
-                )}
-                <img className="land" src={'/img/t' + t + '.webp'} alt="" />
-              </picture>
-            ))}
-          </div>
+          <div
+            className={c.mobile ? 'mobileBack custom' : 'mobileBack'}
+            aria-hidden
+            style={{ '--street': 'url("/img/t' + t + '.webp")' } as CSSProperties}
+          />
         ) : (
           <Facade src={c.building || '/img/t' + t + '.webp'} name={themes[t - 1][0]} />
         )}
