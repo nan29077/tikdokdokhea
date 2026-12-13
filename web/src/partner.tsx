@@ -168,7 +168,7 @@ export function Tap({ u, data, action, List, userOptions }: Kit) {
     <>
       <p className="hint">
         {admin
-          ? 'TAP 캠페인은 셀러브릭스가 여러 브랜드와 크리에이터를 연결하고 수수료 일부를 받는 파트너 캠페인입니다. 승인된 상품과 참여 크리에이터는 지정 제휴 목록에 자동으로 이어져 샘플·방송·주문·정산이 같은 흐름으로 관리됩니다.'
+          ? <>TAP 캠페인은 셀러브릭스가 여러 브랜드와 크리에이터를 연결하고 수수료 일부를 받는 파트너 캠페인입니다. 승인된 상품과 참여 크리에이터는 <a href="#tapOffers">TAP 연결 제휴</a>에서 관리합니다.</>
           : brand
             ? '모집 중인 캠페인에 승인된 내 상품을 총수수료율과 함께 등록하세요. 최고 관리자가 심사합니다. 파트너 캠페인에서는 상품별 성과만 공개됩니다.'
             : agency
@@ -184,6 +184,7 @@ export function Tap({ u, data, action, List, userOptions }: Kit) {
             <Badge s={t.status} />
             <span>
               상품 {t.products} · 크리에이터 {t.creators}
+              {admin && tapProducts.some((p) => p.campaign === t.id && p.status === '심사') && <mark>심사 대기</mark>}
             </span>
             <span>
               {t.starts || '상시'} ~ {t.ends || ''} · 크리에이터 몫 {t.share}%

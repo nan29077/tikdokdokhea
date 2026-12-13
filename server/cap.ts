@@ -89,10 +89,11 @@ export function linkFor(creator: number, day = today()) {
 }
 /** 판매 항목에 소속 계약과 관리 수수료율을 기록합니다(주문 등록·CSV 반영 시). */
 export function stampItem(item: number, channel = '') {
-  const i = one('SELECT i.id,c.creator,p.brand,o.created FROM items i JOIN campaigns c ON c.id=i.campaign JOIN products p ON p.id=c.product JOIN orders o ON o.id=i.oid WHERE i.id=?', item)
+  // 계약 시작·종료일은 한국 날짜이고 주문 등록 시각은 UTC로 저장된다.
+  const i = one("SELECT i.id,c.creator,p.brand,date(o.created,'+9 hours') orderDay FROM items i JOIN campaigns c ON c.id=i.campaign JOIN products p ON p.id=c.product JOIN orders o ON o.id=i.oid WHERE i.id=?", item)
   if (!i) return
   const ch = (channels as readonly string[]).includes(channel) ? channel : ''
-  const l = linkFor(i.creator, String(i.created || '').slice(0, 10) || today())
+  const l = linkFor(i.creator, i.orderDay || today())
   // 소속 계약이 있으면 계약 비율, 없고 소속 에이전시만 있으면 수수료 관리의 관리 수수료를 씁니다.
   const member = l ? null : (one('SELECT agency FROM users WHERE id=?', i.creator)?.agency ?? null)
   const rate = l

@@ -83,6 +83,112 @@
   margin-left: auto;
   background: #8667dc;
 }
+.dash .menuTools,
+.menuTools label,
+.adminMenu .menuGroup > button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.dash .menuTools {
+  margin-bottom: 12px;
+  flex: none;
+  color: #645d79;
+}
+.menuTools label {
+  border-radius: 11px;
+  border: 1px solid #e3e0ee;
+  padding: 0 10px;
+  min-width: 0;
+  flex: 1;
+}
+.menuTools label:focus-within {
+  border-color: var(--ink);
+}
+.dash .menuTools input {
+  padding: 0;
+  min-width: 0;
+  width: 100%;
+  height: 38px;
+  font-size: 13px;
+  background: transparent;
+  border: 0;
+  outline: 0;
+}
+.menuTools button {
+  background: #f5f5fa;
+  width: 38px;
+  height: 40px;
+  border-radius: 11px;
+}
+.dash .adminMenu .menuGroup + .menuGroup {
+  margin-top: 6px;
+  border-top: 1px solid #f0eff6;
+}
+.adminMenu .menuGroup > button,
+.dash .adminMenu h2 {
+  width: 100%;
+  padding: 10px 9px 7px;
+  color: #574e6d;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 750;
+}
+.adminMenu button svg {
+  margin-left: auto;
+}
+.adminMenu button[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+.adminMenu button:hover,
+.adminMenu button.currentGroup {
+  color: var(--ink);
+}
+.dash aside .adminMenu a {
+  gap: 8px;
+  padding: 7px 8px 7px 12px;
+  font-size: 13.5px;
+  font-weight: 550;
+}
+.dash aside .adminMenu a.chosen {
+  font-weight: 750;
+}
+.dash aside .adminMenu a.chosen:has(span)::after {
+  display: none;
+}
+.adminMenu .menuGroup span {
+  padding: 1px 6px;
+  background: #fff0ed;
+  color: #af4228;
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 700;
+  border-radius: 8px;
+}
+.adminMenu a span {
+  margin-left: auto;
+}
+.adminMenu p {
+  font-size: 13px;
+  padding: 14px 8px;
+}
+.dash .hint a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  color: var(--ink);
+}
+@media (max-width: 940px) {
+  .dash .menuTools input {
+    font-size: 16px;
+    height: 42px;
+  }
+  .dash aside .adminMenu a,
+  .adminMenu .menuGroup > button,
+  .menuTools button {
+    min-height: 44px;
+    font-size: 14px;
+  }
+}
 .dash .bottom {
   padding: 10px 0 0;
   margin-top: 6px;

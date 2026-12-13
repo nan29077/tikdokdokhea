@@ -10,7 +10,7 @@ process.env.NODE_ENV = 'test'
 process.env.DEMO = 'true'
 const { transaction, one, run, account } = await import('../server/db.ts')
 const { change, dashboard } = await import('../server/commerce.ts')
-const { addDays, today, importCap } = await import('../server/cap.ts')
+const { addDays, today, importCap, stampItem } = await import('../server/cap.ts')
 const { parseCsv } = await import('../server/partner.ts')
 const user = (id: number) => one('SELECT * FROM users WHERE id=?', id)!
 const admin = user(1),
@@ -84,6 +84,17 @@ test('수수료 변경은 크리에이터 동의로 반영되고 지난 주문�
   act(admin, 'feePaid', { agency: 2, creator: 3, month: row.month, amount: row.fee, method: 'TikTok 직접 지급' })
   assert.equal((dashboard(harin).fees as Row[]).find((f) => f.creator === 3)!.status, '정산 완료')
   assert.throws(() => act(agency, 'feePaid', { agency: 2, creator: 3, month: row.month, amount: 1 }), /권한/)
+})
+
+test('CAP 계약 시작일은 한국 시간 자정부터 적용된다', () => {
+  const contract = link(3)
+  const day = addDays(contract.starts, -1)
+  for (const [time, expected] of [['14:59:59', null], ['15:00:00', contract.id]] as const) {
+    const oid = run('INSERT INTO orders(shop,external,created) VALUES(1,?,?)', 'KST-' + time, day + ' ' + time)
+    const item = run('INSERT INTO items(oid,sku,terms,campaign,qty) VALUES(?,1,1,1,1)', oid)
+    stampItem(item, 'LIVE')
+    assert.equal(one('SELECT link FROM items WHERE id=?', item)!.link, expected)
+  }
 })
 
 test('연장은 만료 30일 전부터, 거절되면 다시 요청할 수 없다', () => {

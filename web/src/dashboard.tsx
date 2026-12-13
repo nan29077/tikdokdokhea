@@ -6,6 +6,9 @@ import {
   Home,
   LogOut,
   ChevronRight,
+  ChevronDown,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Search,
   LayoutDashboard,
   Settings,
@@ -52,6 +55,8 @@ import { Badge, Creators, Imports, Shops, Tap, type Kit } from './partner'
 import { Fees, Leads, Links, Violations } from './cap'
 import { Anomalies, Billing, Board, BriefBlock, categoryOptions, pricingFields, pricingText, Ranking, Recommend, SampleRules, Templates, TemplateShare } from './growth'
 import { FeeSettings } from './fees'
+import { AdminHome } from './AdminHome'
+import { adminTasks, needsSettlement, orderDay, orderStages, periodItems } from './adminStats'
 const pages: Record<string, [string, typeof Menu]> = {
   home: ['운영 현황', LayoutDashboard],
   apply: ['모집 신청', ClipboardList],
@@ -61,6 +66,7 @@ const pages: Record<string, [string, typeof Menu]> = {
   products: ['상품·옵션·재고', Package],
   offers: ['지정 제휴', Handshake],
   tap: ['TAP 캠페인', Megaphone],
+  tapOffers: ['TAP 연결 제휴', Handshake],
   links: ['소속 계약 (CAP)', FileSignature],
   leads: ['영입 리드', UserSearch],
   violations: ['위반 기록', ShieldAlert],
@@ -86,12 +92,15 @@ const pages: Record<string, [string, typeof Menu]> = {
 const groups: Record<string, [string, string[]][]> = {
   admin: [
     ['', ['home']],
-    ['접수·소통', ['apply', 'ask']],
-    ['파트너·제휴', ['people', 'creators', 'offers', 'tap', 'training']],
-    ['소속 관리 (CAP)', ['board', 'links', 'leads', 'violations', 'templates']],
-    ['상품·방송', ['products', 'live', 'ranking']],
-    ['주문·정산', ['orders', 'imports', 'money', 'fees', 'billing', 'feeset']],
-    ['연동·설정', ['shops', 'connect', 'site', 'logs']],
+    ['회원·상담', ['apply', 'people', 'creators', 'ask', 'templates']],
+    ['TSP · 상점 운영', ['shops', 'products', 'connect']],
+    ['TAP · 파트너 캠페인', ['tap', 'tapOffers']],
+    ['제휴·샘플 관리', ['offers', 'training']],
+    ['CAP · 소속 관리', ['leads', 'links', 'board', 'violations']],
+    ['방송·성장', ['live', 'ranking']],
+    ['주문·배송', ['orders', 'imports']],
+    ['매출·정산', ['money', 'fees', 'billing', 'feeset']],
+    ['사이트·운영', ['site', 'logs']],
     ['내 계정', ['profile']],
   ],
   brand: [
@@ -121,6 +130,94 @@ const groups: Record<string, [string, string[]][]> = {
 const nav: Record<string, string[]> = Object.fromEntries(
   Object.entries(groups).map(([r, g]) => [r, g.flatMap(([, keys]) => keys)]),
 )
+// 화면 안에서 처리하는 기능도 메뉴 검색으로 찾을 수 있게 한다.
+const keywords: Record<string, string> = {
+  home: '대시보드 통계',
+  apply: '가입 승인 입점',
+  people: '브랜드 MCN 에이전시 크리에이터 셀러 쇼룸 초대 직접 등록 비밀번호 재설정',
+  creators: 'TikTok 계정 인증 팔로워',
+  ask: 'FAQ 챗봇 답변 비밀번호 찾기',
+  templates: '섭외 카카오톡 공유',
+  shops: '브랜드 계약 권한 위임 TSP',
+  products: 'SKU 검토 공급가 판매가',
+  connect: '틱톡 게시물 로그인 동기화',
+  tap: '상품 심사 승인',
+  tapOffers: '콘텐츠 검수 브리프 Shop 확인',
+  offers: '상품별 추천 크리에이터 제안 콘텐츠 검수 브리프 Shop 확인',
+  training: 'TAP 샘플 자동 승인 규칙 발송',
+  links: 'MCN 승인 일괄 연장 만료 직속',
+  board: 'MCN 매출',
+  live: 'LIVE 방송 편성 공개 숏폼 커머스',
+  imports: 'CSV TSP',
+  fees: 'CAP CSV 정산 이상 알림 수령 확인 이의 제기',
+  money: '커미션 판매액',
+  billing: '환불 입금 지급',
+  feeset: '결제사 PG 환불 규칙 기본값 셀러',
+  site: '메인 디자인 테마 게시 약관 회사 정보',
+  logs: '기록 로그',
+}
+const growthMenus = new Set(['templates', 'offers', 'tapOffers', 'training', 'links', 'board', 'ranking', 'fees'])
+const normalizeMenu = (value: string) => value.toLowerCase().replace(/[\s·()]/g, '')
+
+function AdminMenu({ page, tasks, item }: {
+  page: string
+  tasks: ReturnType<typeof adminTasks>
+  item: (key: string, count?: number) => ReactNode
+}) {
+  const [query, search] = useState('')
+  const [folded, fold] = useState<string[]>([])
+  const term = normalizeMenu(query)
+  const titles = groups.admin.map(([title]) => title).filter(Boolean)
+  const counts: Record<string, number> = {}
+  for (const task of tasks) counts[task.key] = (counts[task.key] || 0) + task.count
+  useEffect(() => {
+    search('')
+    const active = groups.admin.find(([, keys]) => keys.includes(page))
+    if (active) fold((prev) => prev.filter((title) => title !== active[0]))
+  }, [page])
+  const matches = groups.admin.map(([title, keys]) => ({
+    title,
+    keys: keys.filter((key) => {
+      const growth = growthMenus.has(key) ? 'SaaS 성장 기능' : ''
+      return normalizeMenu([title, pages[key][0], keywords[key], growth].join(' ')).includes(term)
+    }),
+  })).filter(({ keys }) => keys.length)
+  const allFolded = folded.length === titles.length
+  return (
+    <>
+      <div className="menuTools">
+        <label><Search size={16} /><input aria-label="관리 메뉴 검색" placeholder="메뉴·기능 검색" value={query}
+          onChange={(e) => search(e.target.value)} onKeyDown={(e) => {
+            if (e.key === 'Escape') search('')
+          }} /></label>
+        {query ? <button aria-label="검색 지우기" onClick={() => search('')}><X size={18} /></button> :
+          <button aria-label={allFolded ? '메뉴 모두 펼치기' : '메뉴 모두 접기'} title={allFolded ? '모두 펼치기' : '모두 접기'}
+            onClick={() => fold(allFolded ? [] : titles)}>
+            {allFolded ? <ChevronsUpDown size={18} /> : <ChevronsDownUp size={18} />}
+          </button>}
+      </div>
+      <nav className="adminMenu" aria-label="운영 메뉴" onClick={(e) => {
+        if ((e.target as Element).closest('a')) search('')
+      }}>
+        {matches.map(({ title, keys }) => {
+          const open = !!term || !folded.includes(title)
+          const count = keys.reduce((sum, key) => sum + (counts[key] || 0), 0)
+          return (
+            <div key={title} className="menuGroup" role="group" aria-label={title || undefined}>
+              {title && (term ? <h2>{title}</h2> :
+                <button aria-expanded={open} className={keys.includes(page) ? 'currentGroup' : ''}
+                  onClick={() => fold(open ? [...folded, title] : folded.filter((t) => t !== title))}>
+                  {title}{!open && count > 0 && <span>{count}</span>}<ChevronDown size={15} />
+                </button>)}
+              {open && keys.map((k) => item(k, counts[k]))}
+            </div>
+          )
+        })}
+        {!matches.length && <p role="status">일치하는 메뉴가 없습니다.</p>}
+      </nav>
+    </>
+  )
+}
 // MCN과 크리에이터는 상품을 조회만 하므로 이름을 따로 씁니다.
 const pageName = (k: string, role: string) =>
   k === 'products' && ['agency', 'creator'].includes(role)
@@ -433,16 +530,23 @@ export default function Dashboard({ d }: { d: PublicData }) {
     [message, notify] = useState(''),
     [shared, share] = useState<{ title: string; url: string; note: string }>(),
     [adding, add] = useState(false)
-  const current = () => (nav[role].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home')
-  const [page, go] = useState(current)
+  const current = () => {
+    const hash = location.hash.slice(1)
+    return nav[role].includes(hash) || (admin && hash.startsWith('orders?')) ? hash : 'home'
+  }
+  const [route, go] = useState(current)
+  const [page, query] = route.split('?')
   const selectedMenu = useRef<HTMLAnchorElement>(null)
   useEffect(() => {
-    if (mobile || window.matchMedia('(min-width: 941px)').matches)
-      selectedMenu.current?.scrollIntoView({ block: 'nearest' })
+    if (mobile || window.matchMedia('(min-width: 941px)').matches) {
+      const frame = requestAnimationFrame(() => selectedMenu.current?.scrollIntoView({ block: 'nearest' }))
+      return () => cancelAnimationFrame(frame)
+    }
   }, [mobile, page, !!data])
   useEffect(() => {
-    const change = () => {
-      if(current()==='home' && admin)api('dashboard').then(set).catch(()=>location.assign('/login'))
+    const change = (event: HashChangeEvent) => {
+      if (admin && (current() === 'home' || new URL(event.oldURL).hash === '#ask'))
+        api('dashboard').then(set).catch(() => location.assign('/login'))
       go(current())
       show(false)
       window.scrollTo(0, 0)
@@ -530,6 +634,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
   if (admin) liveFields.push(['visible', '공개', 'checkbox'])
   // Brand and creator profiles leave the showroom after an edit until the administrator republishes them.
   const pending = admin ? people.filter((x) => ['brand', 'creator'].includes(x.role) && !x.visible) : []
+  const tasks = admin ? adminTasks(data, pending.length) : []
   const sum = (k: string) => items.reduce((s, x) => s + (x[k] || 0), 0)
   const sales = items.reduce(
     (s, x) => s + (['취소', '반품'].includes(x.status) ? 0 : x.price * x.qty),
@@ -582,13 +687,20 @@ export default function Dashboard({ d }: { d: PublicData }) {
     '배송 중': ['배송 완료', '반품'],
     '배송 완료': ['반품'],
   }
+  const orderParams = new URLSearchParams(query)
+  const view = orderParams.get('view') || ''
+  const days = Number(orderParams.get('days'))
+  const filteredOrders = orderStages.includes(view) || view === '확정 대기'
+  const inPeriod = [1, 7, 30].includes(days)
   const orderList = (
     <List
-      data={items}
+      data={filteredOrders ? periodItems(items, inPeriod ? days : 0, Date.now()).filter((x) =>
+        view === '확정 대기' ? needsSettlement(x) : x.status === view) : items}
+      tag={filteredOrders ? '' : 'status'}
       render={(x) => (
         <>
           <strong>{x.external}</strong>
-          <span>{x.created.slice(0, 10)}</span>
+          <span>{admin ? orderDay(x) : x.created.slice(0, 10)}</span>
           <mark>{x.status}</mark>
           <b>{money(x.price * x.qty)}</b>
           {!brand && (
@@ -749,6 +861,10 @@ export default function Dashboard({ d }: { d: PublicData }) {
   function content(): ReactNode {
     switch (page) {
       case 'home':
+        if (admin) return <>
+          <AdminHome data={data!} tasks={tasks} refresh={kit.refresh} notify={notify} />
+          {orderList}
+        </>
         return (
           <>
             {stats}
@@ -764,20 +880,14 @@ export default function Dashboard({ d }: { d: PublicData }) {
               </article>
               <article>
                 <Handshake />
-                <h3>{admin ? '신규 접수' : '제휴 캠페인'}</h3>
-                <h2>
-                  {admin
-                    ? data!.requests.filter((x: Row) => x.kind !== '문의' && x.status === '접수').length
-                    : campaigns.length}
-                  건
-                </h2>
-                <a href={admin ? '#apply' : brand ? '#products' : '#offers'}>
+                <h3>제휴 캠페인</h3>
+                <h2>{campaigns.length}건</h2>
+                <a href={brand ? '#products' : '#offers'}>
                   내역 확인 <ArrowUpRight size={16} />
                 </a>
               </article>
             </div>
-            {admin && !!pending.length && <a className="supportSummary" href="#people"><Users size={18}/>쇼룸 공개 대기 {pending.length}건 <ChevronRight size={17}/></a>}
-            {(admin || agency) && !!(data!.anomalies as Row[])?.length && (
+            {agency && !!(data!.anomalies as Row[])?.length && (
               <a className="supportSummary" href="#fees">
                 <AlertTriangle size={18} />
                 정산 이상 알림 {(data!.anomalies as Row[]).length}건 <ChevronRight size={17} />
@@ -815,13 +925,12 @@ export default function Dashboard({ d }: { d: PublicData }) {
                 샵 위임 만료 예정 · {x.name} {x.auth_expires} <ChevronRight size={17} />
               </a>
             ))}
-            {(agency || admin) && handovers.some((h) => h.status === '동의 대기') && (
-              <a className="supportSummary" href={agency ? '#team' : '#people'}>
+            {agency && handovers.some((h) => h.status === '동의 대기') && (
+              <a className="supportSummary" href="#team">
                 <UserPlus size={18} />
                 크리에이터 동의 대기 {handovers.filter((h) => h.status === '동의 대기').length}건 <ChevronRight size={17} />
               </a>
             )}
-            {admin && <a className="supportSummary" href="#ask"><Inbox size={18}/>문의 관리 · 답변 대기 {data!.requests.filter((x:Row)=>x.kind==='문의' && x.status==='접수').length}건 <ChevronRight size={17}/></a>}
             <h3>최근 판매 내역</h3>
             {orderList}
           </>
@@ -1000,6 +1109,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
             {productList}
           </>
         )
+      case 'tapOffers':
       case 'offers':
         return (
           <>
@@ -1012,7 +1122,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
                     {i.team}에서 소속 초대를 보냈습니다. {action('소속 초대 수락', 'join', { id: i.id })}
                   </p>
                 ))}
-            {admin &&
+            {admin && page === 'offers' &&
               action('지정 제휴 제안', 'offer', { format: '영상+LIVE', sample_rule: '무료 샘플' }, [
                 [
                   'id',
@@ -1022,13 +1132,16 @@ export default function Dashboard({ d }: { d: PublicData }) {
                 ['creator', '크리에이터', userOptions('creator')],
                 ...offerTerms,
               ])}
-            {admin && <Recommend {...kit} />}
-            <p className="hint">
+            {admin && page === 'offers' && <Recommend {...kit} />}
+            {page === 'tapOffers' ? <p className="hint">
+              <a href="#tap">TAP 캠페인</a>에서 승인된 상품과 크리에이터가 연결된 목록입니다. 수락 상태와 Shop 확인, 콘텐츠 검수를 관리합니다.
+            </p> : <p className="hint">
               지정 제휴는 브랜드가 고른 크리에이터만 초대하는 제휴입니다. 수수료율은 주문 금액의 1~80%이며, 같은 상품의 오픈 제휴보다 우선합니다. 비워 두면 상품
               옵션의 판매 수수료율을 씁니다.
-            </p>
+              {admin && <a href="#tapOffers"> TAP 연결 제휴 보기</a>}
+            </p>}
             <List
-              data={campaigns.map((c) => ({ ...c, status: c.stage }))}
+              data={campaigns.filter((c) => !admin || !!c.tap === (page === 'tapOffers')).map((c) => ({ ...c, status: c.stage }))}
               render={(x) => (
                 <>
                   <strong>{x.name}</strong>
@@ -1088,7 +1201,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
                   <strong>{x.name}</strong>
                   <span>{x.person}</span>
                   <mark>{x.status}</mark>
-                  <span>샘플 {x.sample}</span>
+                  <span>{admin && (x.tap ? 'TAP · ' : '지정 제휴 · ')}샘플 {x.sample}</span>
                 </>
               )}
               details={(x) => (
@@ -1156,6 +1269,10 @@ export default function Dashboard({ d }: { d: PublicData }) {
       case 'orders':
         return (
           <>
+            {filteredOrders && <div className="orderScope">
+              <span>{inPeriod ? (days === 1 ? '오늘' : '최근 ' + days + '일') : '전체 기간'} · {view}</span>
+              <a href="#orders">전체 주문 보기 <X size={15} /></a>
+            </div>}
             {admin &&
               action('수동 주문 등록', 'order', {}, [
                 ['external', '외부 주문 ID'],
@@ -1296,6 +1413,17 @@ export default function Dashboard({ d }: { d: PublicData }) {
         return <Profile u={u} run={save} demo={d.demo} d={d} notify={notify} />
     }
   }
+  const menuItem = (key: string, count = 0) => {
+    const Icon = pages[key][1]
+    return (
+      <a key={key} ref={key === page ? selectedMenu : undefined} href={'#' + key}
+        className={key === page ? 'chosen' : ''} aria-current={key === page ? 'page' : undefined}
+        onClick={() => show(false)}>
+        <Icon size={18} />{pageName(key, role)}
+        {count > 0 && <span aria-label={'확인할 업무 ' + count + '건'}>{count > 99 ? '99+' : count}</span>}
+      </a>
+    )
+  }
   return (
     <main className="dash">
       {mobile && <button className="veil" aria-label="닫기" onClick={() => show(false)} />}
@@ -1310,29 +1438,14 @@ export default function Dashboard({ d }: { d: PublicData }) {
             </small>
           </div>
         </a>
-        <nav aria-label="운영 메뉴">
+        {admin ? <AdminMenu page={page} tasks={tasks} item={menuItem} /> : <nav aria-label="운영 메뉴">
           {groups[role].map(([title, keys]) => (
             <div key={title || 'top'} className="menuGroup" role="group" aria-label={title || undefined}>
               {title && <h2>{title}</h2>}
-              {keys.map((k) => {
-                const Icon = pages[k][1]
-                return (
-                  <a
-                    key={k}
-                    ref={k === page ? selectedMenu : undefined}
-                    href={'#' + k}
-                    className={k === page ? 'chosen' : ''}
-                    aria-current={k === page ? 'page' : undefined}
-                    onClick={() => show(false)}
-                  >
-                    <Icon size={18} />
-                    {pageName(k, role)}
-                  </a>
-                )
-              })}
+              {keys.map((k) => menuItem(k))}
             </div>
           ))}
-        </nav>
+        </nav>}
         <div className="bottom">
           <a href="/">
             <Home size={17} />
@@ -1359,7 +1472,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
             {d.demo ? '시연' : '수동'} · {(roles as Row)[role]}
           </mark>
         </div>
-        <div key={page} className="area">
+        <div key={route} className="area">
           {content()}
         </div>
       </div>

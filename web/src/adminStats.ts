@@ -1,0 +1,91 @@
+import type { Row } from './catalog.ts'
+
+// orders.created는 SQLite의 UTC 시각이다. 오늘을 포함한 한국 날짜로 범위를 자른다.
+export const koreanDay = (ms: number) => new Date(ms + 9 * 3600000).toISOString().slice(0, 10)
+export const orderDay = (item: Row) => koreanDay(Date.parse(item.created.replace(' ', 'T') + 'Z'))
+export const orderStages = ['주문', '배송 중', '배송 완료', '취소', '반품']
+export const needsSettlement = (item: Row) => item.status === '배송 완료' && item.actual == null
+
+export function periodItems(items: Row[], days: number, now: number) {
+  if (!days) return items
+  const first = koreanDay(now - (days - 1) * 86400000)
+  const today = koreanDay(now)
+  return items.filter((x) => {
+    const date = orderDay(x)
+    return first <= date && date <= today
+  })
+}
+
+export function salesSummary(items: Row[], days: number, now: number) {
+  const rows = periodItems(items, days, now)
+  const amounts = { sales: 0, qty: 0, estimate: 0, actual: 0, settled: 0 }
+  const stages = orderStages.map((label) => ({ label, count: 0, amount: 0 }))
+  for (const x of rows) {
+    const value = x.price * x.qty
+    const stage = stages.find((s) => s.label === x.status)
+    if (stage) {
+      stage.count++
+      stage.amount += value
+    }
+    if (x.status === '취소' || x.status === '반품') continue
+    amounts.sales += value
+    amounts.qty += x.qty
+    amounts.estimate += x.estimate
+    if (x.actual != null) {
+      amounts.actual += x.actual
+      amounts.settled++
+    }
+  }
+  return { ...amounts, stages, count: rows.length }
+}
+
+// 대시보드와 메뉴 배지에 같은 업무 기준을 적용한다. 한 주문에 여러 옵션이 있으면 항목별로 처리한다.
+export function adminTasks(data: Row, showroom: number) {
+  const { requests, products, campaigns, links, charges, items, lives, violations, tapProducts } = data as Record<
+    string,
+    Row[]
+  >
+  const checks = (tap: boolean) =>
+    campaigns.filter(
+      (x) =>
+        !!x.tap === tap && x.stage !== '종료' && ((x.accepted && !x.confirmed) || x.content_review === '검토 대기'),
+    ).length
+  return [
+    { key: 'fees', label: '정산 이상 알림', count: data.anomalies.length as number },
+    {
+      key: 'billing',
+      label: '입금 확인·환불 대기',
+      count: charges.filter((x) => ['입금 확인 중', '환불 대기'].includes(x.status)).length,
+    },
+    { key: 'ask', label: '문의 답변', count: requests.filter((x) => x.kind === '문의' && x.status === '접수').length },
+    {
+      key: 'apply',
+      label: '모집 신청 검토',
+      count: requests.filter((x) => x.kind !== '문의' && ['접수', '검토'].includes(x.status)).length,
+    },
+    { key: 'people', label: '쇼룸 공개 검토', count: showroom },
+    { key: 'links', label: 'CAP 소속 계약 승인', count: links.filter((x) => x.status === '승인 대기').length },
+    { key: 'products', label: '상품 검토', count: products.filter((x) => x.status === '검토').length },
+    { key: 'tap', label: 'TAP 상품 심사', count: tapProducts.filter((x) => x.status === '심사').length },
+    { key: 'tapOffers', label: 'TAP 제휴 · Shop 확인·검수', count: checks(true) },
+    { key: 'offers', label: '지정 제휴 · Shop 확인·검수', count: checks(false) },
+    {
+      key: 'training',
+      label: '샘플 승인·발송',
+      count: campaigns.filter((x) => x.accepted && x.stage !== '종료' && ['신청', '승인'].includes(x.sample)).length,
+    },
+    {
+      key: 'live',
+      label: '미공개 편성·숏폼',
+      count: lives.filter((x) => !x.visible && ['방송 예정', '하이라이트'].includes(x.status)).length,
+    },
+    { key: 'violations', label: '처리 중인 위반 기록', count: violations.filter((x) => x.status === '처리 중').length },
+    { key: 'orders', view: '주문', label: '발송 처리', count: items.filter((x) => x.status === '주문').length },
+    {
+      key: 'orders',
+      view: '확정 대기',
+      label: '배송 완료 후 수수료 확정',
+      count: items.filter(needsSettlement).length,
+    },
+  ].filter((task) => task.count > 0)
+}
