@@ -21,6 +21,11 @@ import {
   History,
   Handshake,
   Inbox,
+  Store,
+  Megaphone,
+  Upload,
+  BadgeCheck,
+  UserPlus,
 } from 'lucide-react'
 import { api, avatar, labels, Logo, Modal, money } from './shared'
 import { type PublicData, type Row, roles, statuses } from './catalog'
@@ -32,6 +37,8 @@ import './navigation.css'
 import './dashboard-mobile.css'
 import './referral.css'
 import { Picker, noticeBox } from './ui'
+import { AccountSecurity, AddCreator, ShareLink, TikTokAccount } from './account'
+import { Badge, Creators, Imports, Shops, Tap, type Kit } from './partner'
 const pages: Record<string, [string, typeof Menu]> = {
   home: ['운영 현황', LayoutDashboard],
   apply: ['모집 신청', ClipboardList],
@@ -40,6 +47,10 @@ const pages: Record<string, [string, typeof Menu]> = {
   team: ['소속 크리에이터·초대', Users],
   products: ['상품·옵션·재고', Package],
   offers: ['지정 제휴', Handshake],
+  tap: ['TAP 캠페인', Megaphone],
+  creators: ['틱톡 인증·제휴 자격', BadgeCheck],
+  shops: ['샵 위임·계약', Store],
+  imports: ['주문 자료 업로드', Upload],
   training: ['샘플·교육·리허설', BookOpen],
   live: ['라이브·숏폼', Radio],
   orders: ['주문·배송·반품', Truck],
@@ -54,28 +65,30 @@ const groups: Record<string, [string, string[]][]> = {
   admin: [
     ['', ['home']],
     ['접수·소통', ['apply', 'ask']],
-    ['파트너·제휴', ['people', 'offers', 'training']],
+    ['파트너·제휴', ['people', 'creators', 'offers', 'tap', 'training']],
     ['상품·방송', ['products', 'live']],
-    ['주문·정산', ['orders', 'money']],
-    ['연동·설정', ['connect', 'site', 'logs']],
+    ['주문·정산', ['orders', 'imports', 'money']],
+    ['연동·설정', ['shops', 'connect', 'site', 'logs']],
     ['내 계정', ['profile']],
   ],
   brand: [
     ['', ['home']],
+    ['제휴', ['offers', 'tap']],
     ['상품·방송', ['products', 'live']],
     ['주문·정산', ['orders', 'money']],
+    ['계약', ['shops']],
     ['내 계정', ['profile']],
   ],
   agency: [
     ['', ['home']],
-    ['소속·제휴', ['team', 'offers', 'training']],
+    ['소속·제휴', ['team', 'creators', 'offers', 'tap', 'training']],
     ['상품·방송', ['products', 'live']],
     ['정산', ['money']],
     ['내 계정', ['profile']],
   ],
   creator: [
     ['', ['home']],
-    ['제휴', ['offers', 'training']],
+    ['제휴', ['offers', 'tap', 'training']],
     ['상품·방송', ['products', 'live', 'connect']],
     ['정산', ['money']],
     ['내 계정', ['profile']],
@@ -325,7 +338,7 @@ function DemoAccounts({ u }: { u: Row }) {
     </section>
   )
 }
-function Profile({ u, run, demo }: { u: Row; run: (a: string, b: Row) => void; demo?: boolean }) {
+function Profile({ u, run, demo, d, notify }: { u: Row; run: (a: string, b: Row) => void; demo?: boolean; d: PublicData; notify: (m: string) => void }) {
   const [custom, set] = useState(u.custom || ''),
     [uploading, upload] = useState(false),
     [name, rename] = useState(u.name),
@@ -378,6 +391,8 @@ function Profile({ u, run, demo }: { u: Row; run: (a: string, b: Row) => void; d
       <button className="solid" disabled={!name.trim()} onClick={() => run('profile', { name, custom, bio })}>
         프로필 저장
       </button>
+      {u.role === 'creator' && <TikTokAccount official={d.providers.includes('tiktok')} notify={notify} />}
+      <AccountSecurity u={u} providers={d.providers} />
       {demo && <DemoAccounts u={u} />}
     </section>
   )
@@ -392,7 +407,9 @@ export default function Dashboard({ d }: { d: PublicData }) {
   const [data, set] = useState<Row>(),
     [mobile, show] = useState(false),
     [task, ask] = useState<Task>(),
-    [message, notify] = useState('')
+    [message, notify] = useState(''),
+    [shared, share] = useState<{ title: string; url: string; note: string }>(),
+    [adding, add] = useState(false)
   const current = () => (nav[role].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home')
   const [page, go] = useState(current)
   useEffect(() => {
@@ -439,12 +456,39 @@ export default function Dashboard({ d }: { d: PublicData }) {
   const options = (arr: Row[], key = 'name'): Options =>
     arr.map((x) => [x.id, '#' + x.id + ' ' + x[key] + (x.person ? ' · ' + x.person : '')])
   const userOptions = (r: string) => options(people.filter((x) => x.role === r))
+  const kit: Kit = {
+    u,
+    data,
+    action,
+    List,
+    userOptions,
+    notify,
+    refresh: async () => set(await api('dashboard')),
+  }
+  // 일회용 링크(비밀번호 재설정·계정 전달)를 만들고 복사·카카오톡 공유 창을 띄웁니다.
+  const makeLink = async (a: string, b: Row, title: string, note: string) => {
+    try {
+      const r = await api('action/' + a, b)
+      share({ title, url: location.origin + r.path, note })
+      set(await api('dashboard'))
+    } catch (e) {
+      notify(String((e as Error).message || e))
+    }
+  }
+  const handovers: Row[] = data.handovers || []
   const terms: Field[] = [
     ['cost', '공급가', 'number'],
     ['price', '판매가', 'number'],
     ['rate', '판매 수수료율 (%)', 'number'],
   ]
   const ext: Field = ['external', '외부 ID (선택)']
+  const offerTerms: Field[] = [
+    ['rate', '지정 제휴 수수료율 % (1~80, 선택)', 'number'],
+    ['starts', '시작일 (선택)', 'date'],
+    ['ends', '종료일 (선택)', 'date'],
+    ['format', '콘텐츠 형식', ['영상', 'LIVE', '영상+LIVE']],
+    ['sample_rule', '샘플 조건', ['무료 샘플', '첫 판매 시 환급', '샘플 없음']],
+  ]
   const liveFields: Field[] = [
     ['campaign', '제휴 상품 · 크리에이터', options(campaigns.filter((x) => x.accepted))],
     ['title', '방송명'],
@@ -691,6 +735,18 @@ export default function Dashboard({ d }: { d: PublicData }) {
               </article>
             </div>
             {admin && !!pending.length && <a className="supportSummary" href="#people"><Users size={18}/>쇼룸 공개 대기 {pending.length}건 <ChevronRight size={17}/></a>}
+            {(data!.expiring as Row[]).map((x) => (
+              <a key={x.id} className="supportSummary" href="#shops">
+                <Store size={18} />
+                샵 위임 만료 예정 · {x.name} {x.auth_expires} <ChevronRight size={17} />
+              </a>
+            ))}
+            {(agency || admin) && handovers.some((h) => h.status === '동의 대기') && (
+              <a className="supportSummary" href={agency ? '#team' : '#people'}>
+                <UserPlus size={18} />
+                크리에이터 동의 대기 {handovers.filter((h) => h.status === '동의 대기').length}건 <ChevronRight size={17} />
+              </a>
+            )}
             {admin && <a className="supportSummary" href="#ask"><Inbox size={18}/>문의 관리 · 답변 대기 {data!.requests.filter((x:Row)=>x.kind==='문의' && x.status==='접수').length}건 <ChevronRight size={17}/></a>}
             <h3>최근 판매 내역</h3>
             {orderList}
@@ -739,6 +795,37 @@ export default function Dashboard({ d }: { d: PublicData }) {
         return (
           <>
             {agency && <JoinLink code={u.code} name={u.name} />}
+            {(agency || admin) && (
+              <section className="partnerSection">
+                <div className="sectionHead">
+                  <div>
+                    <h3>
+                      <UserPlus size={18} /> 크리에이터 직접 등록
+                    </h3>
+                    <p>
+                      {admin ? 'MCN·에이전시를 대신해' : '소속 크리에이터의'} 정보를 입력하면 계정 전달 링크가 만들어집니다. 링크를 복사하거나 카카오톡으로 보내면 크리에이터가
+                      로그인 정보를 정하고 동의한 뒤 최고 관리자 승인으로 넘어갑니다.
+                    </p>
+                  </div>
+                  <button onClick={() => add(true)}>크리에이터 등록</button>
+                </div>
+                {handovers.map((h) => (
+                  <div key={h.id} className="inviteRow">
+                    <strong>{h.name}</strong> {h.handle} {admin && '· ' + h.team} · <Badge s={h.status === '동의 대기' ? '대기' : h.status} /> {h.status}
+                    {h.status === '동의 대기' && (
+                      <>
+                        {' '}
+                        · 링크 {h.expires && h.expires > Date.now() ? new Date(h.expires).toLocaleDateString('ko-KR') + '까지' : '만료'}{' '}
+                        <button onClick={() => makeLink('handoverLink', { id: h.id }, '계정 전달 링크', h.name + '님에게 보내 주세요. 새 링크를 만들면 이전 링크는 쓸 수 없습니다.')}>
+                          전달 링크 다시 만들기
+                        </button>{' '}
+                        {action('등록 취소', 'removeHandover', { id: h.id })}
+                      </>
+                    )}
+                  </div>
+                ))}
+              </section>
+            )}
             {agency &&
               (data!.candidates?.length ? (
                 action('크리에이터 초대', 'invite', {}, [
@@ -773,6 +860,22 @@ export default function Dashboard({ d }: { d: PublicData }) {
               details={(x) => (
                 <>
                   <p>{x.bio || '등록된 소개가 없습니다.'}</p>
+                  {admin && (
+                    <p>
+                      로그인 · {[x.email && '이메일 ' + x.email, ...(x.providers ? String(x.providers).split(',') : [])].filter(Boolean).join(' · ') || '없음'}
+                      {x.left_at && ' · 탈퇴 ' + x.left_at}
+                      {x.role === 'creator' &&
+                        (() => {
+                          const t = (data!.accounts as Row[]).find((a) => a.uid === x.id)
+                          return ' · TikTok ' + (t?.handle ? '@' + t.handle + (t.verified ? ' (인증)' : ' (미인증)') : '미등록')
+                        })()}
+                    </p>
+                  )}
+                  {admin && x.email && x.role !== 'admin' && !x.left_at && (
+                    <button onClick={() => makeLink('resetLink', { id: x.id }, '비밀번호 재설정 링크', x.name + '님에게 보내 주세요. 24시간 동안 한 번 쓸 수 있습니다.')}>
+                      비밀번호 재설정 링크
+                    </button>
+                  )}
                   {admin && x.role === 'agency' && (
                     <>
                       <JoinLink code={x.code} name={x.name} />
@@ -834,27 +937,43 @@ export default function Dashboard({ d }: { d: PublicData }) {
                   </p>
                 ))}
             {admin &&
-              action('지정 제휴 제안', 'offer', {}, [
+              action('지정 제휴 제안', 'offer', { format: '영상+LIVE', sample_rule: '무료 샘플' }, [
                 [
                   'id',
                   '승인된 상품 (옵션 등록 완료)',
                   options(products.filter((p) => p.status === '승인' && skus.some((s) => s.product === p.id))),
                 ],
                 ['creator', '크리에이터', userOptions('creator')],
+                ...offerTerms,
               ])}
+            <p className="hint">
+              지정 제휴는 브랜드가 고른 크리에이터만 초대하는 제휴입니다. 수수료율은 주문 금액의 1~80%이며, 같은 상품의 오픈 제휴보다 우선합니다. 비워 두면 상품
+              옵션의 판매 수수료율을 씁니다.
+            </p>
             <List
-              data={campaigns.map((c) => ({ ...c, status: c.accepted ? '수락' : '제안 중' }))}
+              data={campaigns.map((c) => ({ ...c, status: c.stage }))}
               render={(x) => (
                 <>
                   <strong>{x.name}</strong>
                   <span>{x.person}</span>
-                  <mark>{x.status}</mark>
-                  <span>Shop {x.confirmed ? '확인' : '대기'}</span>
+                  <Badge s={x.status} />
+                  <span>
+                    {x.tapName ? 'TAP · ' + x.tapName : '지정 제휴'} · {x.rate != null ? x.rate + '%' : '옵션 수수료'} · Shop {x.confirmed ? '확인' : '대기'}
+                  </span>
                 </>
               )}
               details={(x) => (
                 <>
+                  <p>
+                    기간 {x.starts || '즉시'} ~ {x.ends || '종료일 없음'} · 콘텐츠 {x.format} · 샘플 조건 {x.sample_rule} · 샘플 진행 {x.sample}
+                  </p>
                   <p>사이트 수락과 TikTok Shop 확인은 별도로 기록됩니다. 샘플·교육 진행은 샘플·교육·리허설 메뉴에서 관리합니다.</p>
+                  {admin &&
+                    !x.tap &&
+                    action('제휴 조건 변경', 'offerTerms', { id: x.id, rate: x.rate ?? '', starts: x.starts || '', ends: x.ends || '', format: x.format, sample_rule: x.sample_rule, closed: !!x.closed }, [
+                      ...offerTerms,
+                      ['closed', '제휴 종료', 'checkbox'],
+                    ])}
                   {creator && !x.accepted && action('제안 수락', 'accept', { campaign: x.id })}
                   {admin &&
                     action(x.confirmed ? 'Shop 확인 취소' : 'Shop 수동 확인', 'confirm', {
@@ -872,8 +991,8 @@ export default function Dashboard({ d }: { d: PublicData }) {
           <>
             <p>
               {agency
-                ? '소속 크리에이터의 샘플 수령과 교육 진행을 확인합니다. 상태 변경은 크리에이터와 관리자가 합니다.'
-                : '수락된 제휴의 샘플 발송과 교육·리허설 진행을 기록합니다.'}
+                ? '소속 크리에이터의 샘플을 대신 신청하고 수령·콘텐츠 제출을 기록할 수 있습니다. 승인·발송은 최고 관리자가 합니다.'
+                : '샘플은 신청 → 승인 → 발송 → 수령 → 콘텐츠 제출 순서로 진행합니다. 교육·리허설 진행도 함께 기록합니다.'}
             </p>
             <List
               data={campaigns.filter((c) => c.accepted).map((c) => ({ ...c, status: c.lesson }))}
@@ -890,11 +1009,28 @@ export default function Dashboard({ d }: { d: PublicData }) {
                   <p>
                     샘플 {x.sample} · {x.lesson} · Shop {x.confirmed ? '확인' : '대기'}
                   </p>
-                  {!agency &&
-                    action('샘플·교육 업데이트', 'training', { ...x, campaign: x.id }, [
-                      ['sample', '샘플', ['준비', '발송', '수령']],
-                      ['lesson', '진행 상태', ['교육 전', '교육 중', '교육 완료', '리허설 완료']],
-                    ])}
+                  {x.tracking && <p>운송장 {x.tracking}</p>}
+                  {x.content && (
+                    <p>
+                      제출 콘텐츠 <a href={x.content} target="_blank" rel="noreferrer">{x.content}</a>
+                    </p>
+                  )}
+                  <div className="rowActions">
+                    {admin &&
+                      action('샘플 단계 변경', 'sample', { campaign: x.id, status: x.sample, tracking: x.tracking || '' }, [
+                        ['status', '샘플 단계', ['준비', '신청', '승인', '발송', '수령', '콘텐츠 제출', '반려'], x.sample],
+                        ['tracking', '운송장 번호 (선택)'],
+                      ])}
+                    {!admin && ['준비', '반려'].includes(x.sample) && x.sample_rule !== '샘플 없음' && action('샘플 신청', 'sample', { campaign: x.id, status: '신청' })}
+                    {!admin && x.sample === '발송' && action('샘플 수령 확인', 'sample', { campaign: x.id, status: '수령' })}
+                    {!admin &&
+                      ['수령', '콘텐츠 제출'].includes(x.sample) &&
+                      action('콘텐츠 제출', 'sample', { campaign: x.id, status: '콘텐츠 제출', content: x.content || '' }, [['content', 'TikTok 영상 주소', 'url']])}
+                    {(admin || creator) &&
+                      action('교육 진행 기록', 'training', { campaign: x.id, sample: x.sample, lesson: x.lesson }, [
+                        ['lesson', '진행 상태', ['교육 전', '교육 중', '교육 완료', '리허설 완료'], x.lesson],
+                      ])}
+                  </div>
                 </>
               )}
             />
@@ -1003,33 +1139,12 @@ export default function Dashboard({ d }: { d: PublicData }) {
             </p>
             {admin && (
               <>
-                <p>
-                  한국 상점의 승인 범위는 관리자가 확인해 기록합니다. 기록만으로 공식 API에 연결되지는
-                  않습니다.
-                </p>
-                {action('위임 상점 등록', 'shop', {}, [
-                  ['brand', '브랜드', userOptions('brand')],
-                  ['name', '상점명'],
-                  ['external', '외부 상점 ID'],
-                ])}
-                {data!.shops.map((s: Row) => (
-                  <div key={s.id}>
-                    {s.name} · KR · {s.grants || '권한 대기'}{' '}
-                    {action(
-                      '승인 범위 기록',
-                      'scope',
-                      { id: s.id },
-                      ['상품', '재고', '주문', '배송', '정산', '제휴'].map((k) => [
-                        k,
-                        k,
-                        'checkbox',
-                        s.grants?.split(',').includes(k),
-                      ]),
-                    )}
-                    {action('상점 삭제', 'removeShop', { id: s.id })}
-                  </div>
-                ))}
-                {action('연결 설정 점검', 'retry', {})}
+                <p>샵 위임 상태와 권한, 브랜드 계약은 샵 위임·계약 메뉴에서 관리합니다. 주문 자료는 주문 자료 업로드에서 CSV로 맞춥니다.</p>
+                <div className="rowActions">
+                  <a href="#shops">샵 위임·계약으로 이동</a>
+                  <a href="#imports">주문 자료 업로드로 이동</a>
+                  {action('연결 설정 점검', 'retry', {})}
+                </div>
               </>
             )}
             <h3>LIVE · 게시물</h3>
@@ -1037,6 +1152,14 @@ export default function Dashboard({ d }: { d: PublicData }) {
           </section>
           </>
         )
+      case 'tap':
+        return <Tap {...kit} />
+      case 'creators':
+        return <Creators {...kit} />
+      case 'shops':
+        return <Shops {...kit} />
+      case 'imports':
+        return <Imports {...kit} />
       case 'logs':
         return (
           <List
@@ -1055,7 +1178,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
       case 'site':
         return <Editor initial={data!.draft || d.config} history={data!.history} run={save} />
       case 'profile':
-        return <Profile u={u} run={save} demo={d.demo} />
+        return <Profile u={u} run={save} demo={d.demo} d={d} notify={notify} />
     }
   }
   return (
@@ -1143,6 +1266,23 @@ export default function Dashboard({ d }: { d: PublicData }) {
         <div role="status" className="toast">
           {message}
         </div>
+      )}
+      {shared && (
+        <Modal title={shared.title} close={() => share(undefined)}>
+          <ShareLink url={shared.url} title={shared.title} text={'틱+똑똑해 ' + shared.title + '입니다.'} note={shared.note} />
+        </Modal>
+      )}
+      {adding && (
+        <Modal title="크리에이터 직접 등록" close={() => add(false)}>
+          <AddCreator
+            agencies={admin ? people.filter((p) => p.role === 'agency').map((p): [number, string] => [p.id, p.name]) : undefined}
+            done={async (r) => {
+              add(false)
+              share({ title: '계정 전달 링크', url: location.origin + r.path, note: '크리에이터에게 보내 주세요. 7일 동안 한 번 쓸 수 있습니다.' })
+              set(await api('dashboard'))
+            }}
+          />
+        </Modal>
       )}
       {task && (
         <DialogForm task={task} close={() => ask(undefined)} submit={(b) => run(task.action, b)} />

@@ -55,26 +55,36 @@ test('production isolates data and disables demo', async () => {
     assert.equal(own.status, 200)
     assert.equal((await own.json()).message, request.message)
 
-    // 운영 모드 이메일 회원가입: 계정이 만들어지고 바로 로그인되며, 화면에는 비밀번호 해시가 가지 않습니다.
-    const join = {
-      kind: 'creator', consent: true, contact: '01000000000', handle: '@prodjoin',
-      field: '뷰티', experience: '처음이에요', email: 'Join@Example.com', password: 'prod1234',
-    }
-    assert.equal((await send('apply', { ...join, password: 'short' })).status, 400)
-    const joined = await send('apply', join)
+    // 운영 모드 일반 회원가입: 약관 동의와 이메일 중복 확인 후 계정을 먼저 만들고, 신청서는 로그인한 상태로 냅니다.
+    const agree = { terms: true, privacy: true, age: true, marketing: false }
+    const join = { email: 'Join@Example.com', password: 'prod1234', confirm: 'prod1234', agree }
+    assert.equal((await (await get('signup/email?email=join@example.com')).json()).available, true)
+    assert.equal((await send('signup', { ...join, password: 'short', confirm: 'short' })).status, 400)
+    assert.equal((await send('signup', { ...join, agree: { ...agree, terms: false } })).status, 400)
+    const joined = await send('signup', join)
     assert.equal(joined.status, 200)
-    assert.equal((await joined.json()).account, true)
     const sid = joined.headers.getSetCookie().map((c) => c.split(';')[0]).find((c) => /^sid=.+/.test(c))!
     const me = await (await fetch(origin + '/api/public', { headers: { cookie: sid } })).json()
     assert.equal(me.user.role, 'guest')
     assert.equal(me.user.password, undefined)
     assert.equal(me.user.email, undefined)
-    assert.equal((await send('apply', join)).status, 409)
+    assert.equal((await (await get('signup/email?email=join@example.com')).json()).available, false)
+    assert.equal((await send('signup', join)).status, 400)
+    const application = await fetch(origin + '/api/apply', {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json', cookie: sid },
+      body: JSON.stringify({ kind: 'creator', consent: true, contact: '01000000000', handle: '@prodjoin', field: '뷰티', experience: '처음이에요' }),
+    })
+    assert.equal(application.status, 200)
     assert.equal((await send('login/email', { email: 'join@example.com', password: 'wrong123' })).status, 400)
     assert.equal((await send('login/email', { email: 'nobody@example.com', password: 'prod1234' })).status, 400)
     const signedIn = await send('login/email', { email: 'join@example.com', password: 'prod1234' })
     assert.equal(signedIn.status, 200)
     assert.ok(signedIn.headers.getSetCookie().some((c) => /^sid=[^;]+/.test(c)))
+    // 로그인하지 않은 소셜 가입 신청은 약관 동의가 없으면 받지 않습니다.
+    const social = { kind: 'brand', consent: true, contact: '01000000000', company: '회사', manager: '담당', link: 'https://example.com', quantity: 1 }
+    assert.equal((await send('apply', social)).status, 400)
+    assert.equal((await send('apply', { ...social, agree })).status, 200)
   } finally {
     child.kill()
   }

@@ -1,0 +1,225 @@
+/* 회원가입 약관, 계정 전달, 계정 설정 */
+.terms {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid #e6e2f1;
+  border-radius: 14px;
+}
+.terms legend {
+  padding: 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.terms .all {
+  padding-bottom: 8px;
+  border-bottom: 1px solid #eeebf5;
+  font-weight: 700;
+}
+.terms .termRow {
+  display: grid;
+  gap: 4px;
+}
+.terms details summary {
+  font-size: 12px;
+  color: #6b6580;
+  cursor: pointer;
+}
+.terms .document {
+  max-height: 160px;
+  overflow: auto;
+  padding: 8px;
+  background: #f7f6fb;
+  border-radius: 8px;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+.terms small,
+.check small {
+  color: #6b6580;
+  font-weight: 400;
+}
+.emailState {
+  min-height: 16px;
+  font-size: 12px;
+}
+.emailState.ok {
+  color: #138a5b;
+}
+.emailState.taken,
+.emailState.invalid {
+  color: #c23a52;
+}
+.textButton {
+  justify-self: start;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: #5b5470;
+  font-size: 13px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.textButton.danger,
+button.danger {
+  color: #c23a52;
+}
+button.danger {
+  padding: 10px 14px;
+  border: 1px solid #f0c7cf;
+  border-radius: 10px;
+  background: #fff5f7;
+  font-weight: 700;
+}
+.forgot,
+.forgotDone {
+  margin-top: 8px;
+  font-size: 13px;
+}
+.handoverInfo {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 12px 14px;
+  background: #f7f6fb;
+  border-radius: 12px;
+}
+.handoverInfo dt {
+  color: #6b6580;
+  font-size: 13px;
+}
+.handoverInfo dd {
+  margin: 0;
+  font-weight: 600;
+}
+.hint {
+  color: #6b6580;
+  font-size: 13px;
+}
+.shareLink.joinLink {
+  margin: 0;
+}
+.accountSecurity,
+.tiktokAccount {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid #ebe8f2;
+}
+.tiktokAccount h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tiktokAccount mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f1eff7;
+  color: #4b4561;
+  font-size: 12px;
+}
+.tiktokAccount mark.ok {
+  background: #e3f6ee;
+  color: #11734d;
+}
+.linkWays {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+.linkWays > * {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid #ece8f6;
+  border-radius: 14px;
+  background: #fff;
+}
+.linkWays strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.linkWays p,
+.linkWays small {
+  margin: 0;
+  color: #6b6580;
+  font-size: 13px;
+}
+.linkWays .tkRow {
+  display: flex;
+  gap: 8px;
+}
+.linkWays .tkRow input {
+  flex: 1;
+  min-width: 0;
+}
+/* 대시보드 TSP·TAP 화면 */
+.partnerSection {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+.sectionHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sectionHead p {
+  margin: 0;
+  color: #6b6580;
+  font-size: 13px;
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  justify-self: start;
+  align-self: center;
+  width: max-content;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f1eff7;
+  color: #4b4561;
+  font-size: 12px;
+  font-weight: 600;
+}
+.badge.ok {
+  background: #e3f6ee;
+  color: #11734d;
+}
+.badge.warn {
+  background: #fff3d6;
+  color: #8a5a00;
+}
+.badge.bad {
+  background: #fde8ec;
+  color: #a12a40;
+}
+.importResult {
+  max-height: 320px;
+  overflow: auto;
+  font-size: 13px;
+}
+.importResult table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.importResult td,
+.importResult th {
+  padding: 6px 8px;
+  border-bottom: 1px solid #eeebf5;
+  text-align: left;
+}
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

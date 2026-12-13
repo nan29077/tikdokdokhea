@@ -7,8 +7,7 @@ import { db, demo, one, rows, run, transaction } from './db.ts'
 import { check } from './commerce.ts'
 import type { Row } from '../web/src/catalog.ts'
 
-db.exec(`CREATE TABLE IF NOT EXISTS tiktok_accounts(uid INTEGER PRIMARY KEY REFERENCES users,handle TEXT UNIQUE,name TEXT DEFAULT '',verified INTEGER DEFAULT 0,synced TEXT,updated TEXT DEFAULT CURRENT_TIMESTAMP);
-CREATE TABLE IF NOT EXISTS tiktok_clips(id INTEGER PRIMARY KEY,uid INTEGER REFERENCES users,post TEXT,title TEXT DEFAULT '',cover TEXT DEFAULT '',created TEXT,source TEXT,visible INTEGER DEFAULT 1,UNIQUE(uid,post));`)
+// tiktok_accounts·tiktok_clips 표는 다른 모듈도 쓰므로 server/db.ts에서 만듭니다.
 
 function valid(test: unknown, msg = '입력값을 확인해 주세요.'): asserts test { check(test, msg, 400) }
 const handlePattern = /^[A-Za-z0-9_.]{2,24}$/

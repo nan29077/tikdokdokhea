@@ -50,6 +50,8 @@ CREATE TABLE IF NOT EXISTS evidence(product INTEGER PRIMARY KEY REFERENCES produ
 CREATE TABLE IF NOT EXISTS settlement_log(id INTEGER PRIMARY KEY,item INTEGER REFERENCES items,amount INTEGER,method TEXT,created TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS shop_scopes(shop INTEGER PRIMARY KEY REFERENCES shops,market TEXT,grants TEXT,updated TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS sync(id INTEGER PRIMARY KEY,status TEXT,updated TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS tiktok_accounts(uid INTEGER PRIMARY KEY REFERENCES users,handle TEXT UNIQUE,name TEXT DEFAULT '',verified INTEGER DEFAULT 0,synced TEXT,updated TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS tiktok_clips(id INTEGER PRIMARY KEY,uid INTEGER REFERENCES users,post TEXT,title TEXT DEFAULT '',cover TEXT DEFAULT '',created TEXT,source TEXT,visible INTEGER DEFAULT 1,UNIQUE(uid,post));
 CREATE VIEW IF NOT EXISTS current_skus AS SELECT s.*,t.id term,t.price,t.cost,t.rate FROM skus s JOIN terms t ON t.id=(SELECT max(id) FROM terms WHERE sku=s.id);`)
 // MCN·에이전시 추천 코드. 기존 DB에는 열을 추가하고 시연 MCN에 기본 코드를 줍니다.
 if (!one("SELECT 1 FROM pragma_table_info('users') WHERE name='code'")) {

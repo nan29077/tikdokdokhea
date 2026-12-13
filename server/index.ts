@@ -11,18 +11,9 @@ import { resolve } from 'node:path'
 import { z } from 'zod'
 import type { Row } from '../web/src/catalog.ts'
 import { config, demo, dev, folder, token, transaction, run, account, one } from './db.ts'
-import {
-  auth,
-  claim,
-  emailSchema,
-  hashPassword,
-  login,
-  origin,
-  passwordSchema,
-  providers,
-  tiktokToken,
-  user,
-} from './auth.ts'
+import { auth, claim, origin, providers, tiktokToken, user } from './auth.ts'
+import { accounts, agreement } from './account.ts'
+import { partner } from './partner.ts'
 import { normalizeHandle, publicClips, tiktok } from './tiktok.ts'
 import { change, check, dashboard, publicData, publicLives, mediaOrigins } from './commerce.ts'
 const app = express()
@@ -42,6 +33,8 @@ app.use(
     crossOriginEmbedderPolicy: false,
   }),
 )
+// 주문 자료 CSV는 일반 요청보다 큽니다.
+app.use('/api/import', express.json({ limit: '4mb' }))
 app.use(
   ['/api', '/auth'],
   (req, res, next) => {
@@ -61,8 +54,10 @@ app.use(
   express.json({ limit: '512kb' }),
 )
 auth(app)
+accounts(app)
 support(app)
 tiktok(app, user, tiktokToken, providers.includes('tiktok'))
+partner(app, user)
 function feed() {
   const lives = publicLives()
   const clips = publicClips()
@@ -100,12 +95,6 @@ app.get('/api/dashboard', (req, res) => {
   }
   res.json(u.role === 'admin' ? { ...data, mediaOrigins } : data)
 })
-// 이메일·비밀번호처럼 안내 문구가 중요한 값은 zod 문구를 그대로 보여 줍니다.
-function readable<T>(schema: z.ZodType<T>, value: unknown): T {
-  const r = schema.safeParse(value)
-  check(r.success, r.error?.issues[0]?.message || '입력값을 확인해 주세요.', 400)
-  return r.data as T
-}
 app.post('/api/apply', rateLimit({ windowMs: 60000, limit: dev ? 80 : 6 }), (req, res) => {
   const text = z.string().trim().min(1).max(200)
   const common = {
@@ -125,9 +114,11 @@ app.post('/api/apply', rateLimit({ windowMs: 60000, limit: dev ? 80 : 6 }), (req
       // 선택: 소속 MCN·에이전시와 추천 코드. 둘 다 입력하면 서버에서 짝을 확인합니다.
       agency: z.coerce.number().int().positive().optional().catch(undefined),
       code: z.string().trim().max(12).optional(),
-      handle: text
-        .transform(normalizeHandle)
-        .refine(Boolean, '틱톡 아이디(@아이디)를 확인해 주세요.'),
+      // 틱톡으로 가입하면 아이디는 TikTok 로그인 뒤 공식 아이디로 채웁니다.
+      handle: req.body.tiktokSignup
+        ? z.literal('').or(z.undefined()).transform(() => '')
+        : text.transform(normalizeHandle).refine(Boolean, '틱톡 아이디(@아이디)를 확인해 주세요.'),
+      name: z.string().trim().max(40).optional(),
       field: text,
       experience: text,
     },
@@ -136,6 +127,7 @@ app.post('/api/apply', rateLimit({ windowMs: 60000, limit: dev ? 80 : 6 }), (req
   const kind = common.kind.parse(req.body.kind)
   const { contact, consent, ...details } = z.object({ ...common, ...fields[kind] }).parse(req.body) as Record<string, any>
   if (kind === 'creator') {
+    if (req.body.tiktokSignup) details.tiktokSignup = true
     const code = String(details.code || '').toUpperCase()
     delete details.agency
     delete details.code
@@ -151,33 +143,23 @@ app.post('/api/apply', rateLimit({ windowMs: 60000, limit: dev ? 80 : 6 }), (req
     }
   }
   const u = user(req)
-  // 이메일 회원가입: 로그인하지 않은 신청자가 이메일과 비밀번호를 함께 보내면 계정을 만듭니다.
-  const signup =
-    !u && kind !== '문의' && req.body.password
-      ? { email: readable(emailSchema, req.body.email), password: readable(passwordSchema, req.body.password) }
-      : null
-  if (signup) check(!one('SELECT 1 FROM users WHERE email=?', signup.email), '이미 가입된 이메일입니다. 로그인해 주세요.', 409)
-  const c = !u && !signup && (!demo || kind === '문의') ? claim(req, res) : null
-  const display = String(req.body.company || req.body.handle || '').slice(0, 40)
-  let created = 0
+  // 회원가입은 /api/signup에서 계정을 먼저 만듭니다. 소셜 가입은 로그인 전에 신청서를 내므로 약관 동의를 함께 받습니다.
+  const agreed = !u && kind !== '문의' ? agreement(req.body.agree) : null
+  const c = !u && (!demo || kind === '문의') ? claim(req, res) : null
+  const display = String(req.body.company || req.body.name || (details.handle ? '@' + details.handle : '')).slice(0, 40)
   const id = transaction(() => {
-    if (signup) {
-      created = account(display || signup.email.split('@')[0])
-      run('UPDATE users SET email=?,password=? WHERE id=?', signup.email, hashPassword(signup.password), created)
-    } else if (u?.role === 'guest' && display && kind !== '문의')
-      run('UPDATE users SET name=? WHERE id=?', display, u.id)
-    const uid = kind === '문의' ? u?.id : u?.id || created || (demo ? account(display) : null)
+    if (u?.role === 'guest' && display && kind !== '문의') run('UPDATE users SET name=? WHERE id=?', display, u.id)
+    const uid = kind === '문의' ? u?.id : u?.id || (demo ? account(display) : null)
     return run(
       'INSERT INTO requests(kind,uid,claim,contact,detail) VALUES(?,?,?,?,?)',
       kind,
       uid || null,
       c,
       contact,
-      JSON.stringify({ ...details, consent }),
+      JSON.stringify({ ...details, consent, ...(agreed ? { agreed: JSON.parse(agreed).version } : {}) }),
     )
   })
-  if (created) login(req, res, created)
-  res.json({ id, account: !!created })
+  res.json({ id })
 })
 // 가입 링크의 추천 코드를 MCN·에이전시 이름으로 바꿔 보여 줍니다.
 app.get('/api/referral', rateLimit({ windowMs: 60000, limit: dev ? 120 : 20 }), (req, res) => {

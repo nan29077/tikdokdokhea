@@ -59,6 +59,12 @@ PC 상단의 공유 아이콘이나 모바일 메뉴의 **링크 공유**를 누
 - `app.sqlite`와 `uploads`는 영구 디스크에 같이 보관합니다. 서버 중지 후 폴더 전체를 백업하거나 SQLite 온라인 백업을 사용하세요. 운영 백업과 접근 통제는 배포 담당자가 구성해야 합니다. 업로드는 공개 이미지용입니다.
 - `npm test`는 서버 권한, 주문·반품·정산 및 운영 격리를 검증합니다. `npm run test:ui`는 Chrome이 설치된 환경에서 임시 포트 13098을 사용합니다. 운영 격리 테스트는 13099를 사용합니다. `npm run build`는 타입 검사와 정적 번들 생성을 수행합니다.
 
+## 회원가입과 계정
+
+- 일반 회원가입: /signup에서 이메일·비밀번호와 약관(이용약관·개인정보·만 14세 필수, 마케팅 선택)에 동의하면 계정이 먼저 만들어지고 로그인됩니다. 이어서 유형별 신청서를 내고 최고 관리자가 승인합니다. 이메일은 입력 중 중복을 확인합니다. 메일 발송은 쓰지 않습니다.
+- 비밀번호 찾기: 로그인 화면에서 요청하면 문의 관리에 접수됩니다. 최고 관리자가 파트너 관리에서 재설정 링크(24시간, 1회)를 만들어 복사하거나 카카오톡으로 보냅니다. 비밀번호 변경·이메일 로그인 추가·탈퇴는 프로필·계정 설정에서 합니다.
+- 에이전시 직접 등록: MCN·에이전시(또는 최고 관리자)가 크리에이터 정보를 입력하면 계정 전달 링크(/welcome, 7일, 1회)가 만들어집니다. 크리에이터가 로그인 정보와 약관·소속에 동의해야 승인 단계로 넘어갑니다. 동의하지 않고 만료 후 7일이 지나면 입력 정보는 지워집니다.
+
 ## 소셜 로그인 설정
 
 1. `.env.example`을 `.env`로 복사하고 `DEMO=false`로 설정합니다. 고정 HTTPS 주소를 `ORIGIN`에 마지막 슬래시 없이 넣고 TLS 프록시가 내부 3098로 요청을 전달하게 합니다. 키는 커밋하지 않습니다.
@@ -67,7 +73,7 @@ PC 상단의 공유 아이콘이나 모바일 메뉴의 **링크 공유**를 누
 
 | 제공자 | 환경변수 | 콜백 경로 |
 |---|---|---|
-| [TikTok Login Kit](https://developers.tiktok.com/docs/en/login-kit-web) | TIKTOK_ID에 client key, TIKTOK_SECRET. 로그인은 user.info.basic, 크리에이터 계정 연결은 user.info.profile·video.list(Display API) 심사 필요. 다른 범위가 필요하면 TIKTOK_SCOPES | /auth/tiktok/callback |
+| [TikTok Login Kit](https://developers.tiktok.com/docs/en/login-kit-web) | TIKTOK_ID에 client key, TIKTOK_SECRET. 로그인·가입은 user.info.basic·user.info.profile(TikTok으로 가입하면 공식 아이디로 자동 연결, 바꾸려면 TIKTOK_LOGIN_SCOPES), 설정의 자동 연동은 video.list(Display API)까지 요청. 모두 앱 심사 필요. 연동 범위는 TIKTOK_SCOPES | /auth/tiktok/callback |
 | [카카오](https://developers.kakao.com/docs/ko/kakaologin/rest-api) | KAKAO_ID에 REST API 키, KAKAO_SECRET | /auth/kakao/callback |
 | [네이버](https://developers.naver.com/docs/login/devguide) | NAVER_ID, NAVER_SECRET | /auth/naver/callback |
 | [Google](https://developers.google.com/identity/openid-connect/openid-connect) | GOOGLE_ID, GOOGLE_SECRET | /auth/google/callback |
@@ -82,7 +88,8 @@ PC 상단의 공유 아이콘이나 모바일 메뉴의 **링크 공유**를 누
 - 자체 동시 송출을 미니 플레이어에서 재생하려면 `.env`에 `LIVE_MEDIA_ORIGINS=https://media.example.com`처럼 허용할 HTTPS 출처를 쉼표로 구분해 설정한 뒤 서버를 다시 시작합니다. 송출 권한이 있는 CDN에서 재생 목록과 조각 파일에 사이트의 CORS 요청을 허용하세요. 필요한 모든 출처를 등록하세요. 최고 관리자가 방송 등록·수정에서 공개 재생용 `.m3u8` 주소를 입력하고 공개합니다. 비밀번호, 송출 키, 서명 쿼리 등 비밀 정보는 넣지 마세요. 담당자가 방송을 시작하면 사이트에서 음소거 상태로 재생되며 종료하면 공개 API에서 주소가 제외됩니다.
 - V1과 각 층은 오른쪽 아래 LIVE 버튼으로, V2는 PC 왼쪽 플레이어 또는 모바일 하단 LIVE 버튼으로 확인합니다. 시연 모드에서는 첫 편성 예고편과 등록된 숏폼이 없을 때의 샘플 2개를 로컬 영상으로 재생할 수 있습니다.
 - [상점 권한](https://partner.tiktokshop.com/docv2/page/authorization-overview-202407)과 [제휴 연동](https://partner.tiktokshop.com/docv2/page/affiliate-integration)은 Login Kit과 별도로 신청합니다. 한국 상점별 승인 범위를 관리자 TikTok 연동 메뉴에 기록할 수 있습니다. 이는 내부 기록입니다. 연결 설정 점검은 로컬 기록만 조회합니다.
-- 제공된 [한국 출시 안내](https://newsroom.tiktok.com/tiktokshopkr-launch-2026?lang=ko-KR) 본문과 Partner Center의 상세 계약 명세는 이번 환경에서 확인할 수 없었습니다. 실제 승인 계정에서 시장·기능·서명 규격을 확인하세요. SHOP_* 변수는 후속 개발용입니다. 현재 Shop 토큰 교환, 자동 수집·재시도, 서명 웹훅, CSV 수입은 구현하지 않았습니다. 수동·시연으로 동작합니다.
+- TSP·TAP 1단계(키 없이 동작): 샵 위임·계약(위임 상태·만료 15일 전 알림·계약), 지정 제휴 조건(수수료율 1~80%, 기간, 형식, 샘플 조건), TAP 캠페인(브랜드 상품 등록·심사, 크리에이터 몫, 승인되면 제휴로 자동 연결), 크리에이터 제휴 자격, 샘플 단계(신청→승인→발송→수령→콘텐츠 제출), 주문 자료 CSV 업로드(미리 보기 후 반영, 주문번호 중복 제거). TikTok Shop은 한국에 2027년 3월 출시 예정으로 발표되었고, 승인 후 같은 자료 구조에 API를 붙입니다.
+- 제공된 [한국 출시 안내](https://newsroom.tiktok.com/tiktokshopkr-launch-2026?lang=ko-KR) 본문과 Partner Center의 상세 계약 명세는 이번 환경에서 확인할 수 없었습니다. 실제 승인 계정에서 시장·기능·서명 규격을 확인하세요. SHOP_* 변수는 후속 개발용입니다. 현재 Shop 토큰 교환, 자동 수집·재시도, 서명 웹훅은 구현하지 않았습니다. 주문 자료는 CSV 업로드로 맞춥니다. 수동·시연으로 동작합니다.
 - 실제 소셜 계정 인증, 권한 철회, 공식 게시물 재생과 상점 거래는 외부 계정으로 검증해야 합니다. 운영 전 약관·개인정보 문구, 회사 정보와 신고 번호, 보유기간 및 삭제 절차, 정산 계약과 범위를 확정하세요. 기본 문서는 시연용 초안입니다.
 
 개발 구조와 후속 작업은 [Claude 인수인계서](CLAUDE.md), 생성 이미지와 원본 프롬프트는 [건물 제작 기록](IMAGE-PROMPTS.md)과 [실내 제작 기록](ROOM-ART.md)을 참고하세요.

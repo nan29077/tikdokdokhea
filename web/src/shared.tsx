@@ -86,4 +86,9 @@ export const labels: Record<string, string> = {
   message: '내용',
   consent: '개인정보 동의',
   kind: '구분',
+  via: '등록 경로',
+  by: '등록한 곳',
+  tiktokSignup: 'TikTok 가입',
+  agreed: '약관 동의 버전',
+  name: '활동명',
 }

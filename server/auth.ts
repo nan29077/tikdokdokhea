@@ -40,7 +40,7 @@ export function hashPassword(password: string) {
 }
 // 계정이 없을 때도 같은 계산을 해 응답 시간으로 가입 여부가 드러나지 않게 합니다.
 const decoy = hashPassword(randomBytes(12).toString('hex'))
-function verifyPassword(password: string, stored?: string) {
+export function verifyPassword(password: string, stored?: string) {
   const [kind, salt, digest] = String(stored || decoy).split('$')
   if (kind !== 'scrypt' || !salt || !digest) return false
   const actual = scryptSync(password, salt, 64)
@@ -69,7 +69,8 @@ const endpoints: Record<string, string[]> = {
     'https://www.tiktok.com/v2/auth/authorize/',
     'https://open.tiktokapis.com/v2/oauth/token/',
     '',
-    'user.info.basic',
+    // 틱톡으로 가입하면 공식 아이디(username)까지 받아 크리에이터 계정을 바로 연결합니다.
+    env.TIKTOK_LOGIN_SCOPES || 'user.info.basic,user.info.profile',
   ],
   google: [
     'https://accounts.google.com/o/oauth2/v2/auth',
@@ -144,6 +145,15 @@ export async function tiktokToken(uid: number) {
     )
   }
   return String(data.access_token)
+}
+/** 틱톡으로 가입한 크리에이터 신청서의 아이디 칸을 확인된 공식 아이디로 채웁니다. */
+function fillSignupHandle(uid: number) {
+  const verified = one('SELECT handle FROM tiktok_accounts WHERE uid=? AND verified=1', uid)
+  if (!verified) return
+  for (const r of rows("SELECT id,detail FROM requests WHERE uid=? AND kind='creator' AND status<>'승인'", uid)) {
+    const d = JSON.parse(r.detail || '{}')
+    if (!d.handle || d.tiktokSignup) run('UPDATE requests SET detail=? WHERE id=?', JSON.stringify({ ...d, handle: '@' + verified.handle, tiktokSignup: true }), r.id)
+  }
 }
 /** user.info.profile 권한이 있으면 공식 아이디(username)로 크리에이터 계정을 확정합니다. */
 async function verifyProfile(uid: number, accessToken: string, scope: string) {
@@ -268,7 +278,10 @@ export function auth(app: Express) {
         login(req, res, uid)
         return uid
       })
-      if (t) await verifyProfile(owner, data.access_token, String(data.scope || ''))
+      if (t) {
+        await verifyProfile(owner, data.access_token, String(data.scope || ''))
+        fillSignupHandle(owner)
+      }
       res.redirect(record.uid ? '/dashboard#connect' : '/dashboard')
     } catch {
       res.redirect('/login?error=oauth')

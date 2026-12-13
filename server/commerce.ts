@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { config, demo, newCode, one, rows, run } from './db.ts'
 import { statuses, themes, type Row } from '../web/src/catalog.ts'
+import { accountChange, handovers } from './account.ts'
+import { campaignStatus, partnerChange, partnerData, sampleSteps } from './partner.ts'
 export function check(test: unknown, msg = '접근 권한이 없습니다.', code = 403): asserts test {
   if (!test) throw Object.assign(new Error(msg), { code })
 }
@@ -95,7 +97,13 @@ function liveURL(raw: unknown) {
 export function publicData(u?: Row) {
   return {
     // 비밀번호 해시와 이메일 같은 계정 정보는 화면으로 보내지 않습니다.
-    user: u ? (({ password, email, ...rest }) => ({ ...rest, hasEmail: !!email }))(u) : null,
+    user: u
+      ? (({ password, email, agreed, ...rest }) => ({
+          ...rest,
+          hasEmail: !!email,
+          linked: rows('SELECT provider FROM identities WHERE uid=?', u.id).map((r) => r.provider),
+        }))(u)
+      : null,
     demo,
     config: config(),
     alerts: u
@@ -136,7 +144,7 @@ export function dashboard(u: Row) {
   const joins =
     ' FROM campaigns c JOIN products p ON p.id=c.product JOIN users u ON u.id=c.creator '
   const items = rows(
-    `SELECT i.id,o.external,o.created,o.source,i.status,i.qty,s.name optionName,p.name,t.price,${a ? 'i.tracking,' : ''}${brand ? 't.cost,t.cost*i.qty supply' : 'u.name creator,t.rate,i.actual,i.payment,round(t.price*t.rate*i.qty/100) estimate'}${a ? ',t.cost,t.cost*i.qty supply' : ''} FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN skus s ON s.id=i.sku JOIN campaigns c ON c.id=i.campaign JOIN users u ON u.id=c.creator JOIN products p ON p.id=c.product WHERE ${where} ORDER BY i.id DESC`,
+    `SELECT i.id,o.external,o.created,o.source,i.status,i.qty,s.name optionName,p.name,t.price,${a ? 'i.tracking,' : ''}${brand ? 't.cost,t.cost*i.qty supply' : 'u.name creator,coalesce(i.rate,t.rate) rate,i.actual,i.payment,round(t.price*coalesce(i.rate,t.rate)*i.qty/100) estimate'}${a ? ',t.cost,t.cost*i.qty supply' : ''} FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN skus s ON s.id=i.sku JOIN campaigns c ON c.id=i.campaign JOIN users u ON u.id=c.creator JOIN products p ON p.id=c.product WHERE ${where} ORDER BY i.id DESC`,
     ...args,
   )
   for (const item of items)
@@ -162,7 +170,11 @@ export function dashboard(u: Row) {
         scope,
       ...args,
     ),
-    campaigns: rows('SELECT c.*,p.name,u.name person' + joins + 'WHERE ' + where, ...args),
+    // 브랜드는 TAP 파트너 캠페인의 크리에이터 명단을 보지 않습니다.
+    campaigns: rows(
+      'SELECT c.*,p.name,p.brand,u.name person,t.name tapName' + joins + 'LEFT JOIN tap_campaigns t ON t.id=c.tap WHERE (' + where + ')' + (brand ? ' AND c.tap IS NULL' : ''),
+      ...args,
+    ).map((c): Row => ({ ...c, stage: campaignStatus(c) })),
     lives: rows(
       'SELECT l.*,u.name person,(SELECT stream FROM live_streams WHERE live=l.id) stream' +
         joins +
@@ -176,10 +188,14 @@ export function dashboard(u: Row) {
       return row
     }),
     people: a
-      ? rows('SELECT id,name,role,agency,visible,bio,code FROM users')
+      ? rows(
+          'SELECT id,name,role,agency,visible,bio,code,email,password IS NOT NULL hasPassword,left_at,(SELECT group_concat(provider) FROM identities WHERE uid=users.id) providers FROM users',
+        )
       : agency
         ? rows('SELECT id,name,role,bio FROM users WHERE agency=?', u.id)
         : [],
+    handovers: handovers(u),
+    ...partnerData(u),
     invites:
       agency || u.role === 'creator'
         ? rows(
@@ -206,9 +222,6 @@ export function dashboard(u: Row) {
           draft: config(1),
           history: rows('SELECT id,created FROM revisions WHERE draft=0 ORDER BY id DESC'),
           settlementLog: rows('SELECT * FROM settlement_log ORDER BY id DESC'),
-          shops: rows(
-            'SELECT s.*,g.market,g.grants,g.updated FROM shops s LEFT JOIN shop_scopes g ON s.id=g.shop',
-          ),
           terms: rows('SELECT * FROM terms ORDER BY id DESC'),
           sync: one('SELECT * FROM sync ORDER BY id DESC LIMIT 1'),
         }
@@ -261,6 +274,8 @@ export function change(u: Row, action: string, b: Row) {
     )
     return c
   }
+  const extra = accountChange(u, action, b) ?? partnerChange(u, action, b)
+  if (extra) return extra
   switch (action) {
     case 'profile': {
       const custom = image.parse(b.custom)
@@ -285,6 +300,8 @@ export function change(u: Row, action: string, b: Row) {
             : ['접수', '검토', '보완 요청', '승인', '보류'],
         )
         .parse(b.status)
+      // 에이전시가 등록한 크리에이터는 본인이 링크로 동의해야 심사할 수 있습니다.
+      valid(r.status !== '동의 대기', '크리에이터 본인의 동의를 기다리는 신청입니다. 계정 전달 링크를 다시 보내 주세요.')
       if (r.kind !== '문의' && status === '승인') {
         valid(r.uid, '신청자가 로그인으로 신청을 연결해야 합니다.')
         const person = one('SELECT role FROM users WHERE id=?', r.uid)
@@ -294,13 +311,16 @@ export function change(u: Row, action: string, b: Row) {
         if (r.kind === 'agency')
           run('UPDATE users SET code=? WHERE id=? AND code IS NULL', newCode(), r.uid)
         // 추천 코드로 신청한 크리에이터는 승인과 함께 해당 MCN·에이전시 소속이 됩니다.
-        const referral = r.kind === 'creator' ? Number(JSON.parse(r.detail).agencyId) || 0 : 0
+        const detail = JSON.parse(r.detail)
+        const referral = r.kind === 'creator' ? Number(detail.agencyId) || 0 : 0
         if (referral && one("SELECT 1 FROM users WHERE id=? AND role='agency'", referral)) {
+          const how = detail.via === 'agency' ? '직접 등록' : '추천 가입'
           run('UPDATE users SET agency=? WHERE id=? AND agency IS NULL', referral, r.uid)
           run(
-            "INSERT INTO invites(agency,creator,status) VALUES(?,?,'추천 가입') ON CONFLICT(agency,creator) DO UPDATE SET status='추천 가입'",
+            'INSERT INTO invites(agency,creator,status) VALUES(?,?,?) ON CONFLICT(agency,creator) DO UPDATE SET status=excluded.status',
             referral,
             r.uid,
+            how,
           )
           run(
             "UPDATE invites SET status='다른 곳 소속' WHERE creator=? AND status='초대' AND agency<>?",
@@ -459,7 +479,12 @@ export function change(u: Row, action: string, b: Row) {
         '승인 및 SKU 설정 후 제안해 주세요.',
         400,
       )
-      run('INSERT INTO campaigns(product,creator) VALUES(?,?)', key(), b.creator)
+      const exists = one('SELECT 1 FROM campaigns WHERE product=? AND creator=?', key(), id.parse(b.creator))
+      valid(!exists, '이미 같은 상품으로 제휴 중인 크리에이터입니다.')
+      const cid = run('INSERT INTO campaigns(product,creator) VALUES(?,?)', key(), b.creator)
+      // 수수료율·기간·형식·샘플 조건을 함께 받으면 바로 저장합니다.
+      if (b.rate || b.starts || b.ends || b.format || b.sample_rule)
+        partnerChange(u, 'offerTerms', { ...b, id: cid, format: b.format || '영상+LIVE', sample_rule: b.sample_rule || '무료 샘플' })
       break
     }
     case 'accept':
@@ -473,9 +498,10 @@ export function change(u: Row, action: string, b: Row) {
     case 'training': {
       const c = campaign()
       valid(c.accepted)
+      // 샘플 단계는 'sample' 작업에서 바꿉니다. 여기서는 같은 값이거나 예전 3단계 값만 받습니다.
       run(
         'UPDATE campaigns SET sample=?,lesson=? WHERE id=?',
-        z.enum(['준비', '발송', '수령']).parse(b.sample),
+        b.sample === undefined || (!admin && b.sample === c.sample) ? c.sample : (needAdmin(), z.enum(sampleSteps).parse(b.sample)),
         z.enum(['교육 전', '교육 중', '교육 완료', '리허설 완료']).parse(b.lesson),
         c.id,
       )
@@ -641,12 +667,13 @@ export function change(u: Row, action: string, b: Row) {
         valid(s.stock >= line.qty, '재고가 부족합니다. 현재 재고 ' + s.stock + '개')
         run('UPDATE skus SET stock=stock-? WHERE id=?', line.qty, s.id)
         run(
-          'INSERT INTO items(oid,sku,terms,campaign,qty) VALUES(?,?,?,?,?)',
+          'INSERT INTO items(oid,sku,terms,campaign,qty,rate) VALUES(?,?,?,?,?,?)',
           oid,
           s.id,
           s.term,
           c.id,
           line.qty,
+          c.rate ?? s.rate,
         )
       }
       break

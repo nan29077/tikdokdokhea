@@ -85,22 +85,25 @@ try {
     await locator(k === '문의하기' ? '.chatHistory .mine' : '.done').waitFor()
     await close()
   }
-  // 회원가입 페이지: 이메일 가입 → 신청 정보 → 완료. 끝나면 로그아웃해 다음 검사를 이어 갑니다.
+  // 회원가입 페이지: 이메일 계정 만들기(약관 동의) → 신청 정보 → 완료. 끝나면 로그아웃해 다음 검사를 이어 갑니다.
   async function signup(kind, fields, choices = {}) {
     await goto('/signup?type=' + kind, '.joinMethod')
     assert.match(await page.locator('.joinMethod .social').first().textContent(), /TikTok/)
     await page.fill('.joinMethod [name=email]', kind + '-' + Date.now() + '@example.com')
     await page.fill('.joinMethod [name=password]', 'test1234')
     await page.fill('.joinMethod [name=confirm]', 'test1234')
-    await page.getByRole('button', { name: /다음/ }).click()
-    await locator('.methodLine').waitFor()
+    await page.locator('.joinMethod .emailState.ok').waitFor()
+    await page.check('.joinMethod label.check.all input')
+    // 계정이 먼저 만들어지고 로그인된 상태로 신청서 단계가 열립니다.
+    await page.getByRole('button', { name: /계정 만들고 신청 정보 입력/ }).click()
+    await locator('form [name=contact]').waitFor()
     for (const [key, val] of Object.entries(fields)) await page.fill('form [name="' + key + '"]', val)
     for (const [label, names] of Object.entries(choices))
       for (const name of names)
         await page.locator('.field', { hasText: label }).getByRole('button', { name, exact: true }).click()
     await page.fill('form [name=contact]', '00000000000')
     await page.check('form label.check input')
-    await page.getByRole('button', { name: /회원가입 완료하기/ }).click()
+    await page.getByRole('button', { name: /신청서 제출하고 가입 마치기/ }).click()
     await locator('.done').waitFor()
     await post('logout', {})
   }

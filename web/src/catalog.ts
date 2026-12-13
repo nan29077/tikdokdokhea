@@ -5,6 +5,7 @@ export const roles = {
   creator: '틱톡 크리에이터',
   brand: '브랜드',
   guest: '승인 대기',
+  left: '탈퇴',
 }
 export const apply = {
   brand: '브랜드 입점 신청',

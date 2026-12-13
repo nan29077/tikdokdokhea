@@ -52,6 +52,8 @@ V1 헤더와 모바일 메뉴에는 공간 둘러보기를 표시하지 않습�
 | web/public/img | t1~t30 건물, -m 세로, -small 미리보기, a1~a50 캐릭터, hero와 s2~s9 소개 사진. 원본 프롬프트는 IMAGE-PROMPTS.md |
 | server/index.ts | Express, Vite 연결, 입력 검증, 업로드 재인코딩, 요청 출처 검사 |
 | server/auth.ts | OAuth state·콜백, 계정 연결과 철회, 서버 세션. server/admin.ts는 최초 관리자 지정 |
+| server/account.ts, web/src/account.tsx | 일반 회원가입(계정 먼저, 약관 동의, 중복 확인), 비밀번호 변경·재설정 링크, 에이전시 직접 등록과 계정 전달(/welcome), 탈퇴, 링크 복사·카카오톡 공유 |
+| server/partner.ts, web/src/partner.tsx | TSP·TAP 1단계: 샵 위임·계약, 지정 제휴 조건, TAP 캠페인(승인 시 campaigns로 연결), 제휴 자격, 샘플 단계, 주문 CSV 업로드 |
 | server/db.ts | SQLite 스키마와 최초 시연 데이터. WAL 및 트랜잭션 |
 | server/commerce.ts | 공개 데이터와 역할별 조회 분리, 승인·거래·게시 동작 |
 | tests | DB 시나리오, 운영 모드 격리, 브라우저 회귀 검사 |

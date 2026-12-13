@@ -1,0 +1,540 @@
+// TSP·TAP·지정 제휴 1단계: TikTok Shop API 키 없이 운영 자료를 관리합니다.
+// 필드 이름은 TikTok Shop Partner Center 문서의 개념(샵 위임, 지정 제휴, 파트너 캠페인, 제휴 주문)에 맞춰
+// 2단계에서 API 호출로 바꾸기만 하면 되도록 둡니다.
+import { z } from 'zod'
+import { rateLimit } from 'express-rate-limit'
+import type { Express } from 'express'
+import { db, dev, one, rows, run, transaction } from './db.ts'
+import { check } from './commerce.ts'
+import { normalizeHandle } from './tiktok.ts'
+import type { Row } from '../web/src/catalog.ts'
+
+const column = (table: string, name: string, type: string) => {
+  if (!one(`SELECT 1 FROM pragma_table_info('${table}') WHERE name=?`, name))
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`)
+}
+// 샵 위임(TSP): 브랜드가 Seller Center에서 승인 링크로 위임. 최대 1년, 만료 시 재승인.
+column('shops', 'region', "TEXT DEFAULT 'KR'")
+column('shops', 'auth_status', "TEXT DEFAULT '대기'")
+column('shops', 'auth_expires', 'TEXT')
+column('shops', 'memo', "TEXT DEFAULT ''")
+// 지정 제휴(Target Collaboration) 조건과 샘플 진행
+column('campaigns', 'rate', 'REAL')
+column('campaigns', 'starts', 'TEXT')
+column('campaigns', 'ends', 'TEXT')
+column('campaigns', 'format', "TEXT DEFAULT '영상+LIVE'")
+column('campaigns', 'sample_rule', "TEXT DEFAULT '무료 샘플'")
+column('campaigns', 'closed', 'INTEGER DEFAULT 0')
+column('campaigns', 'tracking', "TEXT DEFAULT ''")
+column('campaigns', 'content', "TEXT DEFAULT ''")
+column('campaigns', 'tap', 'INTEGER')
+// 판매 항목마다 그때의 수수료율을 남깁니다. 나중에 제휴 조건을 바꿔도 지난 주문 계산은 그대로입니다.
+column('items', 'rate', 'REAL')
+// 크리에이터의 TikTok Shop 제휴 자격(쇼케이스·팔로워·우리 앱 승인)
+column('tiktok_accounts', 'affiliate', "TEXT DEFAULT '확인 전'")
+column('tiktok_accounts', 'showcase', 'INTEGER DEFAULT 0')
+column('tiktok_accounts', 'followers', 'INTEGER')
+column('tiktok_accounts', 'authorized', 'INTEGER DEFAULT 0')
+db.exec(`CREATE TABLE IF NOT EXISTS contracts(id INTEGER PRIMARY KEY,brand INTEGER REFERENCES users,title TEXT,scope TEXT,fee_type TEXT,fee REAL,starts TEXT,ends TEXT,status TEXT DEFAULT '협의',memo TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS tap_campaigns(id INTEGER PRIMARY KEY,name TEXT,starts TEXT,ends TEXT,share REAL,status TEXT DEFAULT '모집',memo TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS tap_products(id INTEGER PRIMARY KEY,campaign INTEGER REFERENCES tap_campaigns,product INTEGER REFERENCES products,rate REAL,samples INTEGER DEFAULT 0,status TEXT DEFAULT '심사',UNIQUE(campaign,product));
+CREATE TABLE IF NOT EXISTS tap_creators(campaign INTEGER REFERENCES tap_campaigns,creator INTEGER REFERENCES users,added TEXT DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(campaign,creator));
+CREATE TABLE IF NOT EXISTS imports(id INTEGER PRIMARY KEY,uid INTEGER REFERENCES users,name TEXT,total INTEGER,added INTEGER,updated INTEGER,skipped INTEGER,created TEXT DEFAULT CURRENT_TIMESTAMP);`)
+
+export const shopStatuses = ['대기', '활성', '만료', '취소'] as const
+export const contractStatuses = ['협의', '진행', '종료'] as const
+export const sampleSteps = ['준비', '신청', '승인', '발송', '수령', '콘텐츠 제출', '반려'] as const
+export const formats = ['영상', 'LIVE', '영상+LIVE'] as const
+export const sampleRules = ['무료 샘플', '첫 판매 시 환급', '샘플 없음'] as const
+export const tapStatuses = ['모집', '진행', '종료'] as const
+
+function valid(test: unknown, msg = '입력값을 확인해 주세요.'): asserts test {
+  check(test, msg, 400)
+}
+const id = z.coerce.number().int().positive().max(1e9)
+const str = z.string().trim().min(1).max(500)
+const maybe = z.string().trim().max(1000).default('')
+const date = z.union([z.string().regex(/^\d{4}-\d\d-\d\d$/), z.literal('')]).default('')
+const rate = z.coerce.number().min(1, '수수료율은 1~80%입니다.').max(80, '수수료율은 1~80%입니다.')
+const optionalRate = z.union([z.literal(''), z.null(), z.undefined()]).transform(() => null).or(rate)
+const today = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)
+
+/** 크리에이터가 받는 TAP 수수료율 = 상품 총수수료율 × 크리에이터 몫 */
+const tapRate = (total: number, share: number) => Math.round(total * share) / 100
+/** TAP 캠페인에 승인된 상품과 참여 크리에이터를 사이트 제휴(campaigns)로 이어 줍니다. 주문·샘플·방송이 같은 흐름을 탑니다. */
+function syncTap(campaign: number) {
+  const t = one('SELECT * FROM tap_campaigns WHERE id=?', campaign)
+  if (!t) return
+  for (const p of rows("SELECT * FROM tap_products WHERE campaign=? AND status='승인'", campaign))
+    for (const c of rows('SELECT creator FROM tap_creators WHERE campaign=?', campaign))
+      run(
+        `INSERT INTO campaigns(product,creator,rate,starts,ends,tap,sample_rule) VALUES(?,?,?,?,?,?,?)
+         ON CONFLICT(product,creator) DO UPDATE SET rate=excluded.rate,starts=excluded.starts,ends=excluded.ends WHERE campaigns.tap=excluded.tap`,
+        p.product,
+        c.creator,
+        tapRate(p.rate, t.share),
+        t.starts,
+        t.ends,
+        campaign,
+        p.samples ? '무료 샘플' : '샘플 없음',
+      )
+}
+/** 제휴 상태: 제안 → 수락 → 진행 → 종료 */
+export function campaignStatus(c: Row) {
+  if (c.closed || (c.ends && c.ends < today())) return '종료'
+  if (!c.accepted) return '제안'
+  if (c.starts && c.starts > today()) return '수락'
+  return '진행'
+}
+
+export function partnerData(u: Row) {
+  const admin = u.role === 'admin',
+    brand = u.role === 'brand',
+    agency = u.role === 'agency',
+    creator = u.role === 'creator'
+  const mine = agency ? 'SELECT id FROM users WHERE agency=?' : 'SELECT ?'
+  const tapScope = admin
+    ? '1'
+    : brand
+      ? "t.status<>'종료' OR t.id IN (SELECT campaign FROM tap_products tp JOIN products p ON p.id=tp.product WHERE p.brand=?)"
+      : agency
+        ? "t.status<>'종료' OR t.id IN (SELECT campaign FROM tap_creators WHERE creator IN (" + mine + '))'
+        : 't.id IN (SELECT campaign FROM tap_creators WHERE creator=?)'
+  return {
+    shops:
+      admin || brand
+        ? rows(
+            'SELECT s.*,u.name brandName,g.grants,g.updated FROM shops s LEFT JOIN users u ON u.id=s.brand LEFT JOIN shop_scopes g ON g.shop=s.id WHERE ' +
+              (admin ? '1' : 's.brand=?') +
+              ' ORDER BY s.id',
+            ...(admin ? [] : [u.id]),
+          )
+        : [],
+    contracts:
+      admin || brand
+        ? rows(
+            'SELECT k.*,u.name brandName FROM contracts k JOIN users u ON u.id=k.brand WHERE ' + (admin ? '1' : 'k.brand=?') + ' ORDER BY k.id DESC',
+            ...(admin ? [] : [u.id]),
+          )
+        : [],
+    tap: rows(
+      `SELECT t.*,(SELECT count(*) FROM tap_creators WHERE campaign=t.id) creators,(SELECT count(*) FROM tap_products WHERE campaign=t.id AND status='승인') products
+       FROM tap_campaigns t WHERE ${tapScope} ORDER BY t.id DESC`,
+      ...(admin ? [] : [u.id]),
+    ),
+    tapProducts: rows(
+      `SELECT tp.*,p.name,p.brand,b.name brandName,t.share FROM tap_products tp JOIN products p ON p.id=tp.product JOIN users b ON b.id=p.brand JOIN tap_campaigns t ON t.id=tp.campaign
+       WHERE ${admin ? '1' : brand ? 'p.brand=?' : "tp.status='승인'"}`,
+      ...(brand ? [u.id] : []),
+    ),
+    // 브랜드는 파트너 캠페인에서 상품별 성과만 보고 크리에이터 명단은 보지 않습니다(TikTok 파트너 캠페인과 같은 기준).
+    tapCreators:
+      admin || agency || creator
+        ? rows(
+            `SELECT tc.*,u.name,u.agency FROM tap_creators tc JOIN users u ON u.id=tc.creator ${admin ? '' : 'WHERE tc.creator IN (' + mine + ')'}`,
+            ...(admin ? [] : [u.id]),
+          )
+        : [],
+    // 크리에이터 TikTok 계정과 TikTok Shop 제휴 자격
+    accounts:
+      admin || agency || creator
+        ? rows(
+            `SELECT t.uid,t.handle,t.verified,t.affiliate,t.showcase,t.followers,t.authorized,t.updated,u.name,u.agency,
+              EXISTS(SELECT 1 FROM identities i WHERE i.uid=t.uid AND i.provider='tiktok') linked
+             FROM tiktok_accounts t JOIN users u ON u.id=t.uid WHERE ${admin ? "u.role<>'left'" : 't.uid IN (' + mine + ')'} ORDER BY u.name`,
+            ...(admin ? [] : [u.id]),
+          )
+        : [],
+    imports: admin ? rows('SELECT m.*,u.name person FROM imports m JOIN users u ON u.id=m.uid ORDER BY m.id DESC LIMIT 30') : [],
+    expiring: admin || brand
+      ? rows(
+          `SELECT id,name,auth_expires FROM shops WHERE auth_status='활성' AND auth_expires IS NOT NULL AND auth_expires<>'' AND auth_expires<=date('now','+9 hours','+15 days') ${admin ? '' : 'AND brand=?'}`,
+          ...(admin ? [] : [u.id]),
+        )
+      : [],
+  }
+}
+
+/** 대시보드 POST /api/action/:action 중 TSP·TAP 작업. 처리하지 않으면 undefined. */
+export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
+  const admin = u.role === 'admin'
+  const needAdmin = () => check(admin)
+  const key = () => id.parse(b.id)
+  // 소속 크리에이터인지(에이전시) 또는 본인인지(크리에이터)
+  const manages = (creator: number) =>
+    admin ||
+    (u.role === 'creator' && creator === u.id) ||
+    (u.role === 'agency' && !!one('SELECT 1 FROM users WHERE id=? AND agency=?', creator, u.id))
+  switch (action) {
+    case 'shopAuth': {
+      needAdmin()
+      check(one('SELECT 1 FROM shops WHERE id=?', key()))
+      const f = z
+        .object({
+          name: str.max(80),
+          external: maybe,
+          brand: z.union([z.literal(''), id]).default(''),
+          region: z.enum(['KR', 'US', 'SEA', 'JP', '기타']).default('KR'),
+          auth_status: z.enum(shopStatuses),
+          auth_expires: date,
+          memo: maybe,
+        })
+        .parse(b)
+      if (f.brand) valid(one("SELECT 1 FROM users WHERE id=? AND role='brand'", f.brand), '브랜드를 선택해 주세요.')
+      valid(f.auth_status !== '활성' || f.auth_expires, '위임 활성 상태에는 만료일이 필요합니다. 최대 1년입니다.')
+      run(
+        'UPDATE shops SET name=?,external=?,brand=?,region=?,auth_status=?,auth_expires=?,memo=? WHERE id=?',
+        f.name,
+        f.external || null,
+        f.brand || null,
+        f.region,
+        f.auth_status,
+        f.auth_expires || null,
+        f.memo,
+        key(),
+      )
+      return { ok: true }
+    }
+    case 'contract': {
+      needAdmin()
+      const f = z
+        .object({
+          brand: id,
+          title: str.max(80),
+          scope: str,
+          fee_type: z.enum(['매출 비율', '월 정액', '건당']),
+          fee: z.coerce.number().min(0).max(1e10),
+          starts: date,
+          ends: date,
+          status: z.enum(contractStatuses),
+          memo: maybe,
+        })
+        .parse(b)
+      valid(one("SELECT 1 FROM users WHERE id=? AND role='brand'", f.brand), '브랜드를 선택해 주세요.')
+      valid(!f.starts || !f.ends || f.starts <= f.ends, '종료일이 시작일보다 빠릅니다.')
+      const values = [f.brand, f.title, f.scope, f.fee_type, f.fee, f.starts, f.ends, f.status, f.memo]
+      if (b.id) {
+        check(one('SELECT 1 FROM contracts WHERE id=?', key()))
+        run('UPDATE contracts SET brand=?,title=?,scope=?,fee_type=?,fee=?,starts=?,ends=?,status=?,memo=? WHERE id=?', ...values, key())
+      } else run('INSERT INTO contracts(brand,title,scope,fee_type,fee,starts,ends,status,memo) VALUES(?,?,?,?,?,?,?,?,?)', ...values)
+      return { ok: true }
+    }
+    case 'removeContract':
+      needAdmin()
+      run('DELETE FROM contracts WHERE id=?', key())
+      return { ok: true }
+    case 'offerTerms': {
+      // 지정 제휴 조건: 수수료율(1~80%), 기간, 콘텐츠 형식, 샘플 조건
+      needAdmin()
+      const c = one('SELECT * FROM campaigns WHERE id=?', key())
+      check(c)
+      const f = z
+        .object({ rate: optionalRate, starts: date, ends: date, format: z.enum(formats), sample_rule: z.enum(sampleRules) })
+        .parse(b)
+      valid(!f.starts || !f.ends || f.starts <= f.ends, '종료일이 시작일보다 빠릅니다.')
+      run(
+        'UPDATE campaigns SET rate=?,starts=?,ends=?,format=?,sample_rule=?,closed=? WHERE id=?',
+        f.rate,
+        f.starts || null,
+        f.ends || null,
+        f.format,
+        f.sample_rule,
+        b.closed ? 1 : 0,
+        c.id,
+      )
+      return { ok: true }
+    }
+    case 'sample': {
+      const c = one('SELECT * FROM campaigns WHERE id=?', id.parse(b.campaign))
+      check(c && manages(c.creator))
+      valid(c.accepted, '제휴를 수락한 뒤 샘플을 진행할 수 있습니다.')
+      const next = z.enum(sampleSteps).parse(b.status)
+      // 크리에이터·소속 에이전시: 신청, 수령 확인, 콘텐츠 제출. 승인·발송·반려는 최고 관리자.
+      const partnerSteps: Record<string, string[]> = { 준비: ['신청'], 반려: ['신청'], 발송: ['수령'], 수령: ['콘텐츠 제출'], '콘텐츠 제출': ['콘텐츠 제출'] }
+      valid(admin || partnerSteps[c.sample]?.includes(next), '지금 단계에서 할 수 있는 처리가 아닙니다.')
+      const content = maybe.parse(b.content)
+      if (next === '콘텐츠 제출')
+        valid(/^https:\/\/(www\.|m\.|vt\.|vm\.)?tiktok\.com\//.test(content), '제출할 TikTok 영상 주소를 입력해 주세요.')
+      run(
+        'UPDATE campaigns SET sample=?,tracking=CASE WHEN ?<>\'\' THEN ? ELSE tracking END,content=CASE WHEN ?<>\'\' THEN ? ELSE content END WHERE id=?',
+        next,
+        maybe.parse(b.tracking),
+        maybe.parse(b.tracking),
+        content,
+        content,
+        c.id,
+      )
+      return { ok: true }
+    }
+    case 'tapCampaign': {
+      needAdmin()
+      const f = z
+        .object({
+          name: str.max(80),
+          starts: date,
+          ends: date,
+          share: z.coerce.number().min(1).max(100),
+          status: z.enum(tapStatuses),
+          memo: maybe,
+        })
+        .parse(b)
+      valid(!f.starts || !f.ends || f.starts <= f.ends, '종료일이 시작일보다 빠릅니다.')
+      const values = [f.name, f.starts, f.ends, f.share, f.status, f.memo]
+      if (b.id) {
+        check(one('SELECT 1 FROM tap_campaigns WHERE id=?', key()))
+        run('UPDATE tap_campaigns SET name=?,starts=?,ends=?,share=?,status=?,memo=? WHERE id=?', ...values, key())
+        syncTap(key())
+      } else run('INSERT INTO tap_campaigns(name,starts,ends,share,status,memo) VALUES(?,?,?,?,?,?)', ...values)
+      return { ok: true }
+    }
+    case 'tapProduct': {
+      // 브랜드(자기 상품) 또는 관리자가 TAP 캠페인에 상품을 등록합니다. 총수수료율은 브랜드가 정합니다.
+      check(admin || u.role === 'brand')
+      const campaign = one("SELECT * FROM tap_campaigns WHERE id=? AND status<>'종료'", id.parse(b.campaign))
+      valid(campaign, '모집 중이거나 진행 중인 캠페인을 선택해 주세요.')
+      const p = one(
+        "SELECT p.* FROM products p WHERE p.id=? AND p.status='승인' AND EXISTS(SELECT 1 FROM skus WHERE product=p.id)",
+        id.parse(b.product),
+      )
+      valid(p && (admin || p.brand === u.id), '승인되고 옵션이 등록된 내 상품만 등록할 수 있습니다.')
+      run(
+        `INSERT INTO tap_products(campaign,product,rate,samples,status) VALUES(?,?,?,?,?)
+         ON CONFLICT(campaign,product) DO UPDATE SET rate=excluded.rate,samples=excluded.samples,status=excluded.status`,
+        campaign.id,
+        p.id,
+        rate.parse(b.rate),
+        z.coerce.number().int().min(0).max(100000).parse(b.samples || 0),
+        admin ? '승인' : '심사',
+      )
+      syncTap(campaign.id)
+      return { ok: true }
+    }
+    case 'tapReview': {
+      needAdmin()
+      const tp = one('SELECT * FROM tap_products WHERE id=?', key())
+      check(tp)
+      run('UPDATE tap_products SET status=? WHERE id=?', z.enum(['심사', '승인', '반려']).parse(b.status), tp.id)
+      syncTap(tp.campaign)
+      return { ok: true }
+    }
+    case 'tapCreator':
+    case 'tapRemoveCreator': {
+      const campaign = one('SELECT * FROM tap_campaigns WHERE id=?', id.parse(b.campaign))
+      const creator = id.parse(b.creator)
+      check(campaign && one("SELECT 1 FROM users WHERE id=? AND role='creator'", creator) && (admin || (u.role === 'agency' && manages(creator))))
+      if (action === 'tapRemoveCreator') {
+        run('DELETE FROM tap_creators WHERE campaign=? AND creator=?', campaign.id, creator)
+        // 주문·방송이 없는 제휴만 정리합니다.
+        run(
+          'DELETE FROM campaigns WHERE tap=? AND creator=? AND id NOT IN (SELECT campaign FROM items) AND id NOT IN (SELECT campaign FROM lives)',
+          campaign.id,
+          creator,
+        )
+      } else {
+        valid(campaign.status !== '종료', '종료된 캠페인입니다.')
+        run('INSERT OR IGNORE INTO tap_creators(campaign,creator) VALUES(?,?)', campaign.id, creator)
+        syncTap(campaign.id)
+      }
+      return { ok: true }
+    }
+    case 'affiliate': {
+      // 제휴 자격: 관리자는 전부, 크리에이터·에이전시는 팔로워 수와 쇼케이스 보유만 직접 적습니다.
+      const uid = id.parse(b.uid)
+      check(manages(uid))
+      const a = one('SELECT * FROM tiktok_accounts WHERE uid=?', uid)
+      valid(a?.handle, '먼저 틱톡 아이디를 등록해 주세요.')
+      const followers = z.union([z.literal(''), z.coerce.number().int().min(0).max(1e9)]).default('').parse(b.followers)
+      run(
+        'UPDATE tiktok_accounts SET followers=?,showcase=?,affiliate=?,authorized=?,updated=CURRENT_TIMESTAMP WHERE uid=?',
+        followers === '' ? null : followers,
+        b.showcase ? 1 : 0,
+        admin ? z.enum(['확인 전', '자격 있음', '자격 없음']).parse(b.affiliate) : a.affiliate,
+        admin ? (b.authorized ? 1 : 0) : a.authorized,
+        uid,
+      )
+      return { ok: true }
+    }
+    case 'tiktokConfirm': {
+      // 최고 관리자가 프로필을 직접 확인한 계정은 '확인'으로 표시합니다. TikTok 연결과 같은 효과입니다.
+      needAdmin()
+      const a = one('SELECT * FROM tiktok_accounts WHERE uid=?', id.parse(b.uid))
+      valid(a?.handle, '틱톡 아이디가 등록된 계정만 확인할 수 있습니다.')
+      run('UPDATE tiktok_accounts SET verified=?,updated=CURRENT_TIMESTAMP WHERE uid=?', b.verified === false ? 0 : 1, a.uid)
+      return { ok: true }
+    }
+  }
+  return undefined
+}
+
+// ---- CSV 업로드: Seller Center·Partner Center에서 내려받은 주문·수수료 자료를 맞춥니다. ----
+// 열 이름은 한글 양식과 TikTok 영문 내보내기 이름을 함께 받습니다(영문 이름은 공개 문서 기준 추정).
+const headers: Record<string, string[]> = {
+  order: ['주문번호', '주문 번호', 'order id', 'order_id', 'orderid'],
+  sku: ['sku id', 'sku_id', 'sku', '옵션 id', '옵션id', 'seller sku'],
+  product: ['상품 id', '상품id', 'product id', 'product_id'],
+  creator: ['크리에이터', '크리에이터 아이디', 'creator username', 'creator', 'creator_username', 'username'],
+  qty: ['수량', 'quantity', 'qty'],
+  status: ['상태', '주문 상태', 'order status', 'status'],
+  commission: ['수수료', '확정 수수료', 'actual commission', 'commission', 'actual_commission', 'estimated commission'],
+}
+const statusMap: Record<string, string> = {
+  주문: '주문', 결제: '주문', unpaid: '주문', 'awaiting shipment': '주문', 'to ship': '주문', paid: '주문',
+  '배송 중': '배송 중', 배송중: '배송 중', shipped: '배송 중', 'in transit': '배송 중',
+  '배송 완료': '배송 완료', 배송완료: '배송 완료', delivered: '배송 완료', completed: '배송 완료', 완료: '배송 완료',
+  취소: '취소', cancelled: '취소', canceled: '취소',
+  반품: '반품', returned: '반품', refunded: '반품',
+}
+export function parseCsv(textIn: string) {
+  const out: string[][] = []
+  let row: string[] = [],
+    cell = '',
+    quoted = false
+  const s = textIn.replace(/^﻿/, '')
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i]
+    if (quoted) {
+      if (ch === '"' && s[i + 1] === '"') (cell += '"'), i++
+      else if (ch === '"') quoted = false
+      else cell += ch
+    } else if (ch === '"') quoted = true
+    else if (ch === ',') row.push(cell), (cell = '')
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && s[i + 1] === '\n') i++
+      row.push(cell)
+      if (row.some((c) => c.trim())) out.push(row)
+      ;(row = []), (cell = '')
+    } else cell += ch
+  }
+  row.push(cell)
+  if (row.some((c) => c.trim())) out.push(row)
+  return out
+}
+type Line = { line: number; order: string; result: string; note: string }
+export function importOrders(u: Row, csv: string, name: string, apply: boolean) {
+  const table = parseCsv(csv)
+  valid(table.length > 1, '머리글과 자료가 있는 CSV 파일을 올려 주세요.')
+  valid(table.length <= 5001, '한 번에 5,000줄까지 올릴 수 있습니다.')
+  const head = table[0].map((h) => h.trim().toLowerCase())
+  const col = Object.fromEntries(
+    Object.entries(headers).map(([k, names]) => [k, head.findIndex((h) => names.includes(h))]),
+  ) as Record<string, number>
+  valid(col.order >= 0 && (col.sku >= 0 || col.product >= 0) && col.creator >= 0, '주문번호, SKU ID(또는 상품 ID), 크리에이터 열이 필요합니다. 양식을 내려받아 확인해 주세요.')
+  const results: Line[] = []
+  const work = () => {
+    for (let i = 1; i < table.length; i++) {
+      const r = table[i]
+      const get = (k: string) => (col[k] >= 0 ? String(r[col[k]] ?? '').trim() : '')
+      const order = get('order')
+      const push = (result: string, note = '') => results.push({ line: i + 1, order, result, note })
+      if (!order) {
+        push('건너뜀', '주문번호 없음')
+        continue
+      }
+      const handle = normalizeHandle(get('creator'))
+      const creator = handle && one('SELECT uid FROM tiktok_accounts WHERE handle=?', handle)
+      if (!creator) {
+        push('건너뜀', '등록되지 않은 크리에이터 ' + get('creator'))
+        continue
+      }
+      const sku = get('sku')
+        ? one('SELECT * FROM current_skus WHERE external=?', get('sku'))
+        : one('SELECT s.* FROM current_skus s JOIN products p ON p.id=s.product WHERE p.external=? ORDER BY s.id LIMIT 1', get('product'))
+      if (!sku) {
+        push('건너뜀', '사이트에 없는 SKU·상품 ' + (get('sku') || get('product')))
+        continue
+      }
+      const c = one('SELECT * FROM campaigns WHERE product=? AND creator=?', sku.product, creator.uid)
+      if (!c) {
+        push('건너뜀', '이 크리에이터와 상품의 제휴가 없습니다')
+        continue
+      }
+      const p = one('SELECT shop FROM products WHERE id=?', sku.product)!
+      const status = statusMap[get('status').toLowerCase()] || (get('status') ? '' : '주문')
+      if (!status) {
+        push('건너뜀', '알 수 없는 주문 상태 ' + get('status'))
+        continue
+      }
+      const qty = Math.max(1, Math.min(9999, Number.parseInt(get('qty') || '1', 10) || 1))
+      const commission = get('commission') ? Math.round(Number(get('commission').replace(/[^\d.-]/g, ''))) : null
+      const existing = one(
+        'SELECT i.* FROM items i JOIN orders o ON o.id=i.oid WHERE o.shop=? AND o.external=? AND i.sku=?',
+        p.shop,
+        order,
+        sku.id,
+      )
+      if (existing) {
+        if (existing.status === status && (commission == null || existing.actual != null)) {
+          push('변경 없음')
+          continue
+        }
+        if (['반품', '취소'].includes(status) && !['반품', '취소'].includes(existing.status)) {
+          run('UPDATE skus SET stock=stock+? WHERE id=?', existing.qty, existing.sku)
+          if (existing.actual != null)
+            run('INSERT INTO settlement_log(item,amount,method) VALUES(?,?,?)', existing.id, -existing.actual, '플랫폼 반품 차감 (CSV)')
+          run('UPDATE items SET status=?,actual=NULL,payment=NULL WHERE id=?', status, existing.id)
+        } else if (!['반품', '취소'].includes(existing.status)) {
+          run('UPDATE items SET status=? WHERE id=?', status, existing.id)
+          if (status === '배송 완료' && commission != null && existing.actual == null) {
+            run("UPDATE items SET actual=?,payment='플랫폼' WHERE id=?", commission, existing.id)
+            run('INSERT INTO settlement_log(item,amount,method) VALUES(?,?,?)', existing.id, commission, '플랫폼 (CSV)')
+          }
+        }
+        push('갱신', status)
+        continue
+      }
+      const oid =
+        one('SELECT id FROM orders WHERE shop=? AND external=?', p.shop, order)?.id ??
+        run('INSERT INTO orders(shop,external,source) VALUES(?,?,?)', p.shop, order, 'CSV')
+      const restock = ['반품', '취소'].includes(status)
+      if (!restock) run('UPDATE skus SET stock=max(stock-?,0) WHERE id=?', qty, sku.id)
+      const item = run(
+        'INSERT INTO items(oid,sku,terms,campaign,qty,status,rate) VALUES(?,?,?,?,?,?,?)',
+        oid,
+        sku.id,
+        sku.term,
+        c.id,
+        qty,
+        status,
+        c.rate ?? sku.rate,
+      )
+      if (status === '배송 완료' && commission != null) {
+        run("UPDATE items SET actual=?,payment='플랫폼' WHERE id=?", commission, item)
+        run('INSERT INTO settlement_log(item,amount,method) VALUES(?,?,?)', item, commission, '플랫폼 (CSV)')
+      }
+      push('추가', status)
+    }
+    const count = (k: string) => results.filter((r) => r.result === k).length
+    if (apply)
+      run(
+        'INSERT INTO imports(uid,name,total,added,updated,skipped) VALUES(?,?,?,?,?,?)',
+        u.id,
+        name.slice(0, 120),
+        results.length,
+        count('추가'),
+        count('갱신'),
+        count('건너뜀'),
+      )
+    // 미리 보기는 저장하지 않고 되돌립니다.
+    if (!apply) throw Object.assign(new Error('preview'), { preview: true })
+  }
+  try {
+    transaction(work)
+  } catch (e) {
+    if (!(e as Row).preview) throw e
+  }
+  return { results, apply }
+}
+export function partner(app: Express, current: (req: any) => Row | undefined) {
+  app.post(
+    '/api/import',
+    rateLimit({ windowMs: 60000, limit: dev ? 100 : 20 }),
+    (req, res) => {
+      const u = current(req)
+      check(u?.role === 'admin')
+      const csv = z.string().min(1).max(3_000_000).parse(req.body.csv)
+      const result = importOrders(u, csv, String(req.body.name || 'CSV'), req.body.apply === true)
+      if (result.apply) run('INSERT INTO audit(uid,action,target) VALUES(?,?,?)', u.id, 'import', String(req.body.name || '').slice(0, 100))
+      res.json(result)
+    },
+  )
+}
