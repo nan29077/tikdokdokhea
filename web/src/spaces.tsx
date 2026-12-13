@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { floors, themes, type PublicData } from './catalog'
 import { money, avatar } from './shared'
+import { rankBadge } from './ranking'
 import { pageHref } from './studio'
 import { channels, type OpenPanel } from './Player'
 
@@ -220,6 +221,7 @@ function Directory({ d, only }: { d: PublicData; only?: 'creators' | 'brands' })
                   : 'BRAND · ' + d.products.filter((p) => p.brand === item.id).length + '개 상품'}
               </small>
               <h3>{item.name}</h3>
+              {creator && rankBadge(d, item.id) && <em className="rankBadge">🏆 {rankBadge(d, item.id)}</em>}
               <p>{item.bio}</p>
               {creator ? (
                 item.handle ? (

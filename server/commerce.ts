@@ -3,6 +3,9 @@ import { config, demo, newCode, one, rows, run } from './db.ts'
 import { statuses, themes, type Row } from '../web/src/catalog.ts'
 import { accountChange, handovers } from './account.ts'
 import { campaignStatus, partnerChange, partnerData, sampleSteps } from './partner.ts'
+import { capChange, capData, stampItem } from './cap.ts'
+import { growthChange, growthData, publicRanking } from './growth.ts'
+import { billingChange, billingData, liveCharge, pricingOf } from './billing.ts'
 export function check(test: unknown, msg = '접근 권한이 없습니다.', code = 403): asserts test {
   if (!test) throw Object.assign(new Error(msg), { code })
 }
@@ -126,6 +129,8 @@ export function publicData(u?: Row) {
       "SELECT id,name,bio,avatar,custom FROM users WHERE role='creator' AND visible=1 ORDER BY name",
     ),
     lives: publicLives(),
+    // 이달의 크리에이터 순위(쇼룸 공개 크리에이터, 금액 없음)
+    ranking: publicRanking(),
   }
 }
 export function dashboard(u: Row) {
@@ -196,6 +201,9 @@ export function dashboard(u: Row) {
         : [],
     handovers: handovers(u),
     ...partnerData(u),
+    ...capData(u),
+    ...growthData(u),
+    ...billingData(u),
     invites:
       agency || u.role === 'creator'
         ? rows(
@@ -274,7 +282,7 @@ export function change(u: Row, action: string, b: Row) {
     )
     return c
   }
-  const extra = accountChange(u, action, b) ?? partnerChange(u, action, b)
+  const extra = accountChange(u, action, b) ?? partnerChange(u, action, b) ?? capChange(u, action, b) ?? growthChange(u, action, b) ?? billingChange(u, action, b)
   if (extra) return extra
   switch (action) {
     case 'profile': {
@@ -437,6 +445,9 @@ export function change(u: Row, action: string, b: Row) {
         str.parse(b.info),
       )
       run('INSERT INTO evidence VALUES(?,?)', product, maybe.parse(b.evidence))
+      // 브랜드가 상품을 제공할 때 고르는 정산 방식(커미션형 / 고정비+커미션형 / 고정비형)과 분야
+      const price = pricingOf(b)
+      run('UPDATE products SET pricing=?,fixed_fee=?,category=? WHERE id=?', price.pricing, price.fixed_fee, maybe.parse(b.category).slice(0, 20), product)
       break
     }
     case 'review':
@@ -481,7 +492,12 @@ export function change(u: Row, action: string, b: Row) {
       )
       const exists = one('SELECT 1 FROM campaigns WHERE product=? AND creator=?', key(), id.parse(b.creator))
       valid(!exists, '이미 같은 상품으로 제휴 중인 크리에이터입니다.')
-      const cid = run('INSERT INTO campaigns(product,creator) VALUES(?,?)', key(), b.creator)
+      const cid = run(
+        'INSERT INTO campaigns(product,creator,pricing,fixed_fee) SELECT ?,?,pricing,fixed_fee FROM products WHERE id=?',
+        key(),
+        b.creator,
+        key(),
+      )
       // 수수료율·기간·형식·샘플 조건을 함께 받으면 바로 저장합니다.
       if (b.rate || b.starts || b.ends || b.format || b.sample_rule)
         partnerChange(u, 'offerTerms', { ...b, id: cid, format: b.format || '영상+LIVE', sample_rule: b.sample_rule || '무료 샘플' })
@@ -632,6 +648,8 @@ export function change(u: Row, action: string, b: Row) {
           'INSERT INTO lives(campaign,title,at,status,image,link,post,visible,priority,test) VALUES(?,?,?,?,?,?,?,?,?,?)',
           ...fields,
         )
+      // 고정비가 있는 제휴는 방송 편성 시 청구서를 만듭니다.
+      liveCharge(liveId)
       if (admin && stream !== undefined) {
         if (stream)
           run(
@@ -666,7 +684,7 @@ export function change(u: Row, action: string, b: Row) {
         check(s, '선택한 제휴 상품의 옵션이 아닙니다. 옵션을 다시 선택해 주세요.', 400)
         valid(s.stock >= line.qty, '재고가 부족합니다. 현재 재고 ' + s.stock + '개')
         run('UPDATE skus SET stock=stock-? WHERE id=?', line.qty, s.id)
-        run(
+        const item = run(
           'INSERT INTO items(oid,sku,terms,campaign,qty,rate) VALUES(?,?,?,?,?,?)',
           oid,
           s.id,
@@ -675,6 +693,8 @@ export function change(u: Row, action: string, b: Row) {
           line.qty,
           c.rate ?? s.rate,
         )
+        // 콘텐츠 유형(영상·LIVE·쇼케이스)과 그때의 소속 계약 관리 수수료율을 남깁니다.
+        stampItem(item, String(b.channel || ''))
       }
       break
     }

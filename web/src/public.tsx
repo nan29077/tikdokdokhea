@@ -19,6 +19,7 @@ import {
   Handshake,
   Camera,
   Sparkles,
+  Trophy,
 } from 'lucide-react'
 import { apply, floors, themes, titles, docs, type PublicData } from './catalog'
 import { Guide } from './guide'
@@ -286,6 +287,16 @@ function Actions({ open }: { open: Props['open'] }) {
       >
         <Radio size={21} />
         <span>LIVE</span>
+      </button>
+      <button
+        className="rankButton"
+        aria-label="크리에이터 순위"
+        title="이달의 크리에이터 TOP 10"
+        aria-haspopup="dialog"
+        onClick={() => open('크리에이터 순위')}
+      >
+        <Trophy size={20} />
+        <span>TOP 10</span>
       </button>
       <button
         className="chat"

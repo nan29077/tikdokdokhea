@@ -14,6 +14,7 @@ import { config, demo, dev, folder, token, transaction, run, account, one } from
 import { auth, claim, origin, providers, tiktokToken, user } from './auth.ts'
 import { accounts, agreement } from './account.ts'
 import { partner } from './partner.ts'
+import { billing } from './billing.ts'
 import { normalizeHandle, publicClips, tiktok } from './tiktok.ts'
 import { change, check, dashboard, publicData, publicLives, mediaOrigins } from './commerce.ts'
 const app = express()
@@ -25,8 +26,11 @@ app.use(
           directives: {
             'img-src': ["'self'", 'data:', 'https:'],
             'media-src': ["'self'", 'blob:', ...mediaOrigins],
-            'connect-src': ["'self'", ...mediaOrigins],
-            'frame-src': ["'self'", 'https://www.tiktok.com'],
+            // 카드 결제(토스페이먼츠 결제창 SDK)
+            'script-src': ["'self'", 'https://js.tosspayments.com'],
+            'connect-src': ["'self'", ...mediaOrigins, 'https://*.tosspayments.com'],
+            'frame-src': ["'self'", 'https://www.tiktok.com', 'https://*.tosspayments.com'],
+            'form-action': ["'self'", 'https://*.tosspayments.com'],
             'frame-ancestors': ["'self'"],
           },
         },
@@ -58,6 +62,7 @@ accounts(app)
 support(app)
 tiktok(app, user, tiktokToken, providers.includes('tiktok'))
 partner(app, user)
+billing(app, user, origin)
 function feed() {
   const lives = publicLives()
   const clips = publicClips()

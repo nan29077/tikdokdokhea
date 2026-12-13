@@ -26,6 +26,15 @@ import {
   Upload,
   BadgeCheck,
   UserPlus,
+  FileSignature,
+  UserSearch,
+  ShieldAlert,
+  Percent,
+  BarChart3,
+  Trophy,
+  CreditCard,
+  MessageSquareText,
+  AlertTriangle,
 } from 'lucide-react'
 import { api, avatar, labels, Logo, Modal, money } from './shared'
 import { type PublicData, type Row, roles, statuses } from './catalog'
@@ -39,6 +48,8 @@ import './referral.css'
 import { Picker, noticeBox } from './ui'
 import { AccountSecurity, AddCreator, ShareLink, TikTokAccount } from './account'
 import { Badge, Creators, Imports, Shops, Tap, type Kit } from './partner'
+import { Fees, Leads, Links, Violations } from './cap'
+import { Anomalies, Billing, Board, BriefBlock, categoryOptions, pricingFields, pricingText, Ranking, Recommend, SampleRules, Templates, TemplateShare } from './growth'
 const pages: Record<string, [string, typeof Menu]> = {
   home: ['운영 현황', LayoutDashboard],
   apply: ['모집 신청', ClipboardList],
@@ -48,6 +59,14 @@ const pages: Record<string, [string, typeof Menu]> = {
   products: ['상품·옵션·재고', Package],
   offers: ['지정 제휴', Handshake],
   tap: ['TAP 캠페인', Megaphone],
+  links: ['소속 계약 (CAP)', FileSignature],
+  leads: ['영입 리드', UserSearch],
+  violations: ['위반 기록', ShieldAlert],
+  fees: ['관리 수수료 정산', Percent],
+  board: ['소속 성과 보드', BarChart3],
+  ranking: ['순위·챌린지', Trophy],
+  billing: ['고정비 청구·결제', CreditCard],
+  templates: ['메시지 템플릿', MessageSquareText],
   creators: ['틱톡 인증·제휴 자격', BadgeCheck],
   shops: ['샵 위임·계약', Store],
   imports: ['주문 자료 업로드', Upload],
@@ -66,8 +85,9 @@ const groups: Record<string, [string, string[]][]> = {
     ['', ['home']],
     ['접수·소통', ['apply', 'ask']],
     ['파트너·제휴', ['people', 'creators', 'offers', 'tap', 'training']],
-    ['상품·방송', ['products', 'live']],
-    ['주문·정산', ['orders', 'imports', 'money']],
+    ['소속 관리 (CAP)', ['board', 'links', 'leads', 'violations', 'templates']],
+    ['상품·방송', ['products', 'live', 'ranking']],
+    ['주문·정산', ['orders', 'imports', 'money', 'fees', 'billing']],
     ['연동·설정', ['shops', 'connect', 'site', 'logs']],
     ['내 계정', ['profile']],
   ],
@@ -75,22 +95,23 @@ const groups: Record<string, [string, string[]][]> = {
     ['', ['home']],
     ['제휴', ['offers', 'tap']],
     ['상품·방송', ['products', 'live']],
-    ['주문·정산', ['orders', 'money']],
+    ['주문·정산', ['orders', 'money', 'billing']],
     ['계약', ['shops']],
     ['내 계정', ['profile']],
   ],
   agency: [
     ['', ['home']],
-    ['소속·제휴', ['team', 'creators', 'offers', 'tap', 'training']],
-    ['상품·방송', ['products', 'live']],
-    ['정산', ['money']],
+    ['소속 관리', ['board', 'team', 'links', 'leads', 'violations', 'creators', 'templates']],
+    ['제휴', ['offers', 'tap', 'training']],
+    ['상품·방송', ['products', 'live', 'ranking']],
+    ['정산', ['money', 'fees', 'billing']],
     ['내 계정', ['profile']],
   ],
   creator: [
     ['', ['home']],
-    ['제휴', ['offers', 'tap', 'training']],
-    ['상품·방송', ['products', 'live', 'connect']],
-    ['정산', ['money']],
+    ['제휴', ['offers', 'tap', 'training', 'links']],
+    ['상품·방송', ['products', 'live', 'connect', 'ranking']],
+    ['정산', ['money', 'fees', 'billing']],
     ['내 계정', ['profile']],
   ],
 }
@@ -99,7 +120,15 @@ const nav: Record<string, string[]> = Object.fromEntries(
 )
 // MCN과 크리에이터는 상품을 조회만 하므로 이름을 따로 씁니다.
 const pageName = (k: string, role: string) =>
-  k === 'products' && ['agency', 'creator'].includes(role) ? '제휴 상품' : pages[k][0]
+  k === 'products' && ['agency', 'creator'].includes(role)
+    ? '제휴 상품'
+    : role === 'creator' && k === 'links'
+      ? '소속 계약'
+      : role === 'creator' && k === 'fees'
+        ? '관리 수수료'
+        : role === 'creator' && k === 'billing'
+          ? '고정비 정산'
+          : pages[k][0]
 // 760px 이하 하단 탭. 역할별로 자주 쓰는 4개 메뉴만 둡니다.
 const tabs: Record<string, string[]> = {
   admin: ['home', 'apply', 'live', 'orders'],
@@ -177,7 +206,7 @@ function DialogForm({
                   required={!optional}
                   name={k}
                   min={t === 'number' ? 0 : undefined}
-                  step={k === 'rate' ? 0.01 : undefined}
+                  step={/rate|fee/.test(k) ? 0.01 : undefined}
                   defaultValue={value}
                 />
               )}
@@ -633,6 +662,15 @@ export default function Dashboard({ d }: { d: PublicData }) {
             {x.info} {x.evidence && ' · 비공개 자료 ' + x.evidence} · 상점 #{x.shop} / 상품 #{x.id} ·{' '}
             {x.external}
           </p>
+          <p>
+            정산 방식 {pricingText(x)} · 분야 {x.category || '미지정'}
+          </p>
+          {(admin || brand) && (
+            <div className="rowActions">
+              {action('정산 방식 변경', 'productPricing', { id: x.id }, pricingFields(x))}
+              {action('분야 지정', 'productCategory', { id: x.id }, [['category', '상품 분야', categoryOptions, x.category || undefined]])}
+            </div>
+          )}
           {admin && (
             <>
               {action('판매 권한·공개 검토', 'review', x, [
@@ -735,6 +773,38 @@ export default function Dashboard({ d }: { d: PublicData }) {
               </article>
             </div>
             {admin && !!pending.length && <a className="supportSummary" href="#people"><Users size={18}/>쇼룸 공개 대기 {pending.length}건 <ChevronRight size={17}/></a>}
+            {(admin || agency) && !!(data!.anomalies as Row[])?.length && (
+              <a className="supportSummary" href="#fees">
+                <AlertTriangle size={18} />
+                정산 이상 알림 {(data!.anomalies as Row[]).length}건 <ChevronRight size={17} />
+              </a>
+            )}
+            {creator && data!.ranking?.sales.some((r: Row) => r.mine) && (
+              <a className="supportSummary" href="#ranking">
+                <Trophy size={18} />
+                이달 판매 순위 {data!.ranking.sales.find((r: Row) => r.mine).rank}위 <ChevronRight size={17} />
+              </a>
+            )}
+            {(data!.challenges as Row[] | undefined)
+              ?.filter((h) => creator && h.ends >= new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10))
+              .map((h) => (
+                <a key={'h' + h.id} className="supportSummary" href="#ranking">
+                  <Trophy size={18} />
+                  챌린지 · {h.title} {h.progress[0]?.value ?? 0} / {h.target} <ChevronRight size={17} />
+                </a>
+              ))}
+            {brand && (data!.charges as Row[])?.some((g) => g.status === '결제 대기') && (
+              <a className="supportSummary" href="#billing">
+                <CreditCard size={18} />
+                결제할 고정비 {(data!.charges as Row[]).filter((g) => g.status === '결제 대기').length}건 <ChevronRight size={17} />
+              </a>
+            )}
+            {((data!.capAlerts as Row[]) || []).map((x) => (
+              <a key={x.key} className="supportSummary" href="#links">
+                <FileSignature size={18} />
+                {x.text} <ChevronRight size={17} />
+              </a>
+            ))}
             {(data!.expiring as Row[]).map((x) => (
               <a key={x.id} className="supportSummary" href="#shops">
                 <Store size={18} />
@@ -920,6 +990,8 @@ export default function Dashboard({ d }: { d: PublicData }) {
                 ext,
                 ['link', 'TikTok Shop 링크 (선택)', 'url'],
                 ['image', '상품 이미지', 'image'],
+                ['category', '상품 분야 (추천 크리에이터 계산용)', categoryOptions],
+                ...pricingFields(),
               ])}
             {productList}
           </>
@@ -946,6 +1018,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
                 ['creator', '크리에이터', userOptions('creator')],
                 ...offerTerms,
               ])}
+            {admin && <Recommend {...kit} />}
             <p className="hint">
               지정 제휴는 브랜드가 고른 크리에이터만 초대하는 제휴입니다. 수수료율은 주문 금액의 1~80%이며, 같은 상품의 오픈 제휴보다 우선합니다. 비워 두면 상품
               옵션의 판매 수수료율을 씁니다.
@@ -958,7 +1031,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
                   <span>{x.person}</span>
                   <Badge s={x.status} />
                   <span>
-                    {x.tapName ? 'TAP · ' + x.tapName : '지정 제휴'} · {x.rate != null ? x.rate + '%' : '옵션 수수료'} · Shop {x.confirmed ? '확인' : '대기'}
+                    {x.tapName ? 'TAP · ' + x.tapName : '지정 제휴'} · {x.pricing === '고정비형' ? '고정비형' : x.rate != null ? x.rate + '%' : '옵션 수수료'} · Shop {x.confirmed ? '확인' : '대기'}
                   </span>
                 </>
               )}
@@ -967,11 +1040,13 @@ export default function Dashboard({ d }: { d: PublicData }) {
                   <p>
                     기간 {x.starts || '즉시'} ~ {x.ends || '종료일 없음'} · 콘텐츠 {x.format} · 샘플 조건 {x.sample_rule} · 샘플 진행 {x.sample}
                   </p>
-                  <p>사이트 수락과 TikTok Shop 확인은 별도로 기록됩니다. 샘플·교육 진행은 샘플·교육·리허설 메뉴에서 관리합니다.</p>
+                  <p>정산 방식 {pricingText(x)} · 사이트 수락과 TikTok Shop 확인은 별도로 기록됩니다. 샘플·교육 진행은 샘플·교육·리허설 메뉴에서 관리합니다.</p>
+                  <BriefBlock {...kit} x={x} />
                   {admin &&
                     !x.tap &&
                     action('제휴 조건 변경', 'offerTerms', { id: x.id, rate: x.rate ?? '', starts: x.starts || '', ends: x.ends || '', format: x.format, sample_rule: x.sample_rule, closed: !!x.closed }, [
                       ...offerTerms,
+                      ...pricingFields(x),
                       ['closed', '제휴 종료', 'checkbox'],
                     ])}
                   {creator && !x.accepted && action('제안 수락', 'accept', { campaign: x.id })}
@@ -981,6 +1056,13 @@ export default function Dashboard({ d }: { d: PublicData }) {
                       confirmed: !x.confirmed,
                     })}
                   {admin && action('제휴 삭제', 'removeCampaign', { id: x.id })}
+                  {admin && (
+                    <TemplateShare
+                      templates={data!.templates}
+                      kind="제휴 제안"
+                      vars={{ 이름: x.person, 상품: x.name, 수수료율: x.pricing === '고정비형' ? '고정비형' : x.rate != null ? x.rate + '%' : '옵션 수수료율', 형식: x.format, 링크: location.origin + '/dashboard#offers' }}
+                    />
+                  )}
                 </>
               )}
             />
@@ -994,6 +1076,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
                 ? '소속 크리에이터의 샘플을 대신 신청하고 수령·콘텐츠 제출을 기록할 수 있습니다. 승인·발송은 최고 관리자가 합니다.'
                 : '샘플은 신청 → 승인 → 발송 → 수령 → 콘텐츠 제출 순서로 진행합니다. 교육·리허설 진행도 함께 기록합니다.'}
             </p>
+            {admin && <SampleRules {...kit} />}
             <List
               data={campaigns.filter((c) => c.accepted).map((c) => ({ ...c, status: c.lesson }))}
               render={(x) => (
@@ -1008,6 +1091,8 @@ export default function Dashboard({ d }: { d: PublicData }) {
                 <>
                   <p>
                     샘플 {x.sample} · {x.lesson} · Shop {x.confirmed ? '확인' : '대기'}
+                    {x.sample_note && ' · ' + x.sample_note}
+                    {x.content_review && ' · 콘텐츠 ' + x.content_review + (x.review_note ? ' (' + x.review_note + ')' : '')}
                   </p>
                   {x.tracking && <p>운송장 {x.tracking}</p>}
                   {x.content && (
@@ -1086,6 +1171,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
                     ),
                 ],
                 ['qty', '수량', 'number', 1],
+                ['channel', '콘텐츠 유형 (관리 수수료 계산용)', ['영상', 'LIVE', '쇼케이스'], '영상'],
               ])}
             {orderList}
           </>
@@ -1160,6 +1246,22 @@ export default function Dashboard({ d }: { d: PublicData }) {
         return <Shops {...kit} />
       case 'imports':
         return <Imports {...kit} />
+      case 'links':
+        return <Links {...kit} />
+      case 'leads':
+        return <Leads {...kit} />
+      case 'violations':
+        return <Violations {...kit} />
+      case 'fees':
+        return <Fees {...kit} />
+      case 'board':
+        return <Board {...kit} />
+      case 'ranking':
+        return <Ranking {...kit} />
+      case 'billing':
+        return <Billing {...kit} />
+      case 'templates':
+        return <Templates {...kit} />
       case 'logs':
         return (
           <List

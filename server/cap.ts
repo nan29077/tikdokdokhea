@@ -1,0 +1,576 @@
+// CAP(Creator Agency Partner)·MCN 소속 계약 1단계: TikTok Shop API 키 없이 운영 자료를 관리합니다.
+// TikTok Partner Center(미국 CAP 문서 기준)의 흐름을 따릅니다.
+// - 소속사가 크리에이터 아이디·연결 기간·관리 수수료율(크리에이터 커미션의 %)로 연결을 요청하고, 크리에이터가 7일 안에 수락합니다.
+// - 첫 연결은 최대 2개월, 재연결·연장은 최대 1년. 만료 30·15·1일 전 알림. 수수료 변경은 크리에이터 동의가 있어야 반영됩니다.
+// - LIVE 매출에만 적용하는 별도 수수료율을 둘 수 있습니다.
+// 셀러브릭스 직속(계약 주체가 최고 관리자 계정)과 각 MCN·에이전시가 같은 구조를 씁니다.
+// TikTok의 연결 요청은 API로 보낼 수 없어 Partner Center에서 직접 보내고, 여기에는 TikTok 쪽 상태만 기록합니다.
+// 한국 조건이 발표되면 CAP 상수만 바꾸면 됩니다.
+import { z } from 'zod'
+import { db, one, rows, run, transaction } from './db.ts'
+import { check } from './commerce.ts'
+import { normalizeHandle } from './tiktok.ts'
+import type { Row } from '../web/src/catalog.ts'
+
+export const CAP = {
+  requestDays: 7, // 연결·변경 요청 응답 기한
+  firstMaxDays: 62, // 첫 연결 최대 기간(2개월)
+  renewMaxDays: 366, // 재연결·연장 최대 기간(1년)
+  alertDays: 30, // 만료 알림을 시작하는 날
+  extendTries: 2, // 응답이 없을 때 연장 요청을 다시 보낼 수 있는 횟수 포함 최대 횟수
+  dailyRequests: 100, // 하루 연결 요청 수(TikTok 기준)
+}
+export const linkStatuses = ['요청', '승인 대기', '연결', '거절', '만료', '해지', '취소'] as const
+export const tiktokStates = ['미요청', '요청함', '연결됨', '해제'] as const
+export const leadStages = ['후보', '연락', '제안', '연결', '보류'] as const
+export const violationKinds = ['상품 정보', '지식재산권', '라이브 운영', '콘텐츠 정책', '배송·고객 응대', '기타'] as const
+export const channels = ['영상', 'LIVE', '쇼케이스'] as const
+const open = "('요청','승인 대기','연결')"
+
+db.exec(`CREATE TABLE IF NOT EXISTS agency_links(id INTEGER PRIMARY KEY,agency INTEGER REFERENCES users,creator INTEGER REFERENCES users,starts TEXT,expires TEXT,fee REAL,live_fee REAL,status TEXT DEFAULT '요청',tiktok TEXT DEFAULT '미요청',renewal INTEGER DEFAULT 0,by INTEGER REFERENCES users,memo TEXT DEFAULT '',requested TEXT,responded TEXT,ended TEXT,end_reason TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS agency_link_changes(id INTEGER PRIMARY KEY,link INTEGER REFERENCES agency_links,kind TEXT,fee REAL,live_fee REAL,expires TEXT,base TEXT,status TEXT DEFAULT '대기',by INTEGER REFERENCES users,requested TEXT,responded TEXT);
+CREATE TABLE IF NOT EXISTS agency_payouts(id INTEGER PRIMARY KEY,agency INTEGER REFERENCES users,creator INTEGER REFERENCES users,month TEXT,amount INTEGER,method TEXT DEFAULT '',by INTEGER REFERENCES users,created TEXT DEFAULT CURRENT_TIMESTAMP,UNIQUE(agency,creator,month));
+CREATE TABLE IF NOT EXISTS cap_settlements(id INTEGER PRIMARY KEY,agency INTEGER REFERENCES users,creator INTEGER REFERENCES users,order_ext TEXT,month TEXT,base INTEGER,amount INTEGER,created TEXT DEFAULT CURRENT_TIMESTAMP,UNIQUE(creator,order_ext));
+CREATE TABLE IF NOT EXISTS creator_leads(id INTEGER PRIMARY KEY,owner INTEGER REFERENCES users,handle TEXT,name TEXT DEFAULT '',contact TEXT DEFAULT '',followers INTEGER,category TEXT DEFAULT '',stage TEXT DEFAULT '후보',memo TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP,updated TEXT DEFAULT CURRENT_TIMESTAMP,UNIQUE(owner,handle));
+CREATE TABLE IF NOT EXISTS violations(id INTEGER PRIMARY KEY,creator INTEGER REFERENCES users,agency INTEGER REFERENCES users,at TEXT,kind TEXT,detail TEXT,action TEXT DEFAULT '',retrain INTEGER DEFAULT 0,status TEXT DEFAULT '처리 중',by INTEGER REFERENCES users,created TEXT DEFAULT CURRENT_TIMESTAMP);`)
+const column = (table: string, name: string, type: string) => {
+  if (!one(`SELECT 1 FROM pragma_table_info('${table}') WHERE name=?`, name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`)
+}
+// 판매 항목마다 콘텐츠 유형과 그때의 소속 계약·관리 수수료율을 남깁니다. 나중에 수수료율을 바꿔도 지난 주문은 그대로입니다.
+column('items', 'channel', "TEXT DEFAULT ''")
+column('items', 'link', 'INTEGER')
+column('items', 'mgmt_rate', 'REAL')
+// 관리 수수료 정산: 에이전시 수령 확인과 이의 제기
+column('agency_payouts', 'received', 'TEXT')
+column('agency_payouts', 'dispute', "TEXT DEFAULT ''")
+
+function valid(test: unknown, msg = '입력값을 확인해 주세요.'): asserts test {
+  check(test, msg, 400)
+}
+const id = z.coerce.number().int().positive().max(1e9)
+const maybe = z.string().trim().max(1000).default('')
+const date = z.string().regex(/^\d{4}-\d\d-\d\d$/, '날짜를 입력해 주세요.')
+const fee = z.coerce.number().min(1, '관리 수수료율은 1~100%입니다.').max(100, '관리 수수료율은 1~100%입니다.')
+const liveFee = z.any().transform((v, ctx) => {
+  if (v === '' || v == null) return null
+  const n = Number(v)
+  if (!(n >= 0 && n <= 100)) {
+    ctx.addIssue({ code: 'custom', message: 'LIVE 수수료율은 0~100%입니다.' })
+    return z.NEVER
+  }
+  return n
+}).optional()
+export const today = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)
+export const addDays = (d: string, n: number) => new Date(new Date(d + 'T00:00:00Z').getTime() + n * 86400000).toISOString().slice(0, 10)
+const days = (a: string, b: string) => Math.round((new Date(b + 'T00:00:00Z').getTime() - new Date(a + 'T00:00:00Z').getTime()) / 86400000)
+
+/** 기한이 지난 요청과 계약을 정리합니다. 읽고 쓰기 전에 매번 부릅니다. */
+export function sweepLinks() {
+  const limit = addDays(today(), -CAP.requestDays)
+  run("UPDATE agency_links SET status='만료',ended=?,end_reason='응답 없음' WHERE status='요청' AND requested<?", today(), limit)
+  run("UPDATE agency_links SET status='만료',ended=expires,end_reason='기간 종료' WHERE status='연결' AND expires<?", today())
+  run("UPDATE agency_link_changes SET status='만료',responded=? WHERE status='대기' AND requested<?", today(), limit)
+}
+/** 주문 날짜에 유효한 소속 계약 */
+export function linkFor(creator: number, day = today()) {
+  return one(
+    `SELECT * FROM agency_links WHERE creator=? AND responded IS NOT NULL AND starts<=?
+      AND ((status='연결' AND ?<=expires) OR (status IN ('만료','해지') AND ?<=coalesce(ended,expires))) ORDER BY id DESC LIMIT 1`,
+    creator,
+    day,
+    day,
+    day,
+  )
+}
+/** 판매 항목에 소속 계약과 관리 수수료율을 기록합니다(주문 등록·CSV 반영 시). */
+export function stampItem(item: number, channel = '') {
+  const i = one('SELECT i.id,c.creator,o.created FROM items i JOIN campaigns c ON c.id=i.campaign JOIN orders o ON o.id=i.oid WHERE i.id=?', item)
+  if (!i) return
+  const ch = (channels as readonly string[]).includes(channel) ? channel : ''
+  const l = linkFor(i.creator, String(i.created || '').slice(0, 10) || today())
+  const rate = l ? (ch === 'LIVE' && l.live_fee != null ? l.live_fee : l.fee) : null
+  run('UPDATE items SET channel=?,link=?,mgmt_rate=? WHERE id=?', ch, l?.id ?? null, rate, item)
+  // 고정비형 제휴는 판매 커미션이 없습니다.
+  run("UPDATE items SET rate=0 WHERE id=? AND campaign IN (SELECT id FROM campaigns WHERE pricing='고정비형')", item)
+}
+export const channelOf = (raw: string) => {
+  const s = raw.trim().toLowerCase()
+  if (!s) return ''
+  if (/live|라이브/.test(s)) return 'LIVE'
+  if (/showcase|쇼케이스|product card|상품/.test(s)) return '쇼케이스'
+  if (/video|영상|숏폼/.test(s)) return '영상'
+  return ''
+}
+
+const name = (uid: number) => one('SELECT name,role FROM users WHERE id=?', uid)
+
+export function capData(u: Row) {
+  sweepLinks()
+  const admin = u.role === 'admin',
+    agency = u.role === 'agency',
+    creator = u.role === 'creator'
+  if (!admin && !agency && !creator) return { links: [], linkChanges: [], leads: [], violations: [], fees: [], capSettlements: [], linkCandidates: [], capAlerts: [] }
+  const scope = admin ? '1' : agency ? 'l.agency=?' : 'l.creator=?'
+  const args = admin ? [] : [u.id]
+  const links = rows(
+    `SELECT l.*,a.name agencyName,a.role agencyRole,c.name creatorName,t.handle,
+      (SELECT count(*) FROM agency_links p WHERE p.agency=l.agency AND p.creator=l.creator AND p.id<l.id AND p.responded IS NOT NULL AND p.status IN ('연결','만료','해지')) previous
+     FROM agency_links l JOIN users a ON a.id=l.agency JOIN users c ON c.id=l.creator LEFT JOIN tiktok_accounts t ON t.uid=l.creator
+     WHERE ${scope} ORDER BY CASE l.status WHEN '요청' THEN 0 WHEN '승인 대기' THEN 1 WHEN '연결' THEN 2 ELSE 3 END,l.id DESC`,
+    ...args,
+  ).map((l): Row => ({ ...l, party: l.agencyRole === 'admin' ? '셀러브릭스 직속' : l.agencyName, left: l.status === '연결' ? days(today(), l.expires) : null }))
+  const linkChanges = rows(
+    `SELECT g.*,l.creator,l.agency FROM agency_link_changes g JOIN agency_links l ON l.id=g.link WHERE ${scope} ORDER BY g.id DESC`,
+    ...args,
+  )
+  // 연결을 요청할 수 있는 크리에이터: 관리자는 소속이 없거나 해당 MCN 소속인 크리에이터, MCN은 자기 소속과 소속 없는 공개 크리에이터
+  const linkCandidates = creator
+    ? []
+    : rows(
+        `SELECT u.id,u.name,u.agency,t.handle FROM users u LEFT JOIN tiktok_accounts t ON t.uid=u.id WHERE u.role='creator' AND u.id NOT IN (SELECT creator FROM agency_links WHERE status IN ${open})
+         ${admin ? '' : 'AND (u.agency=? OR (u.agency IS NULL AND u.visible=1))'} ORDER BY u.name`,
+        ...args,
+      )
+  const leads = creator
+    ? []
+    : rows(
+        `SELECT d.*,o.name ownerName,o.role ownerRole,t.uid joined FROM creator_leads d JOIN users o ON o.id=d.owner LEFT JOIN tiktok_accounts t ON t.handle=d.handle
+         WHERE ${admin ? '1' : 'd.owner=?'} ORDER BY d.updated DESC,d.id DESC`,
+        ...args,
+      )
+  const violations = rows(
+    `SELECT v.*,c.name creatorName,a.name agencyName FROM violations v JOIN users c ON c.id=v.creator LEFT JOIN users a ON a.id=v.agency
+     WHERE ${admin ? '1' : agency ? 'v.agency=? OR v.creator IN (SELECT id FROM users WHERE agency=?)' : 'v.creator=?'} ORDER BY v.at DESC,v.id DESC`,
+    ...(admin ? [] : agency ? [u.id, u.id] : [u.id]),
+  )
+  return { links, linkChanges, linkCandidates, leads, violations, ...feeData(u), capAlerts: alerts(u, links, linkChanges) }
+}
+
+function alerts(u: Row, links: Row[], changes: Row[]) {
+  const out: Row[] = []
+  for (const l of links) {
+    if (l.status === '연결' && l.left <= CAP.alertDays)
+      out.push({ key: 'e' + l.id, text: `소속 계약 만료 D-${l.left} · ${l.party} · ${l.creatorName} (${l.expires})` })
+    if (l.status === '요청' && u.role === 'creator') out.push({ key: 'r' + l.id, text: `소속 계약 요청 · ${l.party} · 관리 수수료 ${l.fee}% · 수락 기한 ${addDays(l.requested, CAP.requestDays)}` })
+    if (l.status === '승인 대기' && u.role === 'admin') out.push({ key: 'a' + l.id, text: `소속 계약 승인 대기 · ${l.party} · ${l.creatorName}` })
+  }
+  if (u.role === 'creator')
+    for (const g of changes.filter((g) => g.status === '대기'))
+      out.push({ key: 'c' + g.id, text: g.kind === '연장' ? `소속 계약 연장 요청 · ${g.expires}까지` : `관리 수수료 변경 요청 · ${g.fee}%` })
+  return out
+}
+
+/** 관리 수수료 정산: 월·소속사·크리에이터별로 크리에이터 커미션 × 관리 수수료율을 계산합니다. */
+function feeData(u: Row) {
+  const admin = u.role === 'admin',
+    agency = u.role === 'agency'
+  const scope = admin ? '1' : agency ? 'l.agency=?' : 'l.creator=?'
+  const args = admin ? [] : [u.id]
+  const lines = rows(
+    `SELECT substr(o.created,1,7) month,l.agency,l.creator,a.name agencyName,a.role agencyRole,c.name creatorName,i.channel,i.mgmt_rate,i.actual,
+       round(t.price*coalesce(i.rate,t.rate)*i.qty/100) estimate
+     FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN agency_links l ON l.id=i.link JOIN users a ON a.id=l.agency JOIN users c ON c.id=l.creator
+     WHERE i.status NOT IN ('취소','반품') AND i.mgmt_rate IS NOT NULL AND ${scope}`,
+    ...args,
+  )
+  const groups: Record<string, Row> = {}
+  for (const x of lines) {
+    const key = [x.month, x.agency, x.creator].join(':')
+    const g = (groups[key] ||= {
+      id: key,
+      month: x.month,
+      agency: x.agency,
+      creator: x.creator,
+      party: x.agencyRole === 'admin' ? '셀러브릭스 직속' : x.agencyName,
+      creatorName: x.creatorName,
+      count: 0,
+      base: 0,
+      fee: 0,
+      live: 0,
+      confirmed: true,
+    })
+    const base = x.actual ?? x.estimate ?? 0
+    const amount = Math.round((base * x.mgmt_rate) / 100)
+    g.count++
+    g.base += base
+    g.fee += amount
+    if (x.channel === 'LIVE') g.live += amount
+    if (x.actual == null) g.confirmed = false
+  }
+  const capSettlements = rows(
+    `SELECT s.month,s.agency,s.creator,sum(s.amount) amount,count(*) count FROM cap_settlements s JOIN agency_links l ON l.agency=s.agency AND l.creator=s.creator WHERE ${scope} GROUP BY s.month,s.agency,s.creator`,
+    ...args,
+  )
+  const paid = rows(`SELECT p.* FROM agency_payouts p JOIN users c ON c.id=p.creator WHERE ${admin ? '1' : agency ? 'p.agency=?' : 'p.creator=?'}`, ...args)
+  const fees = Object.values(groups)
+    .map((g): Row => {
+      const tiktok = capSettlements.find((s) => s.month === g.month && s.agency === g.agency && s.creator === g.creator)
+      const p = paid.find((s) => s.month === g.month && s.agency === g.agency && s.creator === g.creator)
+      return {
+        ...g,
+        tiktok: tiktok?.amount ?? null,
+        paid: p?.amount ?? null,
+        paidAt: p?.created ?? null,
+        method: p?.method ?? '',
+        received: p?.received ?? null,
+        dispute: p?.dispute ?? '',
+        status: p ? (p.dispute ? '이의 제기' : p.received ? '수령 확인' : '정산 완료') : g.confirmed ? '정산 대기' : '확정 전',
+      }
+    })
+    .sort((a, b) => (a.month < b.month ? 1 : a.month > b.month ? -1 : String(a.creatorName).localeCompare(String(b.creatorName))))
+  return { fees, capSettlements }
+}
+
+/** 대시보드 POST /api/action/:action 중 소속 계약 작업. 처리하지 않으면 undefined. */
+export function capChange(u: Row, action: string, b: Row): Row | undefined {
+  const admin = u.role === 'admin',
+    agency = u.role === 'agency',
+    creator = u.role === 'creator'
+  const actions = [
+    'linkRequest', 'linkRespond', 'linkApprove', 'linkCancel', 'linkEnd', 'linkTiktok', 'linkChange', 'changeRespond', 'changeCancel', 'linkEdit',
+    'lead', 'removeLead', 'violation', 'removeViolation', 'feePaid', 'feeUnpaid', 'feeReceived', 'feeDispute', 'feeResolve',
+  ]
+  if (!actions.includes(action)) return undefined
+  sweepLinks()
+  const link = () => {
+    const l = one('SELECT * FROM agency_links WHERE id=?', id.parse(b.id))
+    check(l)
+    return l
+  }
+  // 계약 당사자(소속사 쪽): 최고 관리자 또는 계약 주체 MCN
+  const party = (l: Row) => admin || (agency && l.agency === u.id)
+  const log = (what: string, target: unknown) => run('INSERT INTO audit(uid,action,target) VALUES(?,?,?)', u.id, what, String(target))
+  switch (action) {
+    case 'linkRequest': {
+      check(admin || agency)
+      const owner = admin ? (b.agency ? id.parse(b.agency) : u.id) : u.id
+      const ownerRow = name(owner)
+      valid(ownerRow && (ownerRow.role === 'agency' || (admin && owner === u.id) || ownerRow.role === 'admin'), '계약 주체를 선택해 주세요.')
+      const target = one("SELECT * FROM users WHERE id=? AND role='creator'", id.parse(b.creator))
+      valid(target, '크리에이터를 선택해 주세요.')
+      if (ownerRow.role === 'agency') valid(!target.agency || target.agency === owner, '다른 MCN 소속 크리에이터입니다.')
+      else valid(!target.agency, 'MCN 소속 크리에이터는 해당 MCN을 계약 주체로 선택해 주세요.')
+      if (agency) valid(target.agency === u.id || target.visible, '소속 크리에이터 또는 공개된 크리에이터만 요청할 수 있습니다.')
+      valid(!one(`SELECT 1 FROM agency_links WHERE creator=? AND status IN ${open}`, target.id), '이미 진행 중인 소속 계약이 있습니다.')
+      valid(
+        one('SELECT count(*) n FROM agency_links WHERE by=? AND requested=?', u.id, today())!.n < CAP.dailyRequests,
+        `연결 요청은 하루 ${CAP.dailyRequests}건까지 보낼 수 있습니다.`,
+      )
+      const f = z.object({ starts: date.default(today()), expires: date, fee, live_fee: liveFee, memo: maybe }).parse({ ...b, starts: b.starts || today() })
+      valid(f.starts >= today() || admin, '시작일은 오늘 이후로 정해 주세요.')
+      valid(f.expires > f.starts, '만료일은 시작일보다 늦어야 합니다.')
+      const renewal = !!one(
+        "SELECT 1 FROM agency_links WHERE agency=? AND creator=? AND responded IS NOT NULL AND status IN ('연결','만료','해지')",
+        owner,
+        target.id,
+      )
+      const max = renewal ? CAP.renewMaxDays : CAP.firstMaxDays
+      valid(days(f.starts, f.expires) <= max, renewal ? '재연결 기간은 최대 1년입니다.' : '첫 연결 기간은 최대 2개월입니다. 다음 계약부터 1년까지 정할 수 있어요.')
+      const lid = run(
+        'INSERT INTO agency_links(agency,creator,starts,expires,fee,live_fee,renewal,by,memo,requested) VALUES(?,?,?,?,?,?,?,?,?,?)',
+        owner,
+        target.id,
+        f.starts,
+        f.expires,
+        f.fee,
+        (f.live_fee ?? null),
+        renewal ? 1 : 0,
+        u.id,
+        f.memo,
+        today(),
+      )
+      log('linkRequest', lid)
+      return { ok: true, id: lid }
+    }
+    case 'linkRespond': {
+      // 크리에이터가 데이터 공유·관리 수수료에 동의하고 수락합니다. MCN 계약은 최고 관리자 승인 후 연결됩니다.
+      const l = link()
+      check(creator && l.creator === u.id)
+      valid(l.status === '요청', '응답할 수 있는 요청이 아닙니다.')
+      if (b.accept) {
+        valid(b.agree === true, '성과 데이터 공유와 관리 수수료에 동의해 주세요.')
+        const direct = name(l.agency)?.role === 'admin' || name(l.by)?.role === 'admin'
+        run('UPDATE agency_links SET status=?,responded=? WHERE id=?', direct ? '연결' : '승인 대기', today(), l.id)
+        if (direct) connected(l)
+      } else run("UPDATE agency_links SET status='거절',responded=?,ended=?,end_reason='크리에이터 거절' WHERE id=?", today(), today(), l.id)
+      return { ok: true }
+    }
+    case 'linkApprove': {
+      check(admin)
+      const l = link()
+      valid(l.status === '승인 대기', '승인 대기 중인 계약이 아닙니다.')
+      if (b.approve === false) run("UPDATE agency_links SET status='거절',ended=?,end_reason='관리자 반려' WHERE id=?", today(), l.id)
+      else {
+        run("UPDATE agency_links SET status='연결' WHERE id=?", l.id)
+        connected(l)
+      }
+      log('linkApprove', l.id)
+      return { ok: true }
+    }
+    case 'linkCancel': {
+      const l = link()
+      check(party(l))
+      valid(['요청', '승인 대기'].includes(l.status), '연결 전 요청만 취소할 수 있습니다.')
+      run("UPDATE agency_links SET status='취소',ended=?,end_reason='요청 취소' WHERE id=?", today(), l.id)
+      return { ok: true }
+    }
+    case 'linkEnd': {
+      const l = link()
+      check(party(l) || (creator && l.creator === u.id))
+      valid(l.status === '연결', '연결된 계약만 해지할 수 있습니다.')
+      const reason = maybe.parse(b.reason) || (creator ? '크리에이터 해지' : '소속사 해지')
+      run("UPDATE agency_links SET status='해지',ended=?,end_reason=? WHERE id=?", today(), reason.slice(0, 200), l.id)
+      run("UPDATE agency_link_changes SET status='취소',responded=? WHERE link=? AND status='대기'", today(), l.id)
+      log('linkEnd', l.id)
+      return { ok: true }
+    }
+    case 'linkTiktok': {
+      // Partner Center에서 보낸 연결 요청의 TikTok 쪽 상태
+      const l = link()
+      check(party(l))
+      run('UPDATE agency_links SET tiktok=? WHERE id=?', z.enum(tiktokStates).parse(b.tiktok), l.id)
+      return { ok: true }
+    }
+    case 'linkChange': {
+      const l = link()
+      check(party(l))
+      valid(l.status === '연결', '연결된 계약에서만 변경을 요청할 수 있습니다.')
+      const kind = z.enum(['수수료', '연장']).parse(b.kind)
+      valid(!one("SELECT 1 FROM agency_link_changes WHERE link=? AND kind=? AND status='대기'", l.id, kind), '응답을 기다리는 같은 요청이 있습니다.')
+      if (kind === '수수료') {
+        const f = z.object({ fee, live_fee: liveFee }).parse(b)
+        valid(f.fee !== l.fee || (f.live_fee ?? null) !== l.live_fee, '지금과 같은 수수료율입니다.')
+        run("INSERT INTO agency_link_changes(link,kind,fee,live_fee,by,requested) VALUES(?,'수수료',?,?,?,?)", l.id, f.fee, (f.live_fee ?? null), u.id, today())
+      } else {
+        const expires = date.parse(b.expires)
+        valid(admin || days(today(), l.expires) <= CAP.alertDays, `만료 ${CAP.alertDays}일 전부터 연장을 요청할 수 있습니다.`)
+        valid(expires > l.expires, '지금 만료일보다 늦은 날짜를 정해 주세요.')
+        valid(days(today(), expires) <= CAP.renewMaxDays, '연장 기간은 오늘부터 최대 1년입니다.')
+        const tries = rows("SELECT status FROM agency_link_changes WHERE link=? AND kind='연장' AND base=?", l.id, l.expires)
+        valid(!tries.some((t) => t.status === '거절'), '크리에이터가 연장을 거절해 다시 요청할 수 없습니다.')
+        valid(tries.length < CAP.extendTries, '연장 요청은 응답이 없을 때 한 번만 다시 보낼 수 있습니다.')
+        run("INSERT INTO agency_link_changes(link,kind,expires,base,by,requested) VALUES(?,'연장',?,?,?,?)", l.id, expires, l.expires, u.id, today())
+      }
+      return { ok: true }
+    }
+    case 'changeRespond': {
+      const g = one('SELECT g.*,l.creator,l.status linkStatus FROM agency_link_changes g JOIN agency_links l ON l.id=g.link WHERE g.id=?', id.parse(b.id))
+      check(g && creator && g.creator === u.id)
+      valid(g.status === '대기' && g.linkStatus === '연결', '응답할 수 있는 요청이 아닙니다.')
+      if (b.accept) {
+        valid(b.agree === true, '변경 내용에 동의해 주세요.')
+        if (g.kind === '수수료') run('UPDATE agency_links SET fee=?,live_fee=? WHERE id=?', g.fee, g.live_fee, g.link)
+        else run('UPDATE agency_links SET expires=? WHERE id=?', g.expires, g.link)
+      }
+      run('UPDATE agency_link_changes SET status=?,responded=? WHERE id=?', b.accept ? '수락' : '거절', today(), g.id)
+      return { ok: true }
+    }
+    case 'changeCancel': {
+      const g = one('SELECT g.*,l.agency FROM agency_link_changes g JOIN agency_links l ON l.id=g.link WHERE g.id=?', id.parse(b.id))
+      check(g && (admin || (agency && g.agency === u.id)))
+      valid(g.status === '대기', '응답 전 요청만 취소할 수 있습니다.')
+      run("UPDATE agency_link_changes SET status='취소',responded=? WHERE id=?", today(), g.id)
+      return { ok: true }
+    }
+    case 'linkEdit': {
+      // 최고 관리자 직접 수정(오입력 정정·오프라인 계약 반영). 이력에 남깁니다.
+      check(admin)
+      const l = link()
+      const f = z
+        .object({ starts: date, expires: date, fee, live_fee: liveFee, status: z.enum(linkStatuses), tiktok: z.enum(tiktokStates), memo: maybe })
+        .parse(b)
+      valid(f.expires > f.starts, '만료일은 시작일보다 늦어야 합니다.')
+      if (f.status !== l.status && ['요청', '승인 대기', '연결'].includes(f.status))
+        valid(!one(`SELECT 1 FROM agency_links WHERE creator=? AND id<>? AND status IN ${open}`, l.creator, l.id), '이 크리에이터에게 진행 중인 다른 계약이 있습니다.')
+      const ending = !['요청', '승인 대기', '연결'].includes(f.status)
+      run(
+        `UPDATE agency_links SET starts=?,expires=?,fee=?,live_fee=?,status=?,tiktok=?,memo=?,responded=coalesce(responded,CASE WHEN ?='연결' THEN ? END),
+         ended=CASE WHEN ? THEN coalesce(ended,?) ELSE NULL END,end_reason=CASE WHEN ? AND end_reason='' THEN '관리자 처리' WHEN ? THEN end_reason ELSE '' END WHERE id=?`,
+        f.starts, f.expires, f.fee, (f.live_fee ?? null), f.status, f.tiktok, f.memo, f.status, today(), ending ? 1 : 0, today(), ending ? 1 : 0, ending ? 1 : 0, l.id,
+      )
+      if (f.status === '연결' && l.status !== '연결') connected(l)
+      log('linkEdit', l.id)
+      return { ok: true }
+    }
+    case 'lead': {
+      check(admin || agency)
+      const f = z
+        .object({
+          handle: z.string().trim().min(1, '틱톡 아이디를 입력해 주세요.').max(60),
+          name: maybe,
+          contact: maybe,
+          followers: z.union([z.literal(''), z.coerce.number().int().min(0).max(1e9)]).default(''),
+          category: maybe,
+          stage: z.enum(leadStages).default('후보'),
+          memo: maybe,
+        })
+        .parse(b)
+      const handle = normalizeHandle(f.handle)
+      valid(handle, '틱톡 아이디를 확인해 주세요.')
+      const values = [handle, f.name, f.contact, f.followers === '' ? null : f.followers, f.category, f.stage, f.memo]
+      if (b.id) {
+        const d = one('SELECT * FROM creator_leads WHERE id=?', id.parse(b.id))
+        check(d && (admin || d.owner === u.id))
+        valid(!one('SELECT 1 FROM creator_leads WHERE owner=? AND handle=? AND id<>?', d.owner, handle, d.id), '이미 등록된 아이디입니다.')
+        run('UPDATE creator_leads SET handle=?,name=?,contact=?,followers=?,category=?,stage=?,memo=?,updated=CURRENT_TIMESTAMP WHERE id=?', ...values, d.id)
+      } else {
+        valid(!one('SELECT 1 FROM creator_leads WHERE owner=? AND handle=?', u.id, handle), '이미 등록된 아이디입니다.')
+        run('INSERT INTO creator_leads(handle,name,contact,followers,category,stage,memo,owner) VALUES(?,?,?,?,?,?,?,?)', ...values, u.id)
+      }
+      return { ok: true }
+    }
+    case 'removeLead': {
+      const d = one('SELECT * FROM creator_leads WHERE id=?', id.parse(b.id))
+      check(d && (admin || d.owner === u.id))
+      run('DELETE FROM creator_leads WHERE id=?', d.id)
+      return { ok: true }
+    }
+    case 'violation': {
+      check(admin || agency)
+      const f = z
+        .object({
+          creator: id,
+          at: date,
+          kind: z.enum(violationKinds),
+          detail: z.string().trim().min(1, '위반 내용을 입력해 주세요.').max(1000),
+          action: maybe,
+          retrain: z.boolean().default(false),
+          status: z.enum(['처리 중', '완료']).default('처리 중'),
+        })
+        .parse({ ...b, retrain: !!b.retrain })
+      const target = one("SELECT * FROM users WHERE id=? AND role='creator'", f.creator)
+      valid(target, '크리에이터를 선택해 주세요.')
+      check(admin || target.agency === u.id || one("SELECT 1 FROM agency_links WHERE agency=? AND creator=? AND status='연결'", u.id, target.id))
+      const owner = linkFor(target.id)?.agency ?? target.agency ?? null
+      const values = [f.creator, owner, f.at, f.kind, f.detail, f.action, f.retrain ? 1 : 0, f.status]
+      if (b.id) {
+        const v = one('SELECT * FROM violations WHERE id=?', id.parse(b.id))
+        check(v && (admin || v.by === u.id))
+        run('UPDATE violations SET creator=?,agency=?,at=?,kind=?,detail=?,action=?,retrain=?,status=? WHERE id=?', ...values, v.id)
+      } else run('INSERT INTO violations(creator,agency,at,kind,detail,action,retrain,status,by) VALUES(?,?,?,?,?,?,?,?,?)', ...values, u.id)
+      // 재교육이 필요하면 진행 중인 제휴의 교육 상태를 '교육 전'으로 되돌려 샘플·교육 메뉴에서 다시 진행합니다.
+      if (f.retrain) run("UPDATE campaigns SET lesson='교육 전' WHERE creator=? AND accepted=1 AND lesson<>'교육 전'", target.id)
+      return { ok: true }
+    }
+    case 'removeViolation': {
+      check(admin)
+      run('DELETE FROM violations WHERE id=?', id.parse(b.id))
+      return { ok: true }
+    }
+    case 'feePaid': {
+      // 관리 수수료 정산 완료 기록(최고 관리자). TikTok이 직접 지급한 경우에도 대사 결과를 남깁니다.
+      check(admin)
+      const f = z
+        .object({ agency: id, creator: id, month: z.string().regex(/^\d{4}-\d\d$/), amount: z.coerce.number().int().min(0).max(1e10), method: maybe })
+        .parse(b)
+      run(
+        'INSERT INTO agency_payouts(agency,creator,month,amount,method,by) VALUES(?,?,?,?,?,?) ON CONFLICT(agency,creator,month) DO UPDATE SET amount=excluded.amount,method=excluded.method,by=excluded.by,created=CURRENT_TIMESTAMP',
+        f.agency, f.creator, f.month, f.amount, f.method, u.id,
+      )
+      log('feePaid', `${f.agency}:${f.creator}:${f.month}`)
+      return { ok: true }
+    }
+    case 'feeReceived':
+    case 'feeDispute':
+    case 'feeResolve': {
+      // 에이전시: 정산 수령 확인 또는 이의 제기(메모). 최고 관리자: 이의 처리 완료.
+      const p = one('SELECT * FROM agency_payouts WHERE agency=? AND creator=? AND month=?', id.parse(b.agency), id.parse(b.creator), String(b.month))
+      valid(p, '정산 완료 기록이 없습니다.')
+      if (action === 'feeResolve') {
+        check(admin)
+        run("UPDATE agency_payouts SET dispute='' WHERE id=?", p.id)
+      } else {
+        check(admin || (agency && p.agency === u.id))
+        if (action === 'feeReceived') run("UPDATE agency_payouts SET received=CURRENT_TIMESTAMP,dispute='' WHERE id=?", p.id)
+        else run('UPDATE agency_payouts SET dispute=?,received=NULL WHERE id=?', z.string().trim().min(1, '이의 내용을 적어 주세요.').max(300).parse(b.dispute), p.id)
+      }
+      return { ok: true }
+    }
+    case 'feeUnpaid': {
+      check(admin)
+      run('DELETE FROM agency_payouts WHERE agency=? AND creator=? AND month=?', id.parse(b.agency), id.parse(b.creator), String(b.month))
+      return { ok: true }
+    }
+  }
+  return undefined
+}
+/** 연결이 확정되면 MCN 계약은 크리에이터를 그 MCN 소속으로 이어 줍니다(팀·제휴·정산 메뉴가 같은 기준을 씀). */
+function connected(l: Row) {
+  const owner = name(l.agency)
+  if (owner?.role !== 'agency') return
+  run('UPDATE users SET agency=? WHERE id=? AND agency IS NULL', l.agency, l.creator)
+  run(
+    "INSERT INTO invites(agency,creator,status) VALUES(?,?,'소속 계약') ON CONFLICT(agency,creator) DO UPDATE SET status=CASE WHEN invites.status='초대' THEN '소속 계약' ELSE invites.status END",
+    l.agency,
+    l.creator,
+  )
+  run("UPDATE invites SET status='다른 곳 소속' WHERE creator=? AND status='초대' AND agency<>?", l.creator, l.agency)
+}
+
+// ---- CAP 정산 리포트 CSV: Partner Center의 Creator Service(CAP) Settlement report를 올려 우리 계산과 대사합니다. ----
+const capHeaders: Record<string, string[]> = {
+  order: ['주문번호', '주문 번호', 'order id', 'order_id', 'orderid'],
+  creator: ['크리에이터', '크리에이터 아이디', 'creator username', 'creator', 'creator_username', 'username', 'creator name'],
+  amount: ['관리 수수료', '정산 금액', '소속사 수수료', 'agency commission', 'commission share', 'fee amount', 'settlement amount', 'agency fee', 'management fee'],
+  base: ['크리에이터 수수료', '크리에이터 커미션', 'creator commission', 'commission base', 'commission'],
+  date: ['정산일', '정산월', '날짜', 'settlement time', 'settlement date', 'date', 'month'],
+}
+export function importCap(u: Row, table: string[][], name: string, apply: boolean) {
+  valid(table.length > 1, '머리글과 자료가 있는 CSV 파일을 올려 주세요.')
+  valid(table.length <= 5001, '한 번에 5,000줄까지 올릴 수 있습니다.')
+  const head = table[0].map((h) => h.trim().toLowerCase())
+  const col = Object.fromEntries(Object.entries(capHeaders).map(([k, names]) => [k, head.findIndex((h) => names.includes(h))])) as Record<string, number>
+  valid(col.order >= 0 && col.creator >= 0 && col.amount >= 0, '주문번호, 크리에이터 아이디, 관리 수수료(정산 금액) 열이 필요합니다. 양식을 내려받아 확인해 주세요.')
+  const results: Row[] = []
+  const work = () => {
+    for (let i = 1; i < table.length; i++) {
+      const r = table[i]
+      const get = (k: string) => (col[k] >= 0 ? String(r[col[k]] ?? '').trim() : '')
+      const order = get('order')
+      const push = (result: string, note = '') => results.push({ line: i + 1, order, result, note })
+      if (!order) {
+        push('건너뜀', '주문번호 없음')
+        continue
+      }
+      const handle = normalizeHandle(get('creator'))
+      const acc = handle && one('SELECT uid FROM tiktok_accounts WHERE handle=?', handle)
+      if (!acc) {
+        push('건너뜀', '등록되지 않은 크리에이터 ' + get('creator'))
+        continue
+      }
+      const raw = get('date').replace(/[./]/g, '-')
+      const month = /^\d{4}-\d{1,2}/.test(raw) ? raw.slice(0, 4) + '-' + raw.slice(5).split('-')[0].padStart(2, '0') : today().slice(0, 7)
+      const l = linkFor(acc.uid, month + '-28') || one("SELECT * FROM agency_links WHERE creator=? AND responded IS NOT NULL AND status IN ('연결','만료','해지') ORDER BY id DESC LIMIT 1", acc.uid)
+      if (!l) {
+        push('건너뜀', '소속 계약이 없는 크리에이터 ' + get('creator'))
+        continue
+      }
+      if (u.role === 'agency' && l.agency !== u.id) {
+        push('건너뜀', '우리 MCN과 계약하지 않은 크리에이터')
+        continue
+      }
+      const money = (s: string) => (s ? Math.round(Number(s.replace(/[^\d.-]/g, ''))) : null)
+      const amount = money(get('amount'))
+      if (amount == null || Number.isNaN(amount)) {
+        push('건너뜀', '금액 없음')
+        continue
+      }
+      const before = one('SELECT amount FROM cap_settlements WHERE creator=? AND order_ext=?', acc.uid, order)
+      run(
+        'INSERT INTO cap_settlements(agency,creator,order_ext,month,base,amount) VALUES(?,?,?,?,?,?) ON CONFLICT(creator,order_ext) DO UPDATE SET agency=excluded.agency,month=excluded.month,base=excluded.base,amount=excluded.amount',
+        l.agency, acc.uid, order, month, money(get('base')), amount,
+      )
+      push(before ? (before.amount === amount ? '변경 없음' : '갱신') : '추가', month + ' · ' + amount.toLocaleString('ko-KR') + '원')
+    }
+    const count = (k: string) => results.filter((r) => r.result === k).length
+    if (apply)
+      run('INSERT INTO imports(uid,name,total,added,updated,skipped) VALUES(?,?,?,?,?,?)', u.id, ('[CAP 정산] ' + name).slice(0, 120), results.length, count('추가'), count('갱신'), count('건너뜀'))
+    if (!apply) throw Object.assign(new Error('preview'), { preview: true })
+  }
+  try {
+    transaction(work)
+  } catch (e) {
+    if (!(e as Row).preview) throw e
+  }
+  return { results, apply }
+}

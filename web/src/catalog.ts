@@ -198,4 +198,5 @@ export type PublicData = {
   demo: boolean
   providers: string[]
   alerts: string[]
+  ranking?: { month: string; sales: Row[]; live: Row[]; rookie: Row[] }
 }

@@ -22,6 +22,7 @@ import { navigation, pages, pageHref, studioStyle } from './studio'
 import type { Selection } from './Player'
 import { Help } from './Support'
 import { Slides, Tower, Floor, Live, Recruit } from './public'
+import { PublicRanking } from './ranking'
 import '@fontsource-variable/noto-sans-kr'
 import './style.css'
 import './referral.css'
@@ -693,6 +694,8 @@ function App({ data: original }: { data: PublicData }) {
               ) : (
                 <p>새 알림이 없습니다.</p>
               )
+            ) : panel === '크리에이터 순위' ? (
+              <PublicRanking d={d} />
             ) : panel === 'LIVE' ? (
               <Live d={d} initialId={selected?.id} initialShort={selected?.short} />
             ) : docs.includes(panel) ? (

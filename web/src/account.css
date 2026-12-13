@@ -223,3 +223,110 @@ button.danger {
   flex-wrap: wrap;
   gap: 6px;
 }
+.feeTotals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 4px 0 14px;
+  font-weight: 700;
+}
+/* 성장 기능: 순위·챌린지, 성과 보드, 브리프, 템플릿, 일괄 처리 */
+.rankList {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.rankList li {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: white;
+  border: 1px solid #ebeaf2;
+}
+.rankList li b {
+  font-size: 17px;
+  color: #7a4dff;
+  text-align: center;
+}
+.rankList li.mine {
+  border-color: #b9a4ff;
+  background: #f4f0ff;
+  font-weight: 700;
+}
+.rankList li small {
+  color: #6b6880;
+}
+.progressRow {
+  display: grid;
+  grid-template-columns: minmax(70px, 140px) 1fr auto;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0;
+}
+.progressRow progress {
+  width: 100%;
+  height: 10px;
+  accent-color: #7a4dff;
+}
+.boardTools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.brief {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #faf9fd;
+  border: 1px dashed #dcd6f0;
+}
+.brief h4 {
+  margin: 0 0 6px;
+}
+.brief dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0 0 8px;
+}
+.brief dt {
+  color: #6b6880;
+}
+.brief dd {
+  margin: 0;
+  white-space: pre-line;
+}
+.templateBody {
+  white-space: pre-line;
+}
+.templateShare textarea {
+  width: 100%;
+  font: inherit;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid #dedde7;
+}
+.bulkList {
+  max-height: 260px;
+  overflow: auto;
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid #ebeaf2;
+  border-radius: 12px;
+}
+.recommend summary,
+.partnerEdit summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.recommend .rankList button {
+  padding: 6px 12px;
+}

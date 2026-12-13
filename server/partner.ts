@@ -7,6 +7,9 @@ import type { Express } from 'express'
 import { db, dev, one, rows, run, transaction } from './db.ts'
 import { check } from './commerce.ts'
 import { normalizeHandle } from './tiktok.ts'
+import { channelOf, importCap, stampItem } from './cap.ts'
+import { afterSample } from './growth.ts'
+import { pricings, pricingOf } from './billing.ts'
 import type { Row } from '../web/src/catalog.ts'
 
 const column = (table: string, name: string, type: string) => {
@@ -56,7 +59,7 @@ const str = z.string().trim().min(1).max(500)
 const maybe = z.string().trim().max(1000).default('')
 const date = z.union([z.string().regex(/^\d{4}-\d\d-\d\d$/), z.literal('')]).default('')
 const rate = z.coerce.number().min(1, '수수료율은 1~80%입니다.').max(80, '수수료율은 1~80%입니다.')
-const optionalRate = z.union([z.literal(''), z.null(), z.undefined()]).transform(() => null).or(rate)
+const optionalRate = z.union([z.literal(''), z.null(), z.undefined()]).transform(() => null).or(rate).optional().transform((v) => v ?? null)
 const today = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)
 
 /** 크리에이터가 받는 TAP 수수료율 = 상품 총수수료율 × 크리에이터 몫 */
@@ -242,6 +245,11 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
         b.closed ? 1 : 0,
         c.id,
       )
+      // 정산 방식을 함께 보내면 이 제휴에만 적용합니다(상품 기본값 덮어쓰기).
+      if (b.pricing && (pricings as readonly string[]).includes(b.pricing)) {
+        const price = pricingOf(b)
+        run('UPDATE campaigns SET pricing=?,fixed_fee=? WHERE id=?', price.pricing, price.fixed_fee, c.id)
+      }
       return { ok: true }
     }
     case 'sample': {
@@ -264,6 +272,7 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
         content,
         c.id,
       )
+      afterSample(c.id, next)
       return { ok: true }
     }
     case 'tapCampaign': {
@@ -376,6 +385,7 @@ const headers: Record<string, string[]> = {
   qty: ['수량', 'quantity', 'qty'],
   status: ['상태', '주문 상태', 'order status', 'status'],
   commission: ['수수료', '확정 수수료', 'actual commission', 'commission', 'actual_commission', 'estimated commission'],
+  channel: ['콘텐츠 유형', '유형', 'content type', 'content_type', 'source type', 'content source', 'attribution type'],
 }
 const statusMap: Record<string, string> = {
   주문: '주문', 결제: '주문', unpaid: '주문', 'awaiting shipment': '주문', 'to ship': '주문', paid: '주문',
@@ -497,6 +507,7 @@ export function importOrders(u: Row, csv: string, name: string, apply: boolean) 
         status,
         c.rate ?? sku.rate,
       )
+      stampItem(item, channelOf(get('channel')))
       if (status === '배송 완료' && commission != null) {
         run("UPDATE items SET actual=?,payment='플랫폼' WHERE id=?", commission, item)
         run('INSERT INTO settlement_log(item,amount,method) VALUES(?,?,?)', item, commission, '플랫폼 (CSV)')
@@ -530,9 +541,12 @@ export function partner(app: Express, current: (req: any) => Row | undefined) {
     rateLimit({ windowMs: 60000, limit: dev ? 100 : 20 }),
     (req, res) => {
       const u = current(req)
-      check(u?.role === 'admin')
+      // 주문 자료는 최고 관리자, CAP 정산 리포트는 최고 관리자와 자기 계약분을 올리는 MCN
+      check(u?.role === 'admin' || (u?.role === 'agency' && req.body.kind === 'cap'))
       const csv = z.string().min(1).max(3_000_000).parse(req.body.csv)
-      const result = importOrders(u, csv, String(req.body.name || 'CSV'), req.body.apply === true)
+      const name = String(req.body.name || 'CSV')
+      const result =
+        req.body.kind === 'cap' ? importCap(u, parseCsv(csv), name, req.body.apply === true) : importOrders(u, csv, name, req.body.apply === true)
       if (result.apply) run('INSERT INTO audit(uid,action,target) VALUES(?,?,?)', u.id, 'import', String(req.body.name || '').slice(0, 100))
       res.json(result)
     },
