@@ -2,7 +2,20 @@ import type { Row } from './catalog.ts'
 
 // orders.created는 SQLite의 UTC 시각이다. 오늘을 포함한 한국 날짜로 범위를 자른다.
 export const koreanDay = (ms: number) => new Date(ms + 9 * 3600000).toISOString().slice(0, 10)
-export const orderDay = (item: Row) => koreanDay(Date.parse(item.created.replace(' ', 'T') + 'Z'))
+export const databaseDay = (utc: string) => koreanDay(Date.parse(utc.replace(' ', 'T') + 'Z'))
+export const orderDay = (item: Row) => databaseDay(item.created)
+
+export function chargeSummary(charges: Row[]) {
+  const totals = { pending: 0, paid: 0, refunded: 0, refundPending: 0, net: 0 }
+  for (const g of charges) {
+    if (['결제 대기', '입금 확인 중'].includes(g.status)) totals.pending += g.total
+    if (['결제 완료', '부분 환불', '환불 대기', '환불 완료'].includes(g.status)) totals.paid += g.total
+    if (['부분 환불', '환불 완료'].includes(g.status)) totals.refunded += g.refund
+    if (g.status === '환불 대기') totals.refundPending += g.refund
+  }
+  totals.net = totals.paid - totals.refunded
+  return totals
+}
 export const orderStages = ['주문', '배송 중', '배송 완료', '취소', '반품']
 export const needsSettlement = (item: Row) => item.status === '배송 완료' && item.actual == null
 
@@ -92,7 +105,7 @@ export function adminTasks(data: Row, showroom: number): WorkItem[] {
     },
     { key: 'violations', label: '처리 중인 위반 기록', count: violations.filter((x) => x.status === '처리 중').length },
     { key: 'open', label: '오픈 제휴 신청 검토', count: (data.openApps || []).filter((x: Row) => x.status === '대기').length },
-    { key: 'adcodes', label: '광고 코드 확인', count: (data.adCodes || []).filter((x: Row) => x.status === '제출').length },
+    { key: 'adcodes', label: '광고 코드 확인', count: (data.adCodes || []).filter((x: Row) => x.eligible && x.status === '제출').length },
     { key: 'tax', label: '지급 대기 정산 명세서', count: (data.statements || []).filter((x: Row) => !x.draft && x.direction === '지급' && x.status === '확정').length },
     { key: 'orders', view: '주문', label: '발송 처리', count: items.filter((x) => x.status === '주문').length },
     {

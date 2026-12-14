@@ -1,5 +1,5 @@
 import { ArrowUpRight, ChevronRight, Package, Trophy, Users, CalendarDays } from 'lucide-react'
-import { koreanDay, type WorkItem } from './adminStats'
+import { chargeSummary, koreanDay, type WorkItem } from './adminStats'
 import type { Row } from './catalog'
 import { money } from './shared'
 
@@ -25,9 +25,9 @@ export function partnerTasks(data: Row, role: string): WorkItem[] {
     add('shops', '샵 위임 만료 확인', data.expiring.length)
     add('tap', '반려된 캠페인 상품', count(tapProducts, '반려'))
     add('open', '오픈 제휴 신청 검토', count(data.openApps || [], '대기'))
-    add('adcodes', '제출된 광고 코드 확인', count(data.adCodes || [], '제출'))
+    add('adcodes', '제출된 광고 코드 확인', (data.adCodes || []).filter((x: Row) => x.eligible && x.status === '제출').length)
   } else {
-    add('adcodes', '광고 코드 요청', (data.adCodes || []).filter((x: Row) => ['요청', '반려'].includes(x.status)).length)
+    add('adcodes', '광고 코드 요청', (data.adCodes || []).filter((x: Row) => x.eligible && ['요청', '반려'].includes(x.status)).length)
     if (role === 'creator') {
       add('offers', '수락 전 제휴 제안', open.filter((c) => !c.accepted).length)
       add('offers', '에이전시 초대', count(invites, '초대'))
@@ -184,7 +184,8 @@ export function RoleCalendar({ data, role }: { data: Row; role: string }) {
   const paid = charges.filter(
     (x) => ['결제 완료', '부분 환불'].includes(x.status) && (role !== 'agency' || x.ownManagement),
   )
-  const key = role === 'brand' ? 'net' : role === 'creator' ? 'creatorShare' : 'agencyShare'
+  const key = role === 'creator' ? 'creatorShare' : 'agencyShare'
+  const total = role === 'brand' ? chargeSummary(charges).net : paid.reduce((s, x) => s + x[key], 0)
   return (
     <section className="opsPanel">
       <div className="opsTitle">
@@ -199,7 +200,7 @@ export function RoleCalendar({ data, role }: { data: Row; role: string }) {
       </div>
       <a className="opsEvent" href="#billing">
         {role === 'brand' ? '누적 결제액 · 환불 차감' : '결제된 고정비 중 내 몫'}
-        <b>{money(paid.reduce((s, x) => s + x[key], 0))}</b>
+        <b>{money(total)}</b>
       </a>
       {events.slice(0, 5).map(([to, text], i) => (
         <a className="opsEvent" key={i} href={'#' + to}>

@@ -5,7 +5,7 @@
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
 import type { Express } from 'express'
-import { db, demo, one, rows, run, transaction } from './db.ts'
+import { column, db, demo, one, rows, run, transaction } from './db.ts'
 import { check } from './commerce.ts'
 import type { Row } from '../web/src/catalog.ts'
 import { activePg, agencyOf, fee as feeOf, pgs, refundLabels, refundRules, type Pg } from './fees.ts'
@@ -15,25 +15,25 @@ export const cancelReasons = ['브랜드 취소', '크리에이터 노쇼', '크
 const toss = { client: process.env.TOSS_CLIENT_KEY || '', secret: process.env.TOSS_SECRET_KEY || '' }
 export const cardReady = () => !!activePg()
 
-const column = (table: string, name: string, type: string) => {
-  if (!one(`SELECT 1 FROM pragma_table_info('${table}') WHERE name=?`, name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`)
-}
-column('products', 'pricing', "TEXT DEFAULT '커미션형'")
-column('products', 'fixed_fee', 'INTEGER')
-column('campaigns', 'pricing', "TEXT DEFAULT '커미션형'")
-column('campaigns', 'fixed_fee', 'INTEGER')
-db.exec(`CREATE TABLE IF NOT EXISTS charges(id INTEGER PRIMARY KEY,campaign INTEGER REFERENCES campaigns,live INTEGER REFERENCES lives,brand INTEGER REFERENCES users,amount INTEGER,status TEXT DEFAULT '결제 대기',method TEXT DEFAULT '',order_id TEXT UNIQUE,payment_key TEXT,depositor TEXT DEFAULT '',paid_at TEXT,refund INTEGER DEFAULT 0,refund_reason TEXT DEFAULT '',refunded_at TEXT,creator_paid TEXT,memo TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP);`)
-// 청구가 생길 때의 중개 수수료율과 소속 에이전시 관리 수수료율을 고정해 둡니다.
-column('charges', 'pg', "TEXT DEFAULT ''")
-column('charges', 'platform_rate', 'REAL')
-column('charges', 'mgmt_agency', 'INTEGER')
-column('charges', 'mgmt_rate', 'REAL')
-// 고정비는 부가세 별도입니다. 청구가 생길 때 부가세(기본 10%)를 따로 기록하고 브랜드는 고정비+부가세를 결제합니다.
-// 부가세 칸이 생기기 전의 청구는 결제 대기 건만 부가세를 채우고, 이미 결제·취소된 건은 0으로 둡니다.
-if (!one("SELECT 1 FROM pragma_table_info('charges') WHERE name='vat'")) {
-  db.exec('ALTER TABLE charges ADD COLUMN vat INTEGER')
-  db.exec("UPDATE charges SET vat=CASE WHEN status='결제 대기' THEN CAST(round(amount*0.1) AS INTEGER) ELSE 0 END")
-}
+transaction(() => {
+  column('products', 'pricing', "TEXT DEFAULT '커미션형'")
+  column('products', 'fixed_fee', 'INTEGER')
+  column('campaigns', 'pricing', "TEXT DEFAULT '커미션형'")
+  column('campaigns', 'fixed_fee', 'INTEGER')
+  db.exec(`CREATE TABLE IF NOT EXISTS charges(id INTEGER PRIMARY KEY,campaign INTEGER REFERENCES campaigns,live INTEGER REFERENCES lives,brand INTEGER REFERENCES users,amount INTEGER,status TEXT DEFAULT '결제 대기',method TEXT DEFAULT '',order_id TEXT UNIQUE,payment_key TEXT,depositor TEXT DEFAULT '',paid_at TEXT,refund INTEGER DEFAULT 0,refund_reason TEXT DEFAULT '',refunded_at TEXT,creator_paid TEXT,memo TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP);`)
+  // 청구가 생길 때의 중개 수수료율과 소속 에이전시 관리 수수료율을 고정해 둡니다.
+  column('charges', 'pg', "TEXT DEFAULT ''")
+  column('charges', 'platform_rate', 'REAL')
+  column('charges', 'mgmt_agency', 'INTEGER')
+  column('charges', 'mgmt_rate', 'REAL')
+  // 고정비는 부가세 별도입니다. 청구가 생길 때 부가세(기본 10%)를 따로 기록하고 브랜드는 고정비+부가세를 결제합니다.
+  // 부가세 칸이 생기기 전의 청구는 결제 대기 건만 부가세를 채우고, 이미 결제·취소된 건은 0으로 둡니다.
+  if (!one("SELECT 1 FROM pragma_table_info('charges') WHERE name='vat'")) {
+    db.exec('ALTER TABLE charges ADD COLUMN vat INTEGER')
+    db.exec("UPDATE charges SET vat=CASE WHEN status='결제 대기' THEN CAST(round(amount*0.1) AS INTEGER) ELSE 0 END")
+  }
+})
+
 export const VAT_RATE = 10
 export const vatOf = (amount: number) => Math.round((amount * VAT_RATE) / 100)
 /** 브랜드가 내는 금액(고정비 + 부가세) */
@@ -50,9 +50,11 @@ const maybe = z.string().trim().max(500).default('')
 /** 정산 방식과 고정비 입력 검사. 고정비가 들어가는 방식은 1원 이상이어야 합니다. */
 export function pricingOf(b: Row) {
   const pricing = z.enum(pricings).default('커미션형').parse(b.pricing || '커미션형')
-  const fixed = pricing === '커미션형' ? null : Number(String(b.fixed_fee ?? '').replace(/[^\d]/g, '')) || 0
-  valid(fixed == null || fixed <= 1e9, '고정비를 확인해 주세요.')
-  valid(pricing === '커미션형' || (fixed && fixed > 0), '고정비를 입력해 주세요.')
+  if (pricing === '커미션형') return { pricing, fixed_fee: null }
+  const raw = String(b.fixed_fee ?? '').trim()
+  valid(/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(raw), '고정비를 원 단위 정수로 입력해 주세요.')
+  const fixed = Number(raw.replaceAll(',', ''))
+  valid(fixed > 0 && fixed <= 1e9, '고정비를 확인해 주세요.')
   return { pricing, fixed_fee: fixed }
 }
 const orderId = () => 'TTD-' + randomUUID().replaceAll('-', '').slice(0, 24)
@@ -67,7 +69,8 @@ export function liveCharge(live: number) {
     live,
   )
   if (!l || l.pricing === '커미션형' || !l.fixed_fee || l.status === '하이라이트') return
-  if (one("SELECT 1 FROM charges WHERE live=? AND status NOT IN ('취소','환불 완료')", live)) return
+  // 취소·환불된 방송의 제목이나 링크를 고칠 때 다시 청구하지 않는다.
+  if (one('SELECT 1 FROM charges WHERE live=?', live)) return
   const cid = run('INSERT INTO charges(campaign,live,brand,amount,vat,order_id) VALUES(?,?,?,?,?,?)', l.campaign, l.id, l.brand, l.fixed_fee, vatOf(l.fixed_fee), orderId())
   stampCharge(cid)
 }
@@ -75,7 +78,7 @@ export function liveCharge(live: number) {
 export function stampCharge(charge: number) {
   const g = one('SELECT g.id,g.brand,c.creator FROM charges g JOIN campaigns c ON c.id=g.campaign WHERE g.id=?', charge)
   if (!g) return
-  const link = one("SELECT * FROM agency_links WHERE creator=? AND status='연결' ORDER BY id DESC LIMIT 1", g.creator)
+  const link = one("SELECT * FROM agency_links WHERE creator=? AND status='연결' AND ? BETWEEN starts AND expires ORDER BY id DESC LIMIT 1", g.creator, todayKst())
   const agency = link ? link.agency : agencyOf(g.creator)
   const mgmt = link ? (link.live_fee ?? link.fee) : agency ? feeOf('mgmt_live_fee', { creator: g.creator, agency }) : null
   run(
@@ -101,7 +104,7 @@ export function billingData(u: Row) {
     agency = u.role === 'agency',
     creator = u.role === 'creator'
   if (!admin && !brand && !agency && !creator) return { charges: [], billing: null }
-  const scope = admin ? '1' : brand ? 'g.brand=?' : agency ? 'c.creator IN (SELECT id FROM users WHERE agency=?)' : 'c.creator=?'
+  const scope = admin ? '1' : brand ? 'g.brand=?' : agency ? 'g.mgmt_agency=?' : 'c.creator=?'
   const charges = rows(
     `SELECT g.*,c.creator,c.pricing,c.tap,ma.name mgmtName,ma.role mgmtRole,p.name productName,b.name brandName,u.name creatorName,l.title liveTitle,l.at liveAt,l.status liveStatus
      FROM charges g JOIN campaigns c ON c.id=g.campaign JOIN products p ON p.id=c.product JOIN users b ON b.id=g.brand JOIN users u ON u.id=c.creator LEFT JOIN lives l ON l.id=g.live LEFT JOIN users ma ON ma.id=g.mgmt_agency

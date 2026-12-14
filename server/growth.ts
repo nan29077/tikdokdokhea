@@ -2,7 +2,7 @@
 // 크리에이터 순위·챌린지, 섭외 메시지 템플릿, 콘텐츠 브리프, 소속 계약 일괄 처리.
 // 해외 TikTok Shop SaaS(AfterShip·Reacher·Cruva·HiveHQ·SFN 등)의 기능을 우리 데이터로 직접 구현합니다.
 import { z } from 'zod'
-import { db, one, rows, run } from './db.ts'
+import { column, db, one, rows, run, transaction } from './db.ts'
 import { check } from './commerce.ts'
 import { capChange } from './cap.ts'
 import type { Row } from '../web/src/catalog.ts'
@@ -12,29 +12,28 @@ export const metrics = ['판매 건수', '판매액', '라이브 횟수'] as con
 export const templateKinds = ['영입', '계약 요청', '제휴 제안'] as const
 export const reviewStates = ['검토 대기', '승인', '수정 요청'] as const
 
-const column = (table: string, name: string, type: string) => {
-  if (!one(`SELECT 1 FROM pragma_table_info('${table}') WHERE name=?`, name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`)
-}
-column('products', 'category', "TEXT DEFAULT ''")
-column('campaigns', 'sample_note', "TEXT DEFAULT ''")
-column('campaigns', 'content_review', "TEXT DEFAULT ''")
-column('campaigns', 'review_note', "TEXT DEFAULT ''")
-column('campaigns', 'review_checks', "TEXT DEFAULT ''")
-db.exec(`CREATE TABLE IF NOT EXISTS sample_rules(product INTEGER PRIMARY KEY,enabled INTEGER DEFAULT 1,min_followers INTEGER DEFAULT 1000,no_violation_days INTEGER DEFAULT 90,need_content INTEGER DEFAULT 0,updated TEXT DEFAULT CURRENT_TIMESTAMP);
+transaction(() => {
+  column('products', 'category', "TEXT DEFAULT ''")
+  column('campaigns', 'sample_note', "TEXT DEFAULT ''")
+  column('campaigns', 'content_review', "TEXT DEFAULT ''")
+  column('campaigns', 'review_note', "TEXT DEFAULT ''")
+  column('campaigns', 'review_checks', "TEXT DEFAULT ''")
+  db.exec(`CREATE TABLE IF NOT EXISTS sample_rules(product INTEGER PRIMARY KEY,enabled INTEGER DEFAULT 1,min_followers INTEGER DEFAULT 1000,no_violation_days INTEGER DEFAULT 90,need_content INTEGER DEFAULT 0,updated TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS anomaly_done(key TEXT PRIMARY KEY,by INTEGER REFERENCES users,created TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS challenges(id INTEGER PRIMARY KEY,title TEXT,starts TEXT,ends TEXT,metric TEXT,target INTEGER,reward TEXT DEFAULT '',agency INTEGER REFERENCES users,by INTEGER REFERENCES users,created TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS msg_templates(id INTEGER PRIMARY KEY,owner INTEGER REFERENCES users,kind TEXT,title TEXT,body TEXT,updated TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS briefs(campaign INTEGER PRIMARY KEY REFERENCES campaigns,points TEXT DEFAULT '',must TEXT DEFAULT '',banned TEXT DEFAULT '',hashtags TEXT DEFAULT '',due TEXT DEFAULT '',by INTEGER REFERENCES users,updated TEXT DEFAULT CURRENT_TIMESTAMP);`)
-column('challenges', 'brand', 'INTEGER REFERENCES users')
-// 샘플 자동 승인 기본 규칙(전체 상품, product=0): 팔로워 1천 명 이상 + 최근 90일 위반 없음
-run('INSERT OR IGNORE INTO sample_rules(product,enabled,min_followers,no_violation_days,need_content) VALUES(0,1,1000,90,0)')
-if (!one('SELECT 1 FROM msg_templates WHERE owner IS NULL'))
-  for (const [kind, title, body] of [
-    ['영입', '첫 영입 제안', '안녕하세요 {이름}님, 틱톡 라이브커머스 파트너 셀러브릭스입니다. {이름}님의 콘텐츠를 인상 깊게 봤어요. 상품·샘플 공급부터 방송 준비, 정산까지 함께하는 소속 크리에이터로 모시고 싶습니다. 아래 링크에서 간단히 신청해 주세요.\n{링크}'],
-    ['계약 요청', '소속 계약 안내', '{이름}님, {소속사} 소속 계약 요청을 보냈어요. 계약 기간 {기간}, 관리 수수료 {수수료율}입니다. 7일 안에 대시보드의 소속 계약 메뉴에서 확인 후 수락해 주세요.\n{링크}'],
-    ['제휴 제안', '지정 제휴 제안', '{이름}님께 {상품} 지정 제휴를 제안드려요. 수수료율 {수수료율}, 콘텐츠 형식 {형식}입니다. 대시보드 지정 제휴 메뉴에서 브리프를 확인하고 수락해 주세요.\n{링크}'],
-  ])
-    run('INSERT INTO msg_templates(owner,kind,title,body) VALUES(NULL,?,?,?)', kind, title, body)
+  column('challenges', 'brand', 'INTEGER REFERENCES users')
+  // 샘플 자동 승인 기본 규칙(전체 상품, product=0): 팔로워 1천 명 이상 + 최근 90일 위반 없음
+  run('INSERT OR IGNORE INTO sample_rules(product,enabled,min_followers,no_violation_days,need_content) VALUES(0,1,1000,90,0)')
+  if (!one('SELECT 1 FROM msg_templates WHERE owner IS NULL'))
+    for (const [kind, title, body] of [
+      ['영입', '첫 영입 제안', '안녕하세요 {이름}님, 틱톡 라이브커머스 파트너 셀러브릭스입니다. {이름}님의 콘텐츠를 인상 깊게 봤어요. 상품·샘플 공급부터 방송 준비, 정산까지 함께하는 소속 크리에이터로 모시고 싶습니다. 아래 링크에서 간단히 신청해 주세요.\n{링크}'],
+      ['계약 요청', '소속 계약 안내', '{이름}님, {소속사} 소속 계약 요청을 보냈어요. 계약 기간 {기간}, 관리 수수료 {수수료율}입니다. 7일 안에 대시보드의 소속 계약 메뉴에서 확인 후 수락해 주세요.\n{링크}'],
+      ['제휴 제안', '지정 제휴 제안', '{이름}님께 {상품} 지정 제휴를 제안드려요. 수수료율 {수수료율}, 콘텐츠 형식 {형식}입니다. 대시보드 지정 제휴 메뉴에서 브리프를 확인하고 수락해 주세요.\n{링크}'],
+    ])
+      run('INSERT INTO msg_templates(owner,kind,title,body) VALUES(NULL,?,?,?)', kind, title, body)
+})
 
 function valid(test: unknown, msg = '입력값을 확인해 주세요.'): asserts test {
   check(test, msg, 400)

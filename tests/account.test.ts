@@ -3,18 +3,16 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { waitForServer } from './waitForServer.ts'
 test('회원가입부터 계정 전달, 비밀번호 재설정, 탈퇴까지', async () => {
   const origin = 'http://127.0.0.1:13102'
   const child = spawn(process.execPath, ['server/index.ts', '--dev'], {
     env: { ...process.env, DATA_DIR: 'tmp/account-' + randomUUID(), ORIGIN: origin, PORT: '13102', NODE_ENV: 'test', DEMO: 'true' },
     windowsHide: true,
-    stdio: 'ignore',
+    stdio: 'inherit',
   })
   try {
-    for (let i = 0; i < 120; i++) {
-      if (await fetch(origin + '/api/public').then((r) => r.ok).catch(() => false)) break
-      await new Promise((r) => setTimeout(r, 150))
-    }
+    await waitForServer(child, origin)
     // 쿠키를 따로 들고 다니는 간단한 브라우저
     const browser = () => {
       let cookie = ''
@@ -92,6 +90,8 @@ test('회원가입부터 계정 전달, 비밀번호 재설정, 탈퇴까지', a
     const left = (await admin('dashboard')).body.people.find((p: any) => p.id === added.body.id)
     assert.equal(left.role, 'left')
     assert.equal(left.email, null)
+    assert.equal(left.agency, null)
+    assert.ok(!(await agency('dashboard')).body.people.some((p: any) => p.id === left.id))
     assert.equal((await admin('leave', {})).status, 400, '최고 관리자는 탈퇴할 수 없습니다')
   } finally {
     child.kill()

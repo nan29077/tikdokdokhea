@@ -77,7 +77,7 @@ export function scopeAccount(data: Row, account: Row) {
     campaigns: offers,
     items: lines,
     lives: lives.filter((x) => offerIds.has(x.campaign)),
-    charges: charges.filter(includes),
+    charges: charges.filter((x) => agency ? x.mgmt_agency === id : includes(x)),
     fees: fees.filter((x) => (agency ? x.agency === id : x.creator === id)),
     links: links.filter((x) => (agency ? x.agency === id : x.creator === id)),
     challenges: challenges.filter((x) => (brand ? x.brand === id : agency && x.agency === id)),

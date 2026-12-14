@@ -119,7 +119,7 @@ export function activePg(): Pg | '' {
 /** 셀러의 소속 에이전시: 진행 중 소속 계약의 소속사, 없으면 소속 등록 에이전시 */
 export function agencyOf(creator?: number | null): number | null {
   if (!creator) return null
-  const l = one("SELECT agency FROM agency_links WHERE creator=? AND status='연결' ORDER BY id DESC LIMIT 1", creator)
+  const l = one("SELECT agency FROM agency_links WHERE creator=? AND status='연결' AND date('now','+9 hours') BETWEEN starts AND expires ORDER BY id DESC LIMIT 1", creator)
   if (l) return l.agency
   return one('SELECT agency FROM users WHERE id=?', creator)?.agency ?? null
 }

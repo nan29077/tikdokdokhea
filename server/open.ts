@@ -5,7 +5,7 @@
 // 광고 코드: 브랜드가 수락된 제휴 영상의 광고 승인 코드(TikTok Spark Ads 코드)를 요청하면 크리에이터가 코드와 만료일을 붙여 넣고,
 //   브랜드가 사용 시작 또는 반려로 확인합니다. 만료 3일 전에는 양쪽에 알림을 남깁니다.
 import { z } from 'zod'
-import { db, one, rows, run } from './db.ts'
+import { column, db, one, rows, run, transaction } from './db.ts'
 import { check } from './commerce.ts'
 import { formats, sampleRules } from './partner.ts'
 import { notify, notifyMany } from './notify.ts'
@@ -13,24 +13,24 @@ import type { Row } from '../web/src/catalog.ts'
 
 export const approvals = ['자동 승인', '검토 후 승인'] as const
 export const adDays = [7, 30, 60, 365] as const
-const column = (table: string, name: string, type: string) => {
-  if (!one(`SELECT 1 FROM pragma_table_info('${table}') WHERE name=?`, name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`)
-}
-column('campaigns', 'origin', "TEXT DEFAULT ''")
-db.exec(`CREATE TABLE IF NOT EXISTS open_offers(product INTEGER PRIMARY KEY REFERENCES products ON DELETE CASCADE,rate REAL NOT NULL,starts TEXT,ends TEXT,approval TEXT DEFAULT '자동 승인',min_followers INTEGER DEFAULT 0,format TEXT DEFAULT '영상+LIVE',sample_rule TEXT DEFAULT '무료 샘플',note TEXT DEFAULT '',status TEXT DEFAULT '모집 중',by INTEGER REFERENCES users,created TEXT DEFAULT CURRENT_TIMESTAMP,updated TEXT DEFAULT CURRENT_TIMESTAMP);
+transaction(() => {
+  column('campaigns', 'origin', "TEXT DEFAULT ''")
+  db.exec(`CREATE TABLE IF NOT EXISTS open_offers(product INTEGER PRIMARY KEY REFERENCES products ON DELETE CASCADE,rate REAL NOT NULL,starts TEXT,ends TEXT,approval TEXT DEFAULT '자동 승인',min_followers INTEGER DEFAULT 0,format TEXT DEFAULT '영상+LIVE',sample_rule TEXT DEFAULT '무료 샘플',note TEXT DEFAULT '',status TEXT DEFAULT '모집 중',by INTEGER REFERENCES users,created TEXT DEFAULT CURRENT_TIMESTAMP,updated TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS open_applications(id INTEGER PRIMARY KEY,product INTEGER NOT NULL REFERENCES products ON DELETE CASCADE,creator INTEGER NOT NULL REFERENCES users,by INTEGER REFERENCES users,note TEXT DEFAULT '',status TEXT DEFAULT '대기',reply TEXT DEFAULT '',campaign INTEGER REFERENCES campaigns ON DELETE SET NULL,created TEXT DEFAULT CURRENT_TIMESTAMP,decided TEXT);
 CREATE UNIQUE INDEX IF NOT EXISTS open_pending ON open_applications(product,creator) WHERE status='대기';
 CREATE TABLE IF NOT EXISTS ad_codes(id INTEGER PRIMARY KEY,campaign INTEGER NOT NULL REFERENCES campaigns ON DELETE CASCADE,by INTEGER REFERENCES users,days INTEGER DEFAULT 30,note TEXT DEFAULT '',post TEXT DEFAULT '',code TEXT DEFAULT '',expires TEXT,status TEXT DEFAULT '요청',reply TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP,submitted TEXT,decided TEXT);`)
+})
 
 function valid(test: unknown, msg = '입력값을 확인해 주세요.'): asserts test {
   check(test, msg, 400)
 }
 const id = z.coerce.number().int().positive().max(1e9)
 const maybe = z.string().trim().max(500).default('')
-const optionalDate = z.union([z.literal(''), z.string().regex(/^\d{4}-\d\d-\d\d$/)]).default('')
+const optionalDate = z.union([z.literal(''), z.iso.date()]).default('')
 const today = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)
 const plusDays = (n: number) => new Date(Date.now() + 9 * 3600000 + n * 86400000).toISOString().slice(0, 10)
-const eligible = "p.status='승인' AND EXISTS(SELECT 1 FROM current_skus s WHERE s.product=p.id AND s.stock>0)"
+const eligible = `p.status='승인' AND EXISTS(SELECT 1 FROM users WHERE id=p.brand AND role='brand')
+  AND EXISTS(SELECT 1 FROM current_skus s WHERE s.product=p.id AND s.stock>0)`
 /** 에이전시가 관리하는 크리에이터: 소속 등록 + 소속 계약 연결 */
 const teamOf = (agency: number) =>
   rows(
@@ -41,6 +41,7 @@ const teamOf = (agency: number) =>
 /** 지금 신청을 받는 오픈 제휴인지(모집 중 + 기간 안 + 상품 승인·재고) */
 export function offerOpen(o: Row | undefined) {
   if (!o || o.status !== '모집 중') return false
+  if (o.starts && o.starts > today()) return false
   if (o.ends && o.ends < today()) return false
   return !!one(`SELECT 1 FROM products p WHERE p.id=? AND ${eligible}`, o.product)
 }
@@ -69,7 +70,7 @@ export function openData(u: Row) {
     creator = u.role === 'creator'
   const team = agency ? teamOf(u.id) : creator ? [u.id] : []
   const list = rows(
-    `SELECT o.*,p.name,p.image,p.brand,p.category,p.pricing,p.fixed_fee,b.name brandName,(SELECT min(price) FROM current_skus WHERE product=p.id) price,
+    `SELECT o.*,p.name,p.image,p.brand,p.category,p.pricing,p.fixed_fee,b.name brandName,(SELECT min(price) FROM current_skus WHERE product=p.id AND stock>0) price,
       (SELECT count(*) FROM campaigns WHERE product=p.id AND origin='오픈 제휴') joined,
       (SELECT count(*) FROM open_applications WHERE product=p.id AND status='대기') waiting
      FROM open_offers o JOIN products p ON p.id=o.product JOIN users b ON b.id=p.brand
@@ -90,9 +91,10 @@ export function openData(u: Row) {
     `SELECT a.*,p.name,p.brand,c.name person,c.agency,t.handle,t.followers,o.approval,o.min_followers,r.name requester
      FROM open_applications a JOIN products p ON p.id=a.product JOIN users c ON c.id=a.creator LEFT JOIN users r ON r.id=a.by
      LEFT JOIN tiktok_accounts t ON t.uid=a.creator LEFT JOIN open_offers o ON o.product=a.product
-     WHERE ${admin ? '1' : brand ? 'p.brand=?' : '1'} ORDER BY (a.status='대기') DESC,a.id DESC LIMIT 1000`,
-    ...(brand ? [u.id] : []),
-  ).filter((a) => admin || brand || team.includes(a.creator))
+     WHERE ${admin ? '1' : brand ? 'p.brand=?' : `a.creator IN (${team.map(() => '?').join(',') || 'NULL'})`}
+     ORDER BY (a.status='대기') DESC,a.id DESC LIMIT 1000`,
+    ...(admin ? [] : brand ? [u.id] : team),
+  )
   return {
     openOffers: list,
     openApps: apps,
@@ -103,13 +105,18 @@ export function openData(u: Row) {
   }
 }
 
+// 목록과 상태 변경에 동일한 제휴 기간·계정 조건을 적용한다.
+const adEligible = `c.accepted=1 AND c.closed=0 AND (c.starts IS NULL OR c.starts<=date('now','+9 hours'))
+  AND (coalesce(c.ends,'')='' OR c.ends>=date('now','+9 hours'))
+  AND EXISTS(SELECT 1 FROM users WHERE id=c.creator AND role='creator')
+  AND EXISTS(SELECT 1 FROM users WHERE id=p.brand AND role='brand')`
 function adData(u: Row) {
   const admin = u.role === 'admin',
     brand = u.role === 'brand',
     agency = u.role === 'agency'
   const scope = admin ? '1' : brand ? 'p.brand=? AND c.tap IS NULL' : agency ? 'c.creator IN (SELECT id FROM users WHERE agency=?)' : 'c.creator=?'
   const codes = rows(
-    `SELECT a.*,c.creator,c.product,p.name productName,p.brand,b.name brandName,u.name creatorName,r.name requester
+    `SELECT a.*,c.creator,c.product,c.tap,(${adEligible}) eligible,p.name productName,p.brand,b.name brandName,u.name creatorName,r.name requester
      FROM ad_codes a JOIN campaigns c ON c.id=a.campaign JOIN products p ON p.id=c.product JOIN users b ON b.id=p.brand JOIN users u ON u.id=c.creator LEFT JOIN users r ON r.id=a.by
      WHERE ${scope} ORDER BY a.id DESC`,
     ...(admin ? [] : [u.id]),
@@ -120,24 +127,16 @@ function adData(u: Row) {
     // 만료 3일 전부터 크리에이터와 브랜드에게 한 번씩 알립니다.
     if (live && !expired && left != null && left <= 3) {
       const vars = { 상품: a.productName, 만료일: a.expires }
-      notifyMany([a.creator, a.brand], 'ad_expiring', vars, `ad-exp-${a.id}-${a.expires}`)
+      notifyMany([a.creator, a.tap ? null : a.brand], 'ad_expiring', vars, `ad-exp-${a.id}-${a.expires}`)
     }
     return { ...a, status: expired ? '만료' : a.status, left }
   })
   // 광고 코드를 요청할 수 있는 제휴: 수락된 제휴(브랜드는 지정·오픈 제휴만)
-  const adCampaigns =
-    admin || brand
-      ? rows(
-          `SELECT c.id,p.name,u.name person FROM campaigns c JOIN products p ON p.id=c.product JOIN users u ON u.id=c.creator
-           WHERE c.accepted=1 AND c.closed=0 AND (c.ends IS NULL OR c.ends>=?) AND ${admin ? '1' : 'p.brand=? AND c.tap IS NULL'} ORDER BY c.id DESC`,
-          today(),
-          ...(brand ? [u.id] : []),
-        )
-      : rows(
-          `SELECT c.id,p.name,u.name person FROM campaigns c JOIN products p ON p.id=c.product JOIN users u ON u.id=c.creator
-           WHERE c.accepted=1 AND c.closed=0 AND ${agency ? 'c.creator IN (SELECT id FROM users WHERE agency=?)' : 'c.creator=?'} ORDER BY c.id DESC`,
-          u.id,
-        )
+  const adCampaigns = rows(
+    `SELECT c.id,p.name,u.name person FROM campaigns c JOIN products p ON p.id=c.product JOIN users u ON u.id=c.creator
+     WHERE ${adEligible} AND ${scope} ORDER BY c.id DESC`,
+    ...(admin ? [] : [u.id]),
+  )
   return { adCodes: codes, adCampaigns }
 }
 
@@ -235,7 +234,8 @@ export function openChange(u: Row, action: string, b: Row): Row | undefined {
       let cid: number | null = null
       if (ok) {
         const o = one('SELECT * FROM open_offers WHERE product=?', a.product)
-        valid(o, '오픈 제휴 조건이 없습니다. 조건을 다시 열어 주세요.')
+        valid(o && offerOpen(o), '모집 기간과 상품 승인 상태, 재고를 확인해 주세요.')
+        valid(one("SELECT 1 FROM users WHERE id=? AND role='creator'", a.creator), '현재 활동하는 크리에이터가 아닙니다.')
         cid = makeCampaign(o, a.creator)
       }
       run('UPDATE open_applications SET status=?,reply=?,campaign=?,decided=CURRENT_TIMESTAMP WHERE id=?', ok ? '승인' : '거절', reply, cid, a.id)
@@ -245,9 +245,9 @@ export function openChange(u: Row, action: string, b: Row): Row | undefined {
     // ---- 광고 코드 ----
     case 'adRequest': {
       check(admin || brand)
-      const c = one('SELECT c.*,p.brand,p.name FROM campaigns c JOIN products p ON p.id=c.product WHERE c.id=?', id.parse(b.campaign))
+      const c = one(`SELECT c.*,p.brand,p.name,(${adEligible}) eligible FROM campaigns c JOIN products p ON p.id=c.product WHERE c.id=?`, id.parse(b.campaign))
       check(c && (admin || (c.brand === u.id && !c.tap)))
-      valid(c.accepted && !c.closed, '수락된 진행 중 제휴에만 광고 코드를 요청할 수 있습니다.')
+      valid(c.eligible, '수락된 진행 중 제휴에만 광고 코드를 요청할 수 있습니다.')
       const days = z.coerce.number().refine((d) => (adDays as readonly number[]).includes(d), '광고 기간을 골라 주세요.').parse(b.days)
       const post = maybe.parse(b.post)
       valid(!post || /^https:\/\/(www\.|m\.|vt\.|vm\.)?tiktok\.com\//.test(post), 'TikTok 영상 주소를 입력해 주세요.')
@@ -260,10 +260,11 @@ export function openChange(u: Row, action: string, b: Row): Row | undefined {
     case 'adSubmit': {
       // 요청에 답하거나(id), 요청 없이 먼저 보낼 수 있습니다(campaign).
       const a = b.id ? one('SELECT * FROM ad_codes WHERE id=?', id.parse(b.id)) : null
-      const c = one('SELECT c.*,p.brand,p.name FROM campaigns c JOIN products p ON p.id=c.product WHERE c.id=?', a ? a.campaign : id.parse(b.campaign))
+      if (b.id) check(a)
+      const c = one(`SELECT c.*,p.brand,p.name,(${adEligible}) eligible FROM campaigns c JOIN products p ON p.id=c.product WHERE c.id=?`, a ? a.campaign : id.parse(b.campaign))
       check(c && manages(c.creator))
+      valid(c.eligible, '수락된 진행 중 제휴를 선택해 주세요.')
       if (a) valid(['요청', '반려'].includes(a.status), '지금은 코드를 보낼 수 없는 상태입니다.')
-      else valid(c.accepted && !c.closed, '수락된 진행 중 제휴를 선택해 주세요.')
       const code = z
         .string()
         .trim()
@@ -272,22 +273,23 @@ export function openChange(u: Row, action: string, b: Row): Row | undefined {
         .refine((s) => !/\s/.test(s), '코드에 공백이 들어갔어요. TikTok에서 복사한 코드를 그대로 붙여 넣어 주세요.')
         .parse(b.code)
       const post = z.string().trim().regex(/^https:\/\/(www\.|m\.|vt\.|vm\.)?tiktok\.com\//, '광고에 쓸 TikTok 영상 주소를 입력해 주세요.').parse(b.post || a?.post || '')
-      const expires = z.string().regex(/^\d{4}-\d\d-\d\d$/, '코드 만료일을 입력해 주세요.').parse(b.expires)
+      const expires = z.iso.date('코드 만료일을 확인해 주세요.').parse(b.expires)
       valid(expires >= today(), '만료일이 이미 지났습니다.')
       valid(expires <= plusDays(366), '만료일은 1년 이내로 입력해 주세요.')
       const aid = a
-        ? (run("UPDATE ad_codes SET code=?,post=?,expires=?,status='제출',submitted=CURRENT_TIMESTAMP WHERE id=?", code, post, expires, a.id), a.id)
+        ? (run("UPDATE ad_codes SET code=?,post=?,expires=?,status='제출',reply='',decided=NULL,submitted=CURRENT_TIMESTAMP WHERE id=?", code, post, expires, a.id), a.id)
         : run("INSERT INTO ad_codes(campaign,by,days,post,code,expires,status,submitted) VALUES(?,?,0,?,?,?,'제출',CURRENT_TIMESTAMP)", c.id, u.id, post, code, expires)
       const person = one('SELECT name FROM users WHERE id=?', c.creator)?.name
-      notify(c.brand, 'ad_submit', { 셀러: person, 상품: c.name, 만료일: expires })
+      if (!c.tap) notify(c.brand, 'ad_submit', { 셀러: person, 상품: c.name, 만료일: expires })
       return { ok: true, id: aid }
     }
     case 'adDecide': {
-      const a = one('SELECT a.*,c.creator,c.tap,p.brand,p.name FROM ad_codes a JOIN campaigns c ON c.id=a.campaign JOIN products p ON p.id=c.product WHERE a.id=?', id.parse(b.id))
+      const a = one(`SELECT a.*,c.creator,c.tap,p.brand,p.name,(${adEligible}) eligible FROM ad_codes a JOIN campaigns c ON c.id=a.campaign JOIN products p ON p.id=c.product WHERE a.id=?`, id.parse(b.id))
       check(a && (admin || (brand && a.brand === u.id && !a.tap)))
       const next = z.enum(['사용 중', '반려', '종료', '취소']).parse(b.status)
       const from: Record<string, string[]> = { '사용 중': ['제출'], 반려: ['제출'], 종료: ['제출', '사용 중'], 취소: ['요청', '반려'] }
       valid(from[next].includes(a.status), '지금 단계에서 할 수 있는 처리가 아닙니다.')
+      if (next === '사용 중') valid(a.eligible && a.expires >= today(), '진행 중인 제휴와 광고 코드 만료일을 확인해 주세요.')
       const reply = maybe.parse(b.reply)
       if (next === '반려') valid(reply, '반려 사유를 적어 주세요.')
       run('UPDATE ad_codes SET status=?,reply=?,decided=CURRENT_TIMESTAMP WHERE id=?', next, reply, a.id)

@@ -2,6 +2,7 @@ import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
+import { waitForServer } from './waitForServer.ts'
 const root = 'http://127.0.0.1:13098'
 const folder = 'tmp/browser-' + Date.now()
 mkdirSync(folder, { recursive: true })
@@ -19,15 +20,7 @@ const child = spawn(process.execPath, ['server/index.ts', '--dev'], {
 })
 let browser
 try {
-  for (let i = 0; i < 100; i++) {
-    if (
-      await fetch(root + '/api/public')
-        .then((r) => r.ok)
-        .catch(() => false)
-    )
-      break
-    await new Promise((r) => setTimeout(r, 150))
-  }
+  await waitForServer(child, root)
   browser = await chromium.launch({ channel: 'chrome', headless: true })
   const errors = []
   const page = await browser.newPage({
@@ -139,6 +132,16 @@ try {
     await brandPhoto.evaluate((img) => img.decode())
     assert.equal(await brandPhoto.getAttribute('src'), expected)
   }
+  await page.setViewportSize({ width: 320, height: 690 })
+  await goto('/signup', '.typeTabs')
+  await widthCheck()
+  assert.ok(await page.locator('.typeTabs button').last().evaluate((el) => el.getBoundingClientRect().right <= innerWidth))
+  await goto('/v1', '.slides')
+  await button('메뉴').click()
+  await locator('.dropdown').waitFor()
+  await page.keyboard.press('Escape')
+  await locator('.dropdown').waitFor({ state: 'hidden' })
+  assert.equal(await button('메뉴').getAttribute('aria-expanded'), 'false')
   for (const mobile of [false, true]) {
     await page.setViewportSize(mobile ? { width: 360, height: 800 } : { width: 1440, height: 900 })
     await goto('/', '.slides')
@@ -508,6 +511,7 @@ try {
       }
       await locator('aside nav .chosen[href="' + hash + '"]').waitFor({ state: 'attached' })
       await widthCheck()
+      assert.ok(await locator('.heading h1').evaluate((el) => el.scrollWidth <= el.clientWidth + 1), name + hash)
     }
     if (name !== '최고 관리자') await post('action/publish', {}, 403)
     {
@@ -559,6 +563,51 @@ try {
   const dashboard = async () => await (await page.request.get(root + '/api/dashboard')).json()
   const data = await dashboard()
   assert.equal(data.requests.length, 8)
+  // 통신 장애가 계정 만료로 오인되거나 저장을 다시 시도하게 하지 않는다.
+  const offlineOnce = () => page.route(root + '/api/dashboard', (route) =>
+    route.fulfill({ status: 503, json: { error: '일시적 장애' } }), { times: 1 })
+  await goto('/v1', '.slides')
+  await offlineOnce()
+  await goto('/dashboard#products', '.pending [role=alert]')
+  await button('다시 불러오기').click()
+  await button('상품 제안').click()
+  const picker = (name) => page.locator(`dialog .picker:has([name="${name}"]) .pickerButton`)
+  await picker('pricing').click()
+  await page.getByRole('option', { name: '커미션형', exact: true }).waitFor()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await locator('dialog input[name=fixed_fee]').waitFor()
+  assert.ok(await locator('dialog input[name=fixed_fee]').evaluate((el) => el.required && el.step !== '0.01'))
+  await picker('pricing').click()
+  await page.getByRole('option', { name: '커미션형', exact: true }).click()
+  assert.equal(await page.locator('dialog input[name=fixed_fee]').count(), 0)
+  await page.fill('dialog [name=name]', '재조회 검증 상품')
+  await page.fill('dialog [name=info]', '커미션형 상품 등록')
+  await offlineOnce()
+  await button('확인').click()
+  await locator('.syncError').waitFor()
+  assert.equal(await page.locator('dialog').count(), 0)
+  await button('다시 불러오기').click()
+  await page.locator('.record').filter({ hasText: '재조회 검증 상품' }).waitFor()
+  await page.getByLabel('목록 검색').fill('결과가 없는 검색어')
+  await button('검색 조건 초기화').click()
+  assert.equal(await page.locator('.record').filter({ hasText: '재조회 검증 상품' }).count(), 1)
+  await page.setViewportSize({ width: 320, height: 690 })
+  await button('대시보드 메뉴').click()
+  await locator('aside.open').waitFor()
+  await page.route(root + '/api/logout', (route) => route.abort(), { times: 1 })
+  await button('로그아웃').click()
+  await page.locator('dialog .boxMessage').filter({ hasText: '로그아웃하지 못했습니다' }).waitFor()
+  await button('확인').click()
+  await page.keyboard.press('Escape')
+  await locator('aside.open').waitFor({ state: 'detached' })
+  await goto('/dashboard#links', '.records')
+  await button('소속 계약 요청').click()
+  for (const key of ['fee', 'live_fee'])
+    assert.ok(await page.locator(`dialog [name=${key}]`).evaluate((el) => !el.required))
+  await close()
+  await widthCheck()
+  console.log('retry, filters, mobile menu and conditional fields passed')
   // 승인된 TAP 상품의 연결 제휴가 지정 제휴 목록에 중복 노출되지 않는지 확인한다.
   await post('action/tapCampaign', { name: '브라우저 캠페인', share: 60, status: '모집' })
   const campaign = (await dashboard()).tap[0].id

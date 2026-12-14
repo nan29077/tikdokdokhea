@@ -98,7 +98,7 @@ app.get('/api/dashboard', (req, res) => {
         live.suggestedLink = 'https://www.tiktok.com/@' + profile.handle + '/live'
     }
   }
-  res.json(u.role === 'admin' ? { ...data, mediaOrigins } : data)
+  res.json({ ...data, viewer: { id: u.id, role: u.role }, ...(u.role === 'admin' ? { mediaOrigins } : {}) })
 })
 app.post('/api/apply', rateLimit({ windowMs: 60000, limit: dev ? 80 : 6 }), (req, res) => {
   const text = z.string().trim().min(1).max(200)
@@ -227,10 +227,19 @@ app.get(/^\/thumb\/(img|uploads)\/([\w-]+\.webp)$/, async (req, res) => {
 })
 app.use('/uploads', express.static(folder + '/uploads', { fallthrough: false }))
 const handle: ErrorRequestHandler = (err, req, res, next) => {
-  if (err instanceof z.ZodError)
-    return res
-      .status(400)
-      .json({ error: '입력 형식과 필수 항목을 확인해 주세요. ' + err.issues[0].path.join('.') })
+  if (err instanceof z.ZodError) {
+    const issue = err.issues[0]
+    const field = String(issue.path.at(-1) || '')
+    const labels: Record<string, string> = {
+      email: '이메일', password: '비밀번호', name: '이름', contact: '연락처', handle: '틱톡 계정',
+      link: '링크', qty: '수량', rate: '수수료율', price: '판매가', stock: '재고', cost: '공급가',
+      starts: '시작일', ends: '종료일', expires: '만료일', content: '콘텐츠 주소', title: '제목',
+    }
+    return res.status(400).json({ error: /[가-힣]/.test(issue.message)
+      ? issue.message
+      : labels[field] ? labels[field] + ' 입력값을 확인해 주세요.' : '입력 형식과 필수 항목을 확인해 주세요.' })
+  }
+  if (err.status === 413) return res.status(413).json({ error: '파일이 너무 큽니다. 파일 크기를 줄인 후 다시 시도해 주세요.' })
   if (typeof err.code === 'number') return res.status(err.code).json({ error: err.message })
   if (err.errcode === 2067) return res.status(409).json({ error: '이미 등록된 정보입니다.' })
   // 다른 기록이 참조하는 행을 지우려 할 때(외래 키)

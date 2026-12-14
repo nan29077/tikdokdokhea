@@ -24,6 +24,8 @@ run(`INSERT INTO requests(kind,uid,claim,contact,detail,status) VALUES('creator'
 
 test('브랜드는 상품을 제공할 때 정산 방식 3가지 중 하나를 고르고, 제휴는 그 방식을 이어받는다', () => {
   assert.throws(() => act(brand, 'product', { name: '고정비 상품', info: '설명', pricing: '고정비형' }), /고정비/)
+  for (const fixed_fee of [-500, '1.5', '1e3', '잘못된 금액 100원'])
+    assert.throws(() => act(brand, 'product', { name: '고정비 상품', info: '설명', pricing: '고정비형', fixed_fee }), /고정비/)
   act(brand, 'product', { name: '고정비 상품', info: '설명', pricing: '고정비+커미션형', fixed_fee: 300000, category: '뷰티', external: 'FX-1' })
   const p = one("SELECT * FROM products WHERE name='고정비 상품'")!
   assert.equal(p.pricing, '고정비+커미션형')

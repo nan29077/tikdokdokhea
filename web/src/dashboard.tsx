@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Menu,
   X,
@@ -46,7 +46,7 @@ import {
   Bell,
   BellRing,
 } from 'lucide-react'
-import { api, avatar, labels, Logo, Modal, money, thumbnail } from './shared'
+import { api, ApiError, avatar, labels, Logo, logout, Modal, money, thumbnail } from './shared'
 import { type PublicData, type Row, roles, statuses } from './catalog'
 import { Editor, ImageField } from './editor'
 import { SupportDesk } from './SupportDesk'
@@ -219,7 +219,10 @@ function DashboardMenu({ role, page, tasks, item }: {
       <div className="menuTools">
         <label><Search size={16} /><input aria-label={role==='admin'?'관리 메뉴 검색':'메뉴 검색'} placeholder="메뉴·기능 검색" value={query}
           onChange={(e) => search(e.target.value)} onKeyDown={(e) => {
-            if (e.key === 'Escape') search('')
+            if (e.key === 'Escape' && query) {
+              e.stopPropagation()
+              search('')
+            }
           }} /></label>
         {query ? <button aria-label="검색 지우기" onClick={() => search('')}><X size={18} /></button> :
           <button aria-label={allFolded ? '메뉴 모두 펼치기' : '메뉴 모두 접기'} title={allFolded ? '모두 펼치기' : '모두 접기'}
@@ -283,12 +286,18 @@ function DialogForm({
   const [img, set] = useState(task.base.image || ''),
     [busy, wait] = useState(false),
     [err, error] = useState('')
+  const [choices, choose] = useState<Row>(() =>
+    Object.fromEntries(task.fields.map(([key, , , value]) => [key, value ?? task.base[key]])),
+  )
+  const missing = task.fields.find(([, , type]) => Array.isArray(type) && !type.length)
+  const business = task.action === 'taxProfile' && choices.kind !== '개인'
   return (
     <Modal title={task.name} close={close}>
       <form
         className="stack"
         onSubmit={async (e) => {
           e.preventDefault()
+          if (busy || missing) return
           const data: Row = Object.fromEntries(new FormData(e.currentTarget))
           for (const [k, , t] of task.fields) {
             if (t === 'checkbox') data[k] = !!data[k]
@@ -299,7 +308,7 @@ function DialogForm({
             await submit({ ...task.base, ...data })
             close()
           } catch (e) {
-            error(String(e))
+            error(e instanceof Error ? e.message : String(e))
           } finally {
             wait(false)
           }
@@ -308,7 +317,11 @@ function DialogForm({
         {task.action==='onAir'&&task.base.status==='방송 중'&&<p>실제 방송을 시작한 뒤 링크를 확인하거나 공유 주소를 입력해 주세요. 확인을 누르면 메인에 방송 중으로 표시됩니다.</p>}
         {task.fields.map(([k, n, t = 'text', v]) => {
           const value = v ?? task.base[k] ?? ''
-          const optional = n.includes('선택')
+          const requiredForBusiness = business && ['biz_no', 'rep', 'address', 'email'].includes(k)
+          const conditional = requiredForBusiness || (k === 'auth_expires' && choices.auth_status === '활성') ||
+            (k === 'content' && task.action === 'sample' && choices.status === '콘텐츠 제출')
+          const optional = !conditional && n.includes('선택')
+          if (k === 'fixed_fee' && choices.pricing === '커미션형') return null
           return t === 'image' ? (
             <ImageField key={k} value={img} label={n} onChange={set} />
           ) : Array.isArray(t) ? (
@@ -319,13 +332,14 @@ function DialogForm({
                 required={!t.some(option=>Array.isArray(option) && option[0]==='')}
                 label={n}
                 options={t}
+                onChange={(next) => choose((prev) => ({ ...prev, [k]: next }))}
                 defaultValue={value === '' ? undefined : value}
                 placeholder="먼저 연결할 자료를 등록하세요"
               />
             </div>
           ) : (
             <label key={k} className={t === 'checkbox' ? 'check' : ''}>
-              {n}
+              {conditional ? n.split(' (')[0] + ' (필수)' : n}
               {t === 'checkbox' ? (
                 <input name={k} type={t} defaultChecked={!!value} />
               ) : (
@@ -333,8 +347,8 @@ function DialogForm({
                   type={t}
                   required={!optional}
                   name={k}
-                  min={t === 'number' ? 0 : undefined}
-                  step={/rate|fee/.test(k) ? 0.01 : undefined}
+                  min={t === 'number' ? (k === 'fixed_fee' || k === 'qty' ? 1 : 0) : undefined}
+                  step={k !== 'fixed_fee' && /rate|fee/.test(k) ? 0.01 : undefined}
                   defaultValue={value}
                 />
               )}
@@ -343,8 +357,9 @@ function DialogForm({
         })}
         {!task.fields.length && <p>{task.name} 작업을 진행하시겠어요?</p>}
         {err && <p role="alert">{err}</p>}
-        <button className="btn primary" disabled={busy}>
-          확인
+        {missing && <p role="alert">{missing[1]} 항목에서 선택할 자료가 없습니다. 먼저 관련 자료를 등록해 주세요.</p>}
+        <button className="btn primary" disabled={busy || !!missing}>
+          {busy ? '처리 중…' : '확인'}
         </button>
       </form>
     </Modal>
@@ -364,10 +379,15 @@ function List({
   const [q, search] = useState(''),
     [n, count] = useState(10),
     [filter, choose] = useState('')
-  const filtered = data.filter(
-    (r) => (!filter || r[tag] === filter) && JSON.stringify(r).toLowerCase().includes(q.toLowerCase()),
-  )
   const opts = [...new Set(data.map((r) => r[tag]).filter(Boolean))]
+  const active = opts.includes(filter) ? filter : ''
+  useEffect(() => {
+    if (filter && !active) choose('')
+  }, [filter, active])
+  const term = q.trim().toLowerCase()
+  const filtered = data.filter(
+    (r) => (!active || r[tag] === active) && (!term || JSON.stringify(r).toLowerCase().includes(term)),
+  )
   return (
     <div className="records">
       <div className="toolbar">
@@ -375,19 +395,20 @@ function List({
         <input
           placeholder="목록 검색"
           aria-label="목록 검색"
+          type="search"
           value={q}
-          onChange={(e) => search(e.target.value)}
+          onChange={(e) => { search(e.target.value); count(10) }}
         />
         {!!opts.length && (
           <Picker
             className="compact listFilter"
             label="필터"
-            value={filter}
-            onChange={choose}
+            value={active}
+            onChange={(v) => { choose(v); count(10) }}
             options={[['', '전체'], ...opts.map((o): [string, string] => [o, (roles as Row)[o] || o])]}
           />
         )}
-        <small>{filtered.length}건</small>
+        <small aria-live="polite">{filtered.length}건</small>
       </div>
       {filtered.slice(0, n).map((r) => (
         <details className="record" key={r.id}>
@@ -398,7 +419,12 @@ function List({
           <div className="recordBody">{details ? details(r) : '상세 정보 없음'}</div>
         </details>
       ))}
-      {!filtered.length && <p className="noData">표시할 내역이 없습니다.</p>}
+      {!filtered.length && (term || active ? (
+        <div className="noData">
+          <p>검색 조건에 맞는 내역이 없습니다.</p>
+          <button onClick={() => { search(''); choose(''); count(10) }}>검색 조건 초기화</button>
+        </div>
+      ) : <p className="noData">표시할 내역이 없습니다.</p>)}
       {filtered.length > n && <button onClick={() => count(n + 10)}>더 보기</button>}
     </div>
   )
@@ -562,6 +588,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
     creator = role === 'creator',
     agency = role === 'agency'
   const [snapshot, set] = useState<Row>(),
+    [failed, setFailed] = useState(false),
     [mobile, show] = useState(false),
     [task, ask] = useState<Task>(),
     [message, notify] = useState(''),
@@ -578,6 +605,42 @@ export default function Dashboard({ d }: { d: PublicData }) {
   const focus = admin && page !== 'operations' && accountId ? snapshot?.people.find((p:Row)=>p.id===accountId && accountRoles.includes(p.role) && !p.left_at) : undefined
   const data: Row | undefined = snapshot && focus ? scopeAccount(snapshot, focus) : snapshot
   const selectedMenu = useRef<HTMLAnchorElement>(null)
+  const menuButton = useRef<HTMLButtonElement>(null)
+  const latest = useRef(0)
+  const refresh = useCallback(async () => {
+    const request = ++latest.current
+    try {
+      const result = await api('dashboard')
+      if (request !== latest.current) return
+      if (result.viewer && (result.viewer.id !== u.id || result.viewer.role !== role)) {
+        location.reload()
+        return
+      }
+      set(result)
+      setFailed(false)
+    } catch (e) {
+      if (request !== latest.current) return
+      if (e instanceof ApiError && [401, 403].includes(e.status)) location.replace('/login')
+      else setFailed(true)
+    }
+  }, [u.id, role])
+  useEffect(() => {
+    if (!mobile) return
+    const desktop = matchMedia('(min-width: 941px)')
+    const dismiss = () => show(false)
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') dismiss()
+    }
+    const button = menuButton.current
+    selectedMenu.current?.focus({ preventScroll: true })
+    desktop.addEventListener('change', dismiss)
+    document.addEventListener('keydown', escape)
+    return () => {
+      desktop.removeEventListener('change', dismiss)
+      document.removeEventListener('keydown', escape)
+      button?.focus({ preventScroll: true })
+    }
+  }, [mobile])
   useEffect(() => {
     if (mobile || window.matchMedia('(min-width: 941px)').matches) {
       const frame = requestAnimationFrame(() => selectedMenu.current?.scrollIntoView({ block: 'nearest' }))
@@ -586,24 +649,33 @@ export default function Dashboard({ d }: { d: PublicData }) {
   }, [mobile, page, !!data])
   useEffect(() => {
     const change = (event: HashChangeEvent) => {
-      if (current() === 'home' || (admin && new URL(event.oldURL).hash === '#ask'))
-        api('dashboard').then(set).catch(() => location.assign('/login'))
+      if (['home', 'notices'].includes(current()) || (admin && new URL(event.oldURL).hash === '#ask'))
+        void refresh()
+      ask(undefined)
       go(current())
       show(false)
       window.scrollTo(0, 0)
     }
     addEventListener('hashchange', change)
-    api('dashboard')
-      .then(set)
-      .catch(() => location.assign('/login'))
-    return () => removeEventListener('hashchange', change)
-  }, [])
+    void refresh()
+    return () => {
+      latest.current++
+      removeEventListener('hashchange', change)
+    }
+  }, [refresh])
   useEffect(() => {
     if (!message) return
     const timer = setTimeout(() => notify(''), 3800)
     return () => clearTimeout(timer)
   }, [message])
-  if (!data) return null
+  if (!data) return failed ? (
+    <main className="pending">
+      <Logo />
+      <h2>대시보드를 불러오지 못했습니다</h2>
+      <p role="alert">연결을 확인한 뒤 다시 시도해 주세요.</p>
+      <button className="btn primary" onClick={() => { setFailed(false); void refresh() }}>다시 불러오기</button>
+    </main>
+  ) : null
   const { items, products, skus, campaigns, lives, people, invites } = data as Record<string, Row[]>
   const run = async (a: string, b: Row) => {
     if (a === 'order' && b.pick) [b.campaign, b.sku] = String(b.pick).split(':')
@@ -613,7 +685,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
       location.reload()
       return
     }
-    set(await api('dashboard'))
+    await refresh()
     notify(result.duplicate ? '이미 등록된 주문입니다.' : '저장했습니다.')
   }
   const save = async (a: string, b: Row) => {
@@ -643,14 +715,14 @@ export default function Dashboard({ d }: { d: PublicData }) {
     List,
     userOptions,
     notify,
-    refresh: async () => set(await api('dashboard')),
+    refresh,
   }
   // 일회용 링크(비밀번호 재설정·계정 전달)를 만들고 복사·카카오톡 공유 창을 띄웁니다.
   const makeLink = async (a: string, b: Row, title: string, note: string) => {
     try {
       const r = await api('action/' + a, b)
       share({ title, url: location.origin + r.path, note })
-      set(await api('dashboard'))
+      await refresh()
     } catch (e) {
       notify(String((e as Error).message || e))
     }
@@ -845,7 +917,9 @@ export default function Dashboard({ d }: { d: PublicData }) {
                 ext,
                 ['stock', '재고', 'number'],
                 // 새 옵션의 판매 수수료율은 수수료 관리의 기본 판매 커미션율(브랜드 개별 지정 우선)로 채웁니다.
-                ...terms.map((f): Field => (f[0] === 'rate' ? [f[0], f[1], f[2], data.feeMine?.product_rate?.value ?? ''] : f)),
+                ...terms.map((f): Field => (f[0] === 'rate' ? [f[0], f[1], f[2],
+                  data.feeAdmin?.people.find((p: Row) => p.id === x.brand)?.fees.product_rate?.value ??
+                  data.feeMine?.product_rate?.value ?? ''] : f)),
               ])}
               {action('지정 제휴 제안', 'offer', { id: x.id }, [
                 ['creator', '크리에이터', userOptions('creator')],
@@ -1134,7 +1208,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
                   <span>{x.person}</span>
                   <Badge s={x.status} />
                   <span>
-                    {x.tapName ? 'TAP · ' + x.tapName : '지정 제휴'} · {x.pricing === '고정비형' ? '고정비형' : x.rate != null ? x.rate + '%' : '옵션 수수료'} · Shop {x.confirmed ? '확인' : '대기'}
+                    {x.tapName ? 'TAP · ' + x.tapName : x.origin || '지정 제휴'} · {x.pricing === '고정비형' ? '고정비형' : x.rate != null ? x.rate + '%' : '옵션 수수료'} · Shop {x.confirmed ? '확인' : '대기'}
                   </span>
                 </>
               )}
@@ -1152,7 +1226,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
                       ...pricingFields(x),
                       ['closed', '제휴 종료', 'checkbox'],
                     ])}
-                  {creator && !x.accepted && action('제안 수락', 'accept', { campaign: x.id })}
+                  {creator && !x.accepted && x.stage !== '종료' && action('제안 수락', 'accept', { campaign: x.id })}
                   {admin &&
                     action(x.confirmed ? 'Shop 확인 취소' : 'Shop 수동 확인', 'confirm', {
                       id: x.id,
@@ -1203,11 +1277,12 @@ export default function Dashboard({ d }: { d: PublicData }) {
                       제출 콘텐츠 <a href={x.content} target="_blank" rel="noreferrer">{x.content}</a>
                     </p>
                   )}
-                  <div className="rowActions">
+                  {x.stage === '종료' ? <p>종료된 제휴입니다.</p> : <div className="rowActions">
                     {admin &&
-                      action('샘플 단계 변경', 'sample', { campaign: x.id, status: x.sample, tracking: x.tracking || '' }, [
+                      action('샘플 단계 변경', 'sample', { campaign: x.id, status: x.sample, tracking: x.tracking || '', content: x.content || '' }, [
                         ['status', '샘플 단계', ['준비', '신청', '승인', '발송', '수령', '콘텐츠 제출', '반려'], x.sample],
                         ['tracking', '운송장 번호 (선택)'],
+                        ['content', 'TikTok 영상 주소 (선택, 콘텐츠 제출 시 필수)', 'url'],
                       ])}
                     {brand && x.sample==='승인' && x.sample_rule!=='샘플 없음' && x.stage!=='종료' && action('샘플 발송 기록','shipSample',{campaign:x.id},[['tracking','운송장 번호']])}
                     {!admin && !brand && ['준비', '반려'].includes(x.sample) && x.sample_rule !== '샘플 없음' && action('샘플 신청', 'sample', { campaign: x.id, status: '신청' })}
@@ -1219,7 +1294,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
                       action('교육 진행 기록', 'training', { campaign: x.id, sample: x.sample, lesson: x.lesson }, [
                         ['lesson', '진행 상태', ['교육 전', '교육 중', '교육 완료', '리허설 완료'], x.lesson],
                       ])}
-                  </div>
+                  </div>}
                   {brand && <BriefBlock {...kit} x={x}/>}
                 </>
               )}
@@ -1244,7 +1319,9 @@ export default function Dashboard({ d }: { d: PublicData }) {
                 {lives.filter(x=>x.visible&&['방송 예정','방송 중'].includes(x.status)).map(x=><article key={x.id}>
                 <img loading="lazy" decoding="async" src={thumbnail(x.image || '/img/hero-m.webp')} alt="" />
                 <div><strong>{x.title}</strong><p>{x.person} · {x.status}{x.hasStream?' · HLS 준비됨':''}{x.test?' · 시연':''}</p></div>
-                <div className="goLive">{action(x.status==='방송 중'?'링크 변경':'LIVE 링크 입력','onAir',{id:x.id,status:'방송 중',link:x.link || x.suggestedLink || ''},[['link',x.hasStream?'TikTok LIVE 공유 링크 (선택)':'TikTok LIVE 공유 링크','url']])}
+                <div className="goLive">{campaigns.some(c => c.id === x.campaign && c.stage === '진행')
+                  ? action(x.status==='방송 중'?'링크 변경':'LIVE 링크 입력','onAir',{id:x.id,status:'방송 중',link:x.link || x.suggestedLink || ''},[['link',x.hasStream?'TikTok LIVE 공유 링크 (선택)':'TikTok LIVE 공유 링크','url']])
+                  : <span>제휴 기간을 확인해 주세요</span>}
                 {x.status==='방송 중'&&action('방송 종료','onAir',{id:x.id,status:'종료'})}</div>
                 </article>)}
               </div>
@@ -1442,20 +1519,15 @@ export default function Dashboard({ d }: { d: PublicData }) {
             <Home size={17} />
             메인으로
           </a>
-          <button
-            onClick={async () => {
-              await api('logout', {})
-              location.assign('/')
-            }}
-          >
+          <button onClick={logout}>
             <LogOut size={17} />
             로그아웃
           </button>
         </div>
       </aside>
-      <div className="workspace">
+      <div className="workspace" inert={mobile}>
         <div className="heading">
-          <button aria-controls="dashboard-menu" aria-expanded={mobile} aria-label="대시보드 메뉴" onClick={() => show(!mobile)}>
+          <button ref={menuButton} aria-controls="dashboard-menu" aria-expanded={mobile} aria-label="대시보드 메뉴" onClick={() => show(!mobile)}>
             <Menu />
           </button>
           <h1>{pageName(page, role)}</h1>
@@ -1464,9 +1536,13 @@ export default function Dashboard({ d }: { d: PublicData }) {
             {data?.unread > 0 && <span>{data.unread > 99 ? '99+' : data.unread}</span>}
           </a>
           <mark>
-            {d.demo ? '시연' : '수동'} · {(roles as Row)[role]}
+            {d.demo ? '시연' : '수동'}<span className="roleName"> · {(roles as Row)[role]}</span>
           </mark>
         </div>
+        {failed && <div className="syncError" role="alert">
+          <span>최신 정보를 불러오지 못해 이전 내역을 표시하고 있습니다.</span>
+          <button onClick={refresh}>다시 불러오기</button>
+        </div>}
         <div key={route} className="area">
           {focus && <div className="orderScope focusBar">
             <a href={accountHref(focus.id)}>{focus.name} #{focus.id} · 계정 현황</a>
@@ -1492,7 +1568,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
             done={async (r) => {
               add(false)
               share({ title: '계정 전달 링크', url: location.origin + r.path, note: '크리에이터에게 보내 주세요. 7일 동안 한 번 쓸 수 있습니다.' })
-              set(await api('dashboard'))
+              await refresh()
             }}
           />
         </Modal>

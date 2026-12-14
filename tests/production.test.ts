@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { waitForServer } from './waitForServer.ts'
 test('production isolates data and disables demo', async () => {
   const origin = 'http://127.0.0.1:13099'
   const child = spawn(process.execPath, ['server/index.ts'], {
@@ -17,15 +18,7 @@ test('production isolates data and disables demo', async () => {
     stdio: 'inherit',
   })
   try {
-    for (let i = 0; i < 80; i++) {
-      if (
-        await fetch(origin + '/api/public')
-          .then((r) => r.ok)
-          .catch(() => false)
-      )
-        break
-      await new Promise((r) => setTimeout(r, 150))
-    }
+    await waitForServer(child, origin)
     const get = async (p: string) => fetch(origin + '/api/' + p)
     const send = async (path: string, body: object, source = origin) =>
       fetch(origin + '/api/' + path, {

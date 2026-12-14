@@ -39,7 +39,7 @@ export function Shops({ u, data, action, List, userOptions }: Kit) {
   const shopFields = (s: Row): Field[] => [
     ['name', '상점명'],
     ['external', 'TikTok Shop 상점 ID (선택)'],
-    ['brand', '브랜드', userOptions('brand'), s.brand ?? ''],
+    ['brand', '브랜드', [['', '브랜드 미지정'], ...userOptions('brand')], s.brand ?? ''],
     ['region', '판매 지역', ['KR', 'US', 'SEA', 'JP', '기타'], s.region || 'KR'],
     ['auth_status', '위임 상태', ['대기', '활성', '만료', '취소'], s.auth_status || '대기'],
     ['auth_expires', '위임 만료일 (활성일 때 필수, 최대 1년, 선택)', 'date', s.auth_expires || ''],
@@ -361,17 +361,28 @@ export function Imports({ data, refresh, notify }: Kit) {
           <input
             type="file"
             accept=".csv,text/csv"
+            disabled={busy}
             onChange={async (e) => {
               const f = e.target.files?.[0]
               e.target.value = ''
+              if (!f) return
               show(undefined)
-              if (f) pick({ name: f.name, csv: await f.text() })
+              pick(undefined)
+              wait(true)
+              try {
+                pick({ name: f.name, csv: await f.text() })
+              } catch {
+                notify('파일을 읽을 수 없습니다. CSV 파일을 다시 선택해 주세요.')
+              } finally {
+                wait(false)
+              }
             }}
           />
         </label>
         <p className="hint">
           필요한 열: 주문번호, SKU ID(또는 상품 ID), 크리에이터 아이디. 선택 열: 수량, 상태, 수수료. 영문 내보내기 열 이름(Order ID, SKU ID, Creator
-          Username, Quantity, Order Status, Actual Commission)도 읽습니다.
+          Username, Quantity, Order Status, Actual Commission)도 읽습니다. 옵션이 여러 개라면 상품 ID와 SKU ID를 함께 입력하세요.
+          예상 수수료는 확정 금액에 반영하지 않습니다.
         </p>
         <div className="rowActions">
           <button className="btn" disabled={!file || busy} onClick={() => send(false)}>
@@ -401,7 +412,7 @@ export function Imports({ data, refresh, notify }: Kit) {
                     <td>{r.line}</td>
                     <td>{r.order}</td>
                     <td>
-                      <Badge s={r.result === '건너뜀' ? '반려' : r.result === '추가' ? '승인' : r.result} />
+                      <Badge s={r.result} />
                     </td>
                     <td>{r.result === '건너뜀' ? r.note : r.result === '추가' || r.result === '갱신' ? r.note : ''}</td>
                   </tr>

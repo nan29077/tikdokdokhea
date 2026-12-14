@@ -13,12 +13,15 @@ export function Sheet({ title, close, children }: { title: string; close: () => 
   useEffect(() => {
     const d = ref.current
     d?.showModal()
+    const option = d?.querySelector<HTMLElement>('[aria-selected="true"]') ?? d?.querySelector<HTMLElement>('[role="option"]')
+    option?.focus()
     return () => d?.close()
   }, [])
   return (
     <dialog
       ref={ref}
       className="sheet"
+      aria-label={title}
       onCancel={(e) => {
         e.preventDefault()
         close()
@@ -76,7 +79,7 @@ export function Picker({
         <input
           className="pickerValue"
           name={name}
-          value={current}
+          value={chosen ? current : ''}
           required={required}
           onChange={() => {}}
           tabIndex={-1}
@@ -87,6 +90,7 @@ export function Picker({
         type="button"
         className="pickerButton"
         aria-haspopup="dialog"
+        aria-expanded={open}
         aria-label={label + ' · ' + (chosen ? chosen[1] : placeholder)}
         disabled={!list.length}
         onClick={() => setOpen(true)}
@@ -96,7 +100,14 @@ export function Picker({
       </button>
       {open && (
         <Sheet title={label} close={() => setOpen(false)}>
-          <div className="options" role="listbox" aria-label={label}>
+          <div className="options" role="listbox" aria-label={label} onKeyDown={(e) => {
+            const options = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]'))
+            const current = options.indexOf(e.target as HTMLButtonElement)
+            const next = { ArrowDown: current + 1, ArrowUp: current - 1, Home: 0, End: options.length - 1 }[e.key]
+            if (typeof next !== 'number') return
+            e.preventDefault()
+            options[Math.max(0, Math.min(next, options.length - 1))]?.focus()
+          }}>
             {list.map(([v, l]) => (
               <button
                 type="button"
@@ -134,6 +145,7 @@ export function Chips({
 }) {
   const [picked, setPicked] = useState<string[]>([])
   const [extra, setExtra] = useState('')
+  const [invalid, setInvalid] = useState(false)
   const all = [...options, other]
   const toggle = (o: string) =>
     setPicked((p) => (multiple ? (p.includes(o) ? p.filter((x) => x !== o) : [...p, o]) : [o]))
@@ -143,7 +155,16 @@ export function Chips({
     .join(', ')
   return (
     <div className="chips" role="group" aria-label={label}>
-      <input className="pickerValue" name={name} value={value} required={required} onChange={() => {}} tabIndex={-1} aria-hidden="true" />
+      <input className="pickerValue" name={name} value={value} required={required} onChange={() => {}}
+        tabIndex={-1} aria-label={label} onInvalid={(e) => {
+          e.preventDefault()
+          setInvalid(true)
+          const form = e.currentTarget.form
+          if (form?.querySelector(':invalid') === e.currentTarget) {
+            e.currentTarget.parentElement?.querySelector('button')?.focus()
+          }
+        }} />
+      {invalid && !value && <small role="alert">{label} 항목을 선택해 주세요.</small>}
       {all.map((o) => (
         <button type="button" key={o} aria-pressed={picked.includes(o)} onClick={() => toggle(o)}>
           {o}
@@ -155,6 +176,7 @@ export function Chips({
           aria-label={label + ' 직접 입력'}
           placeholder="직접 입력해 주세요"
           maxLength={60}
+          pattern=".*\S.*"
           required
           value={extra}
           onChange={(e) => setExtra(e.target.value)}

@@ -49,6 +49,13 @@ test('관리자 통합 현황은 동명이인·역할별 목록을 계정 번호
   assert.equal(salesSummary(dashboard(brand).items, 0, Date.now()).supply, 45000)
   assert.equal(salesSummary(dashboard(seller).items, 0, Date.now()).net, 9120)
 })
+test('소속 변경 후에도 고정비 내역은 청구 당시 에이전시에만 보인다', () => {
+  const id = run('INSERT INTO charges(campaign,brand,amount,mgmt_agency) VALUES(1,4,10000,?)', team.id)
+  for (const owner of [agency, team]) {
+    assert.equal(dashboard(owner).charges.some((g) => g.id === id), owner.id === team.id)
+    assert.equal(scopeAccount(dashboard(admin), owner).charges.some((g) => g.id === id), owner.id === team.id)
+  }
+})
 test('추천 후보는 소속과 쇼룸 공개 범위만 보이며 제휴 요청은 관리자 검토 후에도 셀러 수락이 필요하다', () => {
   const p = product()
   run('UPDATE users SET visible=0 WHERE id=5')

@@ -116,8 +116,8 @@ export function Links(kit: Kit) {
     ],
     ['starts', '시작일 (선택, 비우면 오늘)', 'date'],
     ['expires', '만료일 (첫 연결 최대 2개월, 재연결 최대 1년)', 'date', plus(60)],
-    ['fee', '관리 수수료율 % (크리에이터 커미션 중, 비우면 수수료 관리 기본값)', 'number'],
-    ['live_fee', 'LIVE 전용 수수료율 % (비우면 수수료 관리 기본값)', 'number'],
+    ['fee', '관리 수수료율 % (선택, 비우면 수수료 관리 기본값)', 'number'],
+    ['live_fee', 'LIVE 전용 수수료율 % (선택, 비우면 수수료 관리 기본값)', 'number'],
     ['memo', '메모 (선택)'],
   ]
   return (

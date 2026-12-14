@@ -1,6 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { adminTasks, salesSummary } from '../web/src/adminStats.ts'
+import { adminTasks, chargeSummary, databaseDay, salesSummary } from '../web/src/adminStats.ts'
+
+test('실결제액은 취소·미입금을 제외하고 완료된 환불만 차감하며 지급일은 한국 날짜를 쓴다', () => {
+  assert.equal(databaseDay('2026-12-31 15:00:00'), '2027-01-01')
+  const rows = ['결제 대기', '입금 확인 중', '취소', '결제 완료', '부분 환불', '환불 대기', '환불 완료'].map((status) => ({
+    status, total: 11000, refund: status === '환불 완료' ? 11000 : status.includes('환불') ? 5500 : 0,
+  }))
+  assert.deepEqual(chargeSummary(rows), {
+    pending: 22000, paid: 44000, refunded: 16500, refundPending: 5500, net: 27500,
+  })
+})
 
 test('관리자 판매 요약은 한국 날짜로 집계하고 취소·반품과 확정액 0원을 구분한다', () => {
   const now = Date.parse('2026-12-14T00:05:00+09:00')

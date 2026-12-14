@@ -3,7 +3,7 @@
 // 키가 없으면 앱 알림만 남기고 알림톡 상태를 '키 없음'으로 기록합니다. 키가 있으면 '발송 대기'로 쌓아 두고,
 // 대행사 계약 후 deliverKakao()에 그 대행사의 발송 API 호출만 채우면 됩니다.
 import { z } from 'zod'
-import { db, one, rows, run } from './db.ts'
+import { column, db, one, rows, run, transaction } from './db.ts'
 import type { Row } from '../web/src/catalog.ts'
 
 /** 알림 종류: [키, 이름, 기본 제목, 기본 본문, 이동할 메뉴] */
@@ -24,13 +24,16 @@ export const noticeKinds = [
 export type NoticeKind = (typeof noticeKinds)[number][0]
 const kindKeys = noticeKinds.map((k) => k[0]) as [NoticeKind, ...NoticeKind[]]
 
-db.exec(`CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY,uid INTEGER NOT NULL REFERENCES users,kind TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,link TEXT DEFAULT '',dedupe TEXT,read INTEGER DEFAULT 0,kakao TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP);
+transaction(() => {
+  db.exec(`CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY,uid INTEGER NOT NULL REFERENCES users,kind TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,link TEXT DEFAULT '',dedupe TEXT,read INTEGER DEFAULT 0,kakao TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE UNIQUE INDEX IF NOT EXISTS notices_dedupe ON notices(uid,dedupe) WHERE dedupe IS NOT NULL;
 CREATE INDEX IF NOT EXISTS notices_uid ON notices(uid,read);
 CREATE TABLE IF NOT EXISTS notice_templates(kind TEXT PRIMARY KEY,title TEXT NOT NULL,body TEXT NOT NULL,enabled INTEGER DEFAULT 1,kakao INTEGER DEFAULT 0,template_code TEXT DEFAULT '',updated TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS notice_prefs(uid INTEGER PRIMARY KEY REFERENCES users,phone TEXT DEFAULT '',kakao INTEGER DEFAULT 0,agreed TEXT,updated TEXT DEFAULT CURRENT_TIMESTAMP);`)
-for (const [kind, , title, body] of noticeKinds)
-  run('INSERT OR IGNORE INTO notice_templates(kind,title,body) VALUES(?,?,?)', kind, title, body)
+  column('notices', 'cleared', 'INTEGER DEFAULT 0')
+  for (const [kind, , title, body] of noticeKinds)
+    run('INSERT OR IGNORE INTO notice_templates(kind,title,body) VALUES(?,?,?)', kind, title, body)
+})
 
 const alimtalk = {
   key: process.env.ALIMTALK_API_KEY || '',
@@ -95,7 +98,7 @@ export function noticeData(u: Row) {
   const admin = u.role === 'admin'
   const pref = one('SELECT phone,kakao,agreed FROM notice_prefs WHERE uid=?', u.id)
   return {
-    notices: rows('SELECT id,kind,title,body,link,read,kakao,created FROM notices WHERE uid=? ORDER BY id DESC LIMIT 200', u.id),
+    notices: rows('SELECT id,kind,title,body,link,read,kakao,created FROM notices WHERE uid=? AND cleared=0 ORDER BY read,id DESC LIMIT 200', u.id),
     unread: one('SELECT count(*) n FROM notices WHERE uid=? AND read=0', u.id)?.n || 0,
     noticePref: { phone: pref?.phone || '', kakao: !!pref?.kakao, agreed: pref?.agreed || '' },
     noticeSetup: admin
@@ -123,7 +126,9 @@ export function noticeChange(u: Row, action: string, b: Row): Row | undefined {
       return { ok: true }
     }
     case 'noticeClear':
-      run('DELETE FROM notices WHERE uid=? AND read=1', u.id)
+      // 반복 확인하는 만료·정보 요청 알림은 지워도 같은 날 다시 생성되지 않도록 키만 남긴다.
+      run('DELETE FROM notices WHERE uid=? AND read=1 AND dedupe IS NULL', u.id)
+      run("UPDATE notices SET cleared=1,title='',body='' WHERE uid=? AND read=1 AND cleared=0", u.id)
       return { ok: true }
     case 'noticePref': {
       const p = phone.parse(String(b.phone ?? ''))

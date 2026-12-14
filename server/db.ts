@@ -28,8 +28,14 @@ export function transaction<T>(fn: () => T) {
 export function account(name: string, role = 'guest') {
   return run('INSERT INTO users(name,role,avatar) VALUES(?,?,?)', name, role, randomInt(1, 51))
 }
-db.exec(`PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=4000;
-CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,name TEXT,role TEXT,agency INTEGER REFERENCES users,avatar INTEGER,custom TEXT,bio TEXT DEFAULT '',visible INTEGER DEFAULT 0);
+// 스키마에 정의한 상수만 사용한다. 같은 모듈의 변경은 한 트랜잭션에서 함께 적용한다.
+export function column(table: string, name: string, type: string) {
+  if (!one('SELECT 1 FROM pragma_table_info(?) WHERE name=?', table, name))
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`)
+}
+db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=4000; PRAGMA journal_mode=WAL;')
+transaction(() => {
+  db.exec(`CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,name TEXT,role TEXT,agency INTEGER REFERENCES users,avatar INTEGER,custom TEXT,bio TEXT DEFAULT '',visible INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,uid INTEGER REFERENCES users,expires INTEGER);
 CREATE TABLE IF NOT EXISTS identities(provider TEXT,subject TEXT,uid INTEGER REFERENCES users,secret TEXT,expires INTEGER,scope TEXT,updated TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(provider,subject),UNIQUE(provider,uid));
 CREATE TABLE IF NOT EXISTS oauth(state TEXT PRIMARY KEY,provider TEXT,uid INTEGER,expires INTEGER);
@@ -53,18 +59,18 @@ CREATE TABLE IF NOT EXISTS sync(id INTEGER PRIMARY KEY,status TEXT,updated TEXT 
 CREATE TABLE IF NOT EXISTS tiktok_accounts(uid INTEGER PRIMARY KEY REFERENCES users,handle TEXT UNIQUE,name TEXT DEFAULT '',verified INTEGER DEFAULT 0,synced TEXT,updated TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS tiktok_clips(id INTEGER PRIMARY KEY,uid INTEGER REFERENCES users,post TEXT,title TEXT DEFAULT '',cover TEXT DEFAULT '',created TEXT,source TEXT,visible INTEGER DEFAULT 1,UNIQUE(uid,post));
 CREATE VIEW IF NOT EXISTS current_skus AS SELECT s.*,t.id term,t.price,t.cost,t.rate FROM skus s JOIN terms t ON t.id=(SELECT max(id) FROM terms WHERE sku=s.id);`)
-// MCN·에이전시 추천 코드. 기존 DB에는 열을 추가하고 시연 MCN에 기본 코드를 줍니다.
-if (!one("SELECT 1 FROM pragma_table_info('users') WHERE name='code'")) {
-  db.exec('ALTER TABLE users ADD COLUMN code TEXT')
-  if (demo) run("UPDATE users SET code='BRICKS' WHERE id=2 AND role='agency'")
-}
-db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_code ON users(code)')
-// 이메일 회원가입: 이메일은 소문자로 저장하고 비밀번호는 scrypt 해시만 보관합니다.
-if (!one("SELECT 1 FROM pragma_table_info('users') WHERE name='email'")) {
-  db.exec('ALTER TABLE users ADD COLUMN email TEXT')
-  db.exec('ALTER TABLE users ADD COLUMN password TEXT')
-}
-db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email)')
+  // MCN·에이전시 추천 코드. 기존 DB에는 열을 추가하고 시연 MCN에 기본 코드를 줍니다.
+  if (!one("SELECT 1 FROM pragma_table_info('users') WHERE name='code'")) {
+    db.exec('ALTER TABLE users ADD COLUMN code TEXT')
+    if (demo) run("UPDATE users SET code='BRICKS' WHERE id=2 AND role='agency'")
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_code ON users(code)')
+  // 이메일 회원가입: 이메일은 소문자로 저장하고 비밀번호는 scrypt 해시만 보관합니다.
+  column('users', 'email', 'TEXT')
+  column('users', 'password', 'TEXT')
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email)')
+})
+
 // 헷갈리는 글자(0·O·1·I)를 뺀 6자리 추천 코드
 export function newCode() {
   for (;;) {

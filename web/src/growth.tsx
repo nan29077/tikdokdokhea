@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Copy, CreditCard, MessageSquareText, Sparkles, Trophy } from 'lucide-react'
 import { api, avatar, Modal, money } from './shared'
+import { chargeSummary } from './adminStats'
 import { Badge, type Kit } from './partner'
 import type { PublicData, Row } from './catalog'
 
@@ -254,6 +255,7 @@ export function Billing({ u, data, action, List, notify }: Kit) {
   }
   const reasons = admin ? ['브랜드 취소', '크리에이터 노쇼', '크리에이터 사정 취소', '운영 사정 취소'] : ['브랜드 취소']
   const total = (k: string) => charges.reduce((s, g) => s + (g[k] || 0), 0)
+  const summary = chargeSummary(charges)
   return (
     <>
       <p className="hint">
@@ -273,10 +275,11 @@ export function Billing({ u, data, action, List, notify }: Kit) {
         </ul>
       </details>
       <div className="feeTotals">
-        <span>고정비 {money(total('amount'))}</span>
-        <span>부가세 {money(total('vat'))}</span>
-        <span>결제 금액 {money(total('total'))}</span>
-        <span>환불 {money(total('refund'))}</span>
+        <span>결제 대기·확인 중 {money(summary.pending)}</span>
+        <span>누적 결제 {money(summary.paid)}</span>
+        <span>환불 완료 {money(summary.refunded)}</span>
+        {summary.refundPending > 0 && <span>환불 대기 {money(summary.refundPending)}</span>}
+        <span>실결제액 (부가세 포함) {money(summary.net)}</span>
         {!brand && <span>셀러브릭스 {money(charges.reduce((s, g) => s + (['결제 완료', '부분 환불'].includes(g.status) ? g.platform : 0), 0))}</span>}
         {!brand && <span>소속사 몫 {money(total('agencyShare'))}</span>}
         {!brand && <span>크리에이터 몫 {money(total('creatorShare'))}</span>}

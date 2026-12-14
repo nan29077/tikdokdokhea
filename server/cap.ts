@@ -7,7 +7,7 @@
 // TikTok의 연결 요청은 API로 보낼 수 없어 Partner Center에서 직접 보내고, 여기에는 TikTok 쪽 상태만 기록합니다.
 // 한국 조건이 발표되면 CAP 상수만 바꾸면 됩니다.
 import { z } from 'zod'
-import { db, one, rows, run, transaction } from './db.ts'
+import { column, db, one, rows, run, transaction } from './db.ts'
 import { check } from './commerce.ts'
 import { normalizeHandle } from './tiktok.ts'
 import { fee as feeOf } from './fees.ts'
@@ -29,28 +29,27 @@ export const violationKinds = ['상품 정보', '지식재산권', '라이브 �
 export const channels = ['영상', 'LIVE', '쇼케이스'] as const
 const open = "('요청','승인 대기','연결')"
 
-db.exec(`CREATE TABLE IF NOT EXISTS agency_links(id INTEGER PRIMARY KEY,agency INTEGER REFERENCES users,creator INTEGER REFERENCES users,starts TEXT,expires TEXT,fee REAL,live_fee REAL,status TEXT DEFAULT '요청',tiktok TEXT DEFAULT '미요청',renewal INTEGER DEFAULT 0,by INTEGER REFERENCES users,memo TEXT DEFAULT '',requested TEXT,responded TEXT,ended TEXT,end_reason TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP);
+transaction(() => {
+  db.exec(`CREATE TABLE IF NOT EXISTS agency_links(id INTEGER PRIMARY KEY,agency INTEGER REFERENCES users,creator INTEGER REFERENCES users,starts TEXT,expires TEXT,fee REAL,live_fee REAL,status TEXT DEFAULT '요청',tiktok TEXT DEFAULT '미요청',renewal INTEGER DEFAULT 0,by INTEGER REFERENCES users,memo TEXT DEFAULT '',requested TEXT,responded TEXT,ended TEXT,end_reason TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS agency_link_changes(id INTEGER PRIMARY KEY,link INTEGER REFERENCES agency_links,kind TEXT,fee REAL,live_fee REAL,expires TEXT,base TEXT,status TEXT DEFAULT '대기',by INTEGER REFERENCES users,requested TEXT,responded TEXT);
 CREATE TABLE IF NOT EXISTS agency_payouts(id INTEGER PRIMARY KEY,agency INTEGER REFERENCES users,creator INTEGER REFERENCES users,month TEXT,amount INTEGER,method TEXT DEFAULT '',by INTEGER REFERENCES users,created TEXT DEFAULT CURRENT_TIMESTAMP,UNIQUE(agency,creator,month));
 CREATE TABLE IF NOT EXISTS cap_settlements(id INTEGER PRIMARY KEY,agency INTEGER REFERENCES users,creator INTEGER REFERENCES users,order_ext TEXT,month TEXT,base INTEGER,amount INTEGER,created TEXT DEFAULT CURRENT_TIMESTAMP,UNIQUE(creator,order_ext));
 CREATE TABLE IF NOT EXISTS creator_leads(id INTEGER PRIMARY KEY,owner INTEGER REFERENCES users,handle TEXT,name TEXT DEFAULT '',contact TEXT DEFAULT '',followers INTEGER,category TEXT DEFAULT '',stage TEXT DEFAULT '후보',memo TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP,updated TEXT DEFAULT CURRENT_TIMESTAMP,UNIQUE(owner,handle));
 CREATE TABLE IF NOT EXISTS violations(id INTEGER PRIMARY KEY,creator INTEGER REFERENCES users,agency INTEGER REFERENCES users,at TEXT,kind TEXT,detail TEXT,action TEXT DEFAULT '',retrain INTEGER DEFAULT 0,status TEXT DEFAULT '처리 중',by INTEGER REFERENCES users,created TEXT DEFAULT CURRENT_TIMESTAMP);`)
-// 소속 해제: 크리에이터 신청 → 최고 관리자 승인. 최고 관리자는 바로 해제할 수도 있습니다.
-db.exec(`CREATE TABLE IF NOT EXISTS agency_leaves(id INTEGER PRIMARY KEY,creator INTEGER REFERENCES users,agency INTEGER REFERENCES users,reason TEXT DEFAULT '',status TEXT DEFAULT '해제 신청',reply TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP,decided TEXT,by INTEGER REFERENCES users)`)
-const column = (table: string, name: string, type: string) => {
-  if (!one(`SELECT 1 FROM pragma_table_info('${table}') WHERE name=?`, name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`)
-}
-// 판매 항목마다 콘텐츠 유형과 그때의 소속 계약·관리 수수료율을 남깁니다. 나중에 수수료율을 바꿔도 지난 주문은 그대로입니다.
-column('items', 'channel', "TEXT DEFAULT ''")
-column('items', 'link', 'INTEGER')
-column('items', 'mgmt_rate', 'REAL')
-// 관리 수수료를 받는 소속사(소속 계약 또는 소속 등록 에이전시)와 셀러브릭스 커미션 중개 수수료율
-column('items', 'mgmt_agency', 'INTEGER')
-column('items', 'platform_rate', 'REAL')
-run('UPDATE items SET mgmt_agency=(SELECT agency FROM agency_links WHERE id=items.link) WHERE link IS NOT NULL AND mgmt_agency IS NULL')
-// 관리 수수료 정산: 에이전시 수령 확인과 이의 제기
-column('agency_payouts', 'received', 'TEXT')
-column('agency_payouts', 'dispute', "TEXT DEFAULT ''")
+  // 소속 해제: 크리에이터 신청 → 최고 관리자 승인. 최고 관리자는 바로 해제할 수도 있습니다.
+  db.exec(`CREATE TABLE IF NOT EXISTS agency_leaves(id INTEGER PRIMARY KEY,creator INTEGER REFERENCES users,agency INTEGER REFERENCES users,reason TEXT DEFAULT '',status TEXT DEFAULT '해제 신청',reply TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP,decided TEXT,by INTEGER REFERENCES users)`)
+  // 판매 항목마다 콘텐츠 유형과 그때의 소속 계약·관리 수수료율을 남깁니다. 나중에 수수료율을 바꿔도 지난 주문은 그대로입니다.
+  column('items', 'channel', "TEXT DEFAULT ''")
+  column('items', 'link', 'INTEGER')
+  column('items', 'mgmt_rate', 'REAL')
+  // 관리 수수료를 받는 소속사(소속 계약 또는 소속 등록 에이전시)와 셀러브릭스 커미션 중개 수수료율
+  column('items', 'mgmt_agency', 'INTEGER')
+  column('items', 'platform_rate', 'REAL')
+  run('UPDATE items SET mgmt_agency=(SELECT agency FROM agency_links WHERE id=items.link) WHERE link IS NOT NULL AND mgmt_agency IS NULL')
+  // 관리 수수료 정산: 에이전시 수령 확인과 이의 제기
+  column('agency_payouts', 'received', 'TEXT')
+  column('agency_payouts', 'dispute', "TEXT DEFAULT ''")
+})
 
 function valid(test: unknown, msg = '입력값을 확인해 주세요.'): asserts test {
   check(test, msg, 400)

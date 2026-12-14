@@ -101,6 +101,9 @@
   }
   .dropdown {
     display: grid;
+    max-height: calc(100dvh - 82px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     position: absolute;
     top: 90%;
     right: 4vw;

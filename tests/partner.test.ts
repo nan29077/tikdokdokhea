@@ -8,7 +8,7 @@ process.env.DATA_DIR = mkdtempSync('tmp/partner-')
 process.argv.push('--dev')
 process.env.NODE_ENV = 'test'
 process.env.DEMO = 'true'
-const { transaction, one, account } = await import('../server/db.ts')
+const { transaction, one, account, run } = await import('../server/db.ts')
 const { change, dashboard } = await import('../server/commerce.ts')
 const { importOrders } = await import('../server/partner.ts')
 const user = (id: number) => one('SELECT * FROM users WHERE id=?', id)!
@@ -24,6 +24,8 @@ test('샵 위임은 최고 관리자만 바꾸고, 브랜드는 자기 샵과 �
   const shop = one("SELECT id FROM shops WHERE external='TTS-ROSY'")!
   assert.throws(() => act(brand, 'shopAuth', { id: shop.id, name: 'x', auth_status: '활성' }), /권한/)
   assert.throws(() => act(admin, 'shopAuth', { id: shop.id, name: '로지랩 공식몰', brand: 4, auth_status: '활성' }), /만료일/)
+  for (const auth_expires of ['2000-01-01', '2099-12-31'])
+    assert.throws(() => act(admin, 'shopAuth', { id: shop.id, name: '로지랩 공식몰', brand: 4, auth_status: '활성', auth_expires }), /만료일/)
   const soon = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10)
   act(admin, 'shopAuth', { id: shop.id, name: '로지랩 공식몰', brand: 4, region: 'KR', auth_status: '활성', auth_expires: soon, external: 'TTS-ROSY' })
   act(admin, 'contract', { brand: 4, title: '운영 대행', scope: '상품 등록, LIVE', fee_type: '매출 비율', fee: 10, status: '진행' })
@@ -64,7 +66,7 @@ test('샘플: 크리에이터는 신청·수령·콘텐츠 제출, 승인·발�
 
 test('TAP 캠페인: 브랜드 상품 심사, 에이전시는 소속만 참여, 승인되면 제휴로 이어지고 브랜드는 크리에이터를 보지 않는다', () => {
   act(admin, 'tapCampaign', { name: '겨울 뷰티 캠페인', share: 50, status: '모집' })
-  const tap = one("SELECT id FROM tap_campaigns WHERE name='겨울 뷰티 캠페인'")!
+  const tap = one("SELECT * FROM tap_campaigns WHERE name='겨울 뷰티 캠페인'")!
   act(brand, 'product', { name: 'TAP 상품', info: '설명', external: 'TAP-1' })
   const p = dashboard(brand).products.find((x) => x.name === 'TAP 상품')!
   assert.throws(() => act(brand, 'tapProduct', { campaign: tap.id, product: p.id, rate: 20 }), /승인/)
@@ -83,6 +85,11 @@ test('TAP 캠페인: 브랜드 상품 심사, 에이전시는 소속만 참여, 
   assert.equal(dashboard(brand).tapCreators.length, 0)
   assert.ok(!dashboard(brand).campaigns.some((x) => x.tap === tap.id))
   assert.ok(dashboard(admin).campaigns.some((x) => x.tap === tap.id))
+  act(admin, 'tapCampaign', { ...tap, status: '종료' })
+  assert.equal(dashboard(creator).campaigns.find((x) => x.id === c.id)?.stage, '종료')
+  assert.throws(() => act(creator, 'accept', { campaign: c.id }), /종료/)
+  act(admin, 'tapCampaign', { ...tap, status: '진행' })
+  assert.equal(dashboard(creator).campaigns.find((x) => x.id === c.id)?.stage, '제안')
   act(agency, 'tapRemoveCreator', { campaign: tap.id, creator: 3 })
   assert.equal(one('SELECT 1 FROM campaigns WHERE product=? AND creator=3', p.id), undefined)
 })
@@ -118,6 +125,46 @@ test('CSV 업로드: 미리 보기는 저장하지 않고, 반영하면 주문·
   assert.equal(dashboard(admin).items.find((i) => i.external === 'TT-9001')!.status, '반품')
   assert.ok(dashboard(admin).settlementLog!.some((l) => l.amount === -4000))
   assert.equal(dashboard(admin).imports.length, 2)
+})
+
+test('CSV가 과거 상태·중복 옵션·잘못된 수량이나 금액으로 재고와 확정액을 바꾸지 않는다', () => {
+  run("INSERT INTO tiktok_accounts(uid,handle) VALUES(5,'yunseul') ON CONFLICT(uid) DO UPDATE SET handle='yunseul'")
+  const stock = () => one('SELECT stock FROM skus WHERE id=1')!.stock
+  const before = stock()
+  const upload = (rows: string[], apply = true) => importOrders(admin,
+    ['주문번호,상품 ID,SKU ID,크리에이터,수량,상태,Estimated Commission,Actual Commission', ...rows].join('\n'),
+    '검사.csv', apply).results.map((r) => r.result)
+  const bad = [
+    '수량0,,R01,harin,0,배송 완료,,10',
+    '수량음수,,R01,harin,-3,주문,,',
+    '재고초과,,R01,harin,9999,주문,,',
+    '금액오류,,R01,harin,2,배송 완료,,정산대기',
+    '금액음수,,R01,harin,2,배송 완료,,-300',
+    '옵션불명,P-01,,harin,1,주문,,',
+    '다른상품,P-WRONG,R01,harin,1,주문,,',
+  ]
+  assert.deepEqual(upload(bad), bad.map(() => '건너뜀'))
+  assert.equal(stock(), before)
+  assert.throws(() => upload(['미완성,,R01,harin,1,주문,,"']), /따옴표/)
+  const lines = [
+    '검사주문,P-01,R01,harin,2,배송 완료,900,',
+    '검사주문,,R01,harin,,,900,"1,100"',
+    '검사주문,,R01,harin,2,배송 중,,',
+    '검사주문,,R01,harin,3,반품,,',
+    '검사주문,,R01,yunseul,2,반품,,',
+    '검사주문,,R01,harin,2,배송 완료,,999',
+  ]
+  const expected = ['추가', '갱신', '건너뜀', '건너뜀', '건너뜀', '건너뜀']
+  assert.deepEqual(upload(lines, false), expected)
+  assert.equal(stock(), before)
+  assert.deepEqual(upload(lines), expected)
+  assert.equal(stock(), before - 2)
+  const line = () => dashboard(admin).items.find((i) => i.external === '검사주문')!
+  assert.equal(line().actual, 1100)
+  assert.equal(line().status, '배송 완료')
+  assert.deepEqual(upload(['검사주문,,R01,harin,,반품,,', '검사주문,,R01,harin,,반품,,', lines[0]]), ['갱신', '변경 없음', '건너뜀'])
+  assert.equal(line().actual, null)
+  assert.equal(stock(), before)
 })
 
 test('에이전시 직접 등록: 동의 전에는 승인할 수 없고, 관리자는 어느 에이전시로든 등록할 수 있다', () => {

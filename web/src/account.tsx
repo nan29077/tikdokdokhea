@@ -117,14 +117,23 @@ export function EmailSignup({ d, done }: { d: PublicData; done: () => void }) {
   useEffect(() => {
     setState('')
     if (!email.includes('@')) return
+    const controller = new AbortController()
     const timer = setTimeout(() => {
       setState('checking')
-      fetch('/api/signup/email?email=' + encodeURIComponent(email.trim()))
-        .then((r) => r.json())
-        .then((x) => setState(!x.valid ? 'invalid' : x.available ? 'ok' : 'taken'))
-        .catch(() => setState(''))
+      fetch('/api/signup/email?email=' + encodeURIComponent(email.trim()), { signal: controller.signal })
+        .then((r) => {
+          if (!r.ok) throw Error()
+          return r.json()
+        })
+        .then((x) => {
+          if (!controller.signal.aborted) setState(!x.valid ? 'invalid' : x.available ? 'ok' : 'taken')
+        })
+        .catch(() => { if (!controller.signal.aborted) setState('') })
     }, 350)
-    return () => clearTimeout(timer)
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+    }
   }, [email])
   return (
     <form

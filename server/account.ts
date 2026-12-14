@@ -5,19 +5,19 @@
 import { z } from 'zod'
 import { rateLimit } from 'express-rate-limit'
 import type { Express } from 'express'
-import { account, db, dev, hash, one, rows, run, token, transaction } from './db.ts'
+import { account, column, db, dev, hash, one, rows, run, token, transaction } from './db.ts'
 import { check } from './commerce.ts'
 import { normalizeHandle } from './tiktok.ts'
 import { emailSchema, hashPassword, login, passwordSchema, user, verifyPassword } from './auth.ts'
 import type { Row } from '../web/src/catalog.ts'
 
-if (!one("SELECT 1 FROM pragma_table_info('users') WHERE name='agreed'")) {
-  db.exec('ALTER TABLE users ADD COLUMN agreed TEXT')
-  db.exec('ALTER TABLE users ADD COLUMN left_at TEXT')
-}
-// 일회용 링크. token에는 해시만 저장합니다. purpose: reset(비밀번호 재설정) | handover(계정 전달)
-db.exec(`CREATE TABLE IF NOT EXISTS links(token TEXT PRIMARY KEY,uid INTEGER REFERENCES users,purpose TEXT,agency INTEGER,expires INTEGER,created TEXT DEFAULT CURRENT_TIMESTAMP);
+transaction(() => {
+  column('users', 'agreed', 'TEXT')
+  column('users', 'left_at', 'TEXT')
+  // 일회용 링크. token에는 해시만 저장합니다. purpose: reset(비밀번호 재설정) | handover(계정 전달)
+  db.exec(`CREATE TABLE IF NOT EXISTS links(token TEXT PRIMARY KEY,uid INTEGER REFERENCES users,purpose TEXT,agency INTEGER,expires INTEGER,created TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE INDEX IF NOT EXISTS links_uid ON links(uid,purpose);`)
+})
 
 function valid(test: unknown, msg = '입력값을 확인해 주세요.'): asserts test {
   check(test, msg, 400)
@@ -270,13 +270,21 @@ export function accounts(app: Express) {
     else valid(req.body.confirm === '탈퇴', '확인 문구로 "탈퇴"를 입력해 주세요.')
     transaction(() => {
       run(
-        "UPDATE users SET name='탈퇴한 회원',email=NULL,password=NULL,bio='',custom=NULL,visible=0,code=NULL,agreed=NULL,role='left',left_at=CURRENT_TIMESTAMP WHERE id=?",
+        "UPDATE users SET name='탈퇴한 회원',email=NULL,password=NULL,bio='',custom=NULL,visible=0,code=NULL,agreed=NULL,agency=NULL,role='left',left_at=CURRENT_TIMESTAMP WHERE id=?",
         u.id,
       )
       run('DELETE FROM identities WHERE uid=?', u.id)
       run('DELETE FROM links WHERE uid=?', u.id)
       run('DELETE FROM tiktok_accounts WHERE uid=?', u.id)
       run('UPDATE tiktok_clips SET visible=0 WHERE uid=?', u.id)
+      run('DELETE FROM notice_prefs WHERE uid=?', u.id)
+      run("UPDATE open_applications SET status='취소',decided=CURRENT_TIMESTAMP WHERE creator=? AND status='대기'", u.id)
+      if (u.role === 'brand') {
+        run('UPDATE products SET visible=0 WHERE brand=?', u.id)
+        run("UPDATE open_offers SET status='마감' WHERE product IN (SELECT id FROM products WHERE brand=?)", u.id)
+        run("UPDATE open_applications SET status='마감',decided=CURRENT_TIMESTAMP WHERE status='대기' AND product IN (SELECT id FROM products WHERE brand=?)", u.id)
+      }
+      run("UPDATE lives SET visible=0,status=CASE WHEN status='방송 중' THEN '종료' ELSE status END WHERE campaign IN (SELECT id FROM campaigns WHERE creator=?)", u.id)
       run("UPDATE invites SET status='탈퇴' WHERE creator=? OR agency=?", u.id, u.id)
       run('UPDATE users SET agency=NULL WHERE agency=?', u.id)
       // 탈퇴한 크리에이터·소속사의 진행 중인 소속 계약과 요청도 함께 끝냅니다.

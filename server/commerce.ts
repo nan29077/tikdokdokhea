@@ -86,7 +86,7 @@ export function publicLives() {
    FROM lives l JOIN campaigns c ON l.campaign=c.id JOIN users u ON c.creator=u.id
    LEFT JOIN live_streams s ON s.live=l.id AND l.status='방송 중'
    LEFT JOIN products p ON p.id=c.product AND p.visible=1 AND p.status='승인'
-   WHERE l.visible=1 ORDER BY CASE l.status WHEN '방송 중' THEN 0 WHEN '방송 예정' THEN 1 WHEN '하이라이트' THEN 2 ELSE 3 END,
+   WHERE l.visible=1 AND u.role='creator' ORDER BY CASE l.status WHEN '방송 중' THEN 0 WHEN '방송 예정' THEN 1 WHEN '하이라이트' THEN 2 ELSE 3 END,
    l.priority, CASE WHEN l.status='방송 예정' THEN replace(l.at,'T',' ') END, l.at DESC,l.id DESC`).map(
     (row): Row => {
       if (row.stream && !permittedStream(row.stream)) row.stream = null
@@ -119,6 +119,9 @@ export function publicData(u?: Row) {
       ? (({ password, email, agreed, ...rest }) => ({
           ...rest,
           hasEmail: !!email,
+          application: u.role === 'guest'
+            ? one("SELECT kind,status FROM requests WHERE uid=? AND kind IN ('creator','brand','agency') ORDER BY id DESC LIMIT 1", u.id)
+            : undefined,
           linked: rows('SELECT provider FROM identities WHERE uid=?', u.id).map((r) => r.provider),
         }))(u)
       : null,
@@ -334,6 +337,7 @@ export function change(u: Row, action: string, b: Row) {
         .parse(b.status)
       // 에이전시가 등록한 크리에이터는 본인이 링크로 동의해야 심사할 수 있습니다.
       valid(r.status !== '동의 대기', '크리에이터 본인의 동의를 기다리는 신청입니다. 계정 전달 링크를 다시 보내 주세요.')
+      if (r.status === '승인' && status === '승인') break
       if (r.kind !== '문의' && status === '승인') {
         valid(r.uid, '신청자가 로그인으로 신청을 연결해야 합니다.')
         const person = one('SELECT role FROM users WHERE id=?', r.uid)
@@ -347,6 +351,8 @@ export function change(u: Row, action: string, b: Row) {
         if (r.kind === 'creator') registerHandle(r.uid, detail.handle)
         const referral = r.kind === 'creator' ? Number(detail.agencyId) || 0 : 0
         if (referral && one("SELECT 1 FROM users WHERE id=? AND role='agency'", referral)) {
+          const current = one('SELECT agency FROM users WHERE id=?', r.uid)?.agency
+          valid(!current || current === referral, '이미 다른 에이전시 소속인 크리에이터입니다.')
           const how = detail.via === 'agency' ? '직접 등록' : '추천 가입'
           run('UPDATE users SET agency=? WHERE id=? AND agency IS NULL', referral, r.uid)
           run(
@@ -532,10 +538,13 @@ export function change(u: Row, action: string, b: Row) {
       notify(id.parse(b.creator), 'offer', { 상품: one('SELECT name FROM products WHERE id=?', key())?.name })
       break
     }
-    case 'accept':
-      check(campaign().creator === u.id)
+    case 'accept': {
+      const c = campaign()
+      check(c.creator === u.id)
+      valid(campaignStatus(c) !== '종료', '종료된 제휴는 수락할 수 없습니다.')
       run('UPDATE campaigns SET accepted=1 WHERE id=?', b.campaign)
       break
+    }
     case 'confirm':
       needAdmin()
       run('UPDATE campaigns SET confirmed=? WHERE id=?', b.confirmed ? 1 : 0, key())
@@ -579,9 +588,10 @@ export function change(u: Row, action: string, b: Row) {
       const live = one('SELECT * FROM lives WHERE id=?', key())
       check(live)
       const c = broadcastCampaign(live.campaign)
-      valid(live.visible && c.accepted, '관리자가 공개한 제휴 방송을 선택해 주세요.')
       const status = z.enum(['방송 중', '종료']).parse(b.status)
       if (status === '방송 중') {
+        valid(live.visible && c.accepted, '관리자가 공개한 제휴 방송을 선택해 주세요.')
+        valid(campaignStatus(c) === '진행', '진행 중인 제휴만 방송을 시작할 수 있습니다.')
         valid(['방송 예정', '방송 중'].includes(live.status), '예정된 방송을 선택해 주세요.')
         const source = one('SELECT stream FROM live_streams WHERE live=?', live.id)
         const link = b.link ? liveURL(b.link) : ''
@@ -640,6 +650,7 @@ export function change(u: Row, action: string, b: Row) {
       }
       if (l.status === '방송 중') {
         needAdmin()
+        valid(campaignStatus(c) === '진행', '진행 중인 제휴만 방송을 시작할 수 있습니다.')
         const source =
           stream ??
           (b.id ? one('SELECT stream FROM live_streams WHERE live=?', key())?.stream : null)
@@ -664,9 +675,18 @@ export function change(u: Row, action: string, b: Row) {
       let liveId: number
       if (b.id) {
         liveId = key()
-        const original = one('SELECT campaign,visible FROM lives WHERE id=?', key())
+        const original = one('SELECT campaign,visible,status FROM lives WHERE id=?', key())
         check(original && (admin || !original.visible))
         broadcastCampaign(original.campaign)
+        if (original.campaign !== c.id || (l.status === '하이라이트' && original.status !== l.status)) {
+          // 결제 전에는 기존 청구를 정리하고 새 편성으로 다시 계산한다. 완료 내역은 원래 제휴에 보존한다.
+          valid(
+            !one("SELECT 1 FROM charges WHERE live=? AND status NOT IN ('결제 대기','취소','환불 완료')", liveId),
+            '결제 중이거나 결제된 방송입니다. 제휴 또는 하이라이트로 변경하기 전에 청구 내역을 확인해 주세요.',
+          )
+          run("DELETE FROM charges WHERE live=? AND status='결제 대기'", liveId)
+          run('UPDATE charges SET live=NULL WHERE live=?', liveId)
+        }
         run(
           'UPDATE lives SET campaign=?,title=?,at=?,status=?,image=?,link=?,post=?,visible=?,priority=?,test=? WHERE id=?',
           ...fields,

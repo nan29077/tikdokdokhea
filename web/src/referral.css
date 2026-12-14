@@ -157,7 +157,7 @@
 }
 .loginPanel .typeTabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: 1.1fr 0.8fr 1.3fr;
   gap: 6px;
   padding: 5px;
   margin-bottom: 8px;
@@ -184,6 +184,18 @@
   background: #fff;
   color: #d3123f;
   box-shadow: 0 2px 8px #2b25401a;
+}
+@media (max-width: 430px) {
+  .loginPanel .typeTabs {
+    gap: 2px;
+    padding: 4px;
+  }
+  .loginPanel .typeTabs button {
+    flex-direction: column;
+    padding: 8px 2px;
+    gap: 4px;
+    font-size: 13px;
+  }
 }
 .loginPanel .typeDesc {
   margin: 0 0 14px;

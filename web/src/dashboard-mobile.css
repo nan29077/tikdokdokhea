@@ -33,6 +33,21 @@
     backdrop-filter: none;
   }
 }
+@media (max-width: 460px) {
+  .dash .heading {
+    gap: 6px;
+  }
+  .dash .heading h1 {
+    font-size: clamp(16px, 5vw, 19px);
+  }
+  .dash .heading .noticeBell + mark {
+    padding: 5px 7px;
+    margin: 0;
+  }
+  .dash .heading .roleName {
+    display: none;
+  }
+}
 .dash .area .compactPreview {
   position: relative;
   isolation: isolate;
@@ -112,6 +127,7 @@
     display: none;
   }
   .dash .records .toolbar input {
+    min-width: 0;
     min-height: 44px;
     border-radius: 12px;
   }
@@ -137,7 +153,7 @@
     box-shadow: 0 8px 24px #4b2fa014;
   }
   .dash .record summary {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) fit-content(60%);
     gap: 6px 12px;
     align-items: center;
     padding: 14px 24px 14px 0;
@@ -150,6 +166,10 @@
   }
   .dash .record summary > strong:first-child {
     font-size: 15px;
+  }
+  .dash .record summary > :not(svg) {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   /* 상태 배지가 있는 카드(소속 계약·샵 위임 등)는 긴 날짜·기간 줄을 한 줄 전체로 둡니다. */
   .dash .record summary:has(> .badge) > :nth-child(4):not(svg) {

@@ -100,6 +100,10 @@ test('광고 코드: 브랜드 요청 → 크리에이터 제출 → 브랜드 �
   dashboard(harin)
   dashboard(harin)
   assert.equal(rows("SELECT * FROM notices WHERE uid=3 AND kind='ad_expiring'").length, 1)
+  const expiring = one("SELECT id FROM notices WHERE uid=3 AND kind='ad_expiring'")!
+  act(harin, 'noticeRead', { id: expiring.id })
+  act(harin, 'noticeClear', {})
+  assert.ok(!dashboard(harin).notices.some((n) => n.kind === 'ad_expiring'), '삭제한 만료 알림이 조회 직후 되살아나지 않는다')
   assert.ok(one("SELECT 1 FROM notices WHERE uid=4 AND kind='ad_expiring'"))
   assert.throws(() => act(harin, 'adDecide', { id, status: '사용 중' }), /권한/)
   assert.throws(() => act(brand, 'adDecide', { id, status: '반려' }), /사유/)
@@ -169,6 +173,8 @@ test('정산 명세서: 고정비 결제분을 확정하면 금액이 고정되�
   act(admin, 'statementInvoice', { id: bs.id, invoice_no: '20270101-41000000-12345678' })
   assert.equal(one('SELECT invoice FROM statements WHERE id=?', bs.id)!.invoice, '발행 완료')
   assert.throws(() => act(admin, 'statementReopen', { id: bs.id }), /되돌릴 수 없/)
+  act(admin, 'statementInvoice', { id: bs.id, invoice_no: '' })
+  assert.equal(one('SELECT invoice FROM statements WHERE id=?', bs.id)!.invoice, '')
   act(admin, 'statementPaid', { id: s.id, memo: '12/20 이체' })
   assert.ok(one("SELECT 1 FROM notices WHERE uid=5 AND kind='paid'"))
   assert.equal((dashboard(yunseul).statements as Row[]).find((x) => x.id === s.id)!.status, '지급 완료')
@@ -205,4 +211,52 @@ test('알림함: 읽음 처리, 관리자 문구 수정, 알림톡 수신 설정
   act(harin, 'noticeRead', { id: other.id })
   assert.equal(one('SELECT read FROM notices WHERE id=?', other.id)!.read, 0)
   assert.equal(dashboard(brand).noticeSetup, null)
+})
+
+test('오픈 제휴 시작 전 신청과 품절·모집 기간 종료 후 승인을 막고 거절은 허용한다', () => {
+  const id = run("INSERT INTO products(name,brand,shop,status) VALUES('기간 검사',4,1,'승인')")
+  act(admin, 'sku', { product: id, name: '기본', stock: 2, cost: 1, price: 10, rate: 10 })
+  const offer = { product: id, rate: 10, approval: '검토 후 승인', format: '영상', sample_rule: '샘플 없음' }
+  act(brand, 'openOffer', { ...offer, starts: addDays(today(), 1) })
+  assert.ok(!dashboard(harin).openOffers.some((o) => o.product === id))
+  assert.throws(() => act(harin, 'openApply', { product: id }), /신청을 받지/)
+  act(brand, 'openOffer', { ...offer, starts: today() })
+  act(harin, 'openApply', { product: id })
+  const app = one('SELECT id FROM open_applications WHERE product=?', id)!
+  run('UPDATE skus SET stock=0 WHERE product=?', id)
+  assert.throws(() => act(brand, 'openDecide', { id: app.id, approve: true }), /재고/)
+  run('UPDATE skus SET stock=2 WHERE product=?', id)
+  run('UPDATE open_offers SET ends=? WHERE product=?', addDays(today(), -1), id)
+  assert.throws(() => act(brand, 'openDecide', { id: app.id, approve: true }), /모집 기간/)
+  act(brand, 'openDecide', { id: app.id, approve: false })
+  assert.equal(one('SELECT 1 FROM campaigns WHERE product=?', id), undefined)
+})
+
+test('기간이 지난 제휴와 만료 코드로 광고를 시작할 수 없다', () => {
+  const { id } = act(brand, 'adRequest', { campaign: 1, days: 7 }) as Row
+  const submit = { id, code: '#TESTADCODE', post: 'https://www.tiktok.com/@harin/video/1234567890123', expires: today() }
+  run('UPDATE campaigns SET ends=? WHERE id=1', addDays(today(), -1))
+  assert.ok(!dashboard(harin).adCampaigns.some((c) => c.id === 1))
+  assert.throws(() => act(harin, 'adSubmit', submit), /진행 중/)
+  assert.throws(() => act(brand, 'adRequest', { campaign: 1, days: 7 }), /진행 중/)
+  run('UPDATE campaigns SET ends=? WHERE id=1', today())
+  act(harin, 'adSubmit', submit)
+  run('UPDATE ad_codes SET expires=? WHERE id=?', addDays(today(), -1), id)
+  assert.throws(() => act(brand, 'adDecide', { id, status: '사용 중' }), /만료일/)
+  assert.equal(one('SELECT status FROM ad_codes WHERE id=?', id)!.status, '제출')
+})
+
+test('기록된 부가세가 0인 이전 결제와 플랫폼 참고 금액을 명세서 확정 후에도 보존한다', () => {
+  const month = today().slice(0, 7)
+  run("INSERT INTO charges(campaign,brand,amount,vat,status,paid_at) VALUES(1,4,20000,0,'결제 완료',CURRENT_TIMESTAMP)")
+  const existing = one('SELECT id FROM statements WHERE uid=? AND month=?', brand.id, month)
+  if (existing) act(admin, 'statementReopen', { id: existing.id })
+  const draft = dashboard(brand).statements.find((s) => s.month === month)!
+  assert.equal(draft.lines.find((l: Row) => l.amount === 20000).vat, 0)
+  const before = dashboard(harin).statements.find((s) => s.month === month)!
+  assert.ok(before.reference > 0)
+  act(admin, 'statementConfirm', { month, uid: harin.id, force: true })
+  const after = dashboard(harin).statements.find((s) => s.month === month)!
+  assert.equal(after.status, '확정')
+  assert.equal(after.reference, before.reference)
 })

@@ -4,7 +4,7 @@
 import { z } from 'zod'
 import { rateLimit } from 'express-rate-limit'
 import type { Express } from 'express'
-import { db, dev, one, rows, run, transaction } from './db.ts'
+import { column, db, dev, one, rows, run, transaction } from './db.ts'
 import { check } from './commerce.ts'
 import { normalizeHandle } from './tiktok.ts'
 import { channelOf, importCap, stampItem } from './cap.ts'
@@ -12,41 +12,44 @@ import { afterSample } from './growth.ts'
 import { pricings, pricingOf } from './billing.ts'
 import type { Row } from '../web/src/catalog.ts'
 
-const column = (table: string, name: string, type: string) => {
-  if (!one(`SELECT 1 FROM pragma_table_info('${table}') WHERE name=?`, name))
-    db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`)
-}
-// 샵 위임(TSP): 브랜드가 Seller Center에서 승인 링크로 위임. 최대 1년, 만료 시 재승인.
-column('shops', 'region', "TEXT DEFAULT 'KR'")
-column('shops', 'auth_status', "TEXT DEFAULT '대기'")
-column('shops', 'auth_expires', 'TEXT')
-column('shops', 'memo', "TEXT DEFAULT ''")
-// 지정 제휴(Target Collaboration) 조건과 샘플 진행
-column('campaigns', 'rate', 'REAL')
-column('campaigns', 'starts', 'TEXT')
-column('campaigns', 'ends', 'TEXT')
-column('campaigns', 'format', "TEXT DEFAULT '영상+LIVE'")
-column('campaigns', 'sample_rule', "TEXT DEFAULT '무료 샘플'")
-column('campaigns', 'closed', 'INTEGER DEFAULT 0')
-column('campaigns', 'tracking', "TEXT DEFAULT ''")
-column('campaigns', 'content', "TEXT DEFAULT ''")
-column('campaigns', 'tap', 'INTEGER')
-// 판매 항목마다 그때의 수수료율을 남깁니다. 나중에 제휴 조건을 바꿔도 지난 주문 계산은 그대로입니다.
-column('items', 'rate', 'REAL')
-// 크리에이터의 TikTok Shop 제휴 자격(쇼케이스·팔로워·우리 앱 승인)
-column('tiktok_accounts', 'affiliate', "TEXT DEFAULT '확인 전'")
-column('tiktok_accounts', 'showcase', 'INTEGER DEFAULT 0')
-column('tiktok_accounts', 'followers', 'INTEGER')
-column('tiktok_accounts', 'authorized', 'INTEGER DEFAULT 0')
-db.exec(`CREATE TABLE IF NOT EXISTS contracts(id INTEGER PRIMARY KEY,brand INTEGER REFERENCES users,title TEXT,scope TEXT,fee_type TEXT,fee REAL,starts TEXT,ends TEXT,status TEXT DEFAULT '협의',memo TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP);
+transaction(() => {
+  // 샵 위임(TSP): 브랜드가 Seller Center에서 승인 링크로 위임. 최대 1년, 만료 시 재승인.
+  column('shops', 'region', "TEXT DEFAULT 'KR'")
+  column('shops', 'auth_status', "TEXT DEFAULT '대기'")
+  column('shops', 'auth_expires', 'TEXT')
+  column('shops', 'memo', "TEXT DEFAULT ''")
+  // 지정 제휴(Target Collaboration) 조건과 샘플 진행
+  column('campaigns', 'rate', 'REAL')
+  column('campaigns', 'starts', 'TEXT')
+  column('campaigns', 'ends', 'TEXT')
+  column('campaigns', 'format', "TEXT DEFAULT '영상+LIVE'")
+  column('campaigns', 'sample_rule', "TEXT DEFAULT '무료 샘플'")
+  column('campaigns', 'closed', 'INTEGER DEFAULT 0')
+  column('campaigns', 'tracking', "TEXT DEFAULT ''")
+  column('campaigns', 'content', "TEXT DEFAULT ''")
+  column('campaigns', 'tap', 'INTEGER')
+  // 판매 항목마다 그때의 수수료율을 남깁니다. 나중에 제휴 조건을 바꿔도 지난 주문 계산은 그대로입니다.
+  column('items', 'rate', 'REAL')
+  // 크리에이터의 TikTok Shop 제휴 자격(쇼케이스·팔로워·우리 앱 승인)
+  column('tiktok_accounts', 'affiliate', "TEXT DEFAULT '확인 전'")
+  column('tiktok_accounts', 'showcase', 'INTEGER DEFAULT 0')
+  column('tiktok_accounts', 'followers', 'INTEGER')
+  column('tiktok_accounts', 'authorized', 'INTEGER DEFAULT 0')
+  db.exec(`CREATE TABLE IF NOT EXISTS contracts(id INTEGER PRIMARY KEY,brand INTEGER REFERENCES users,title TEXT,scope TEXT,fee_type TEXT,fee REAL,starts TEXT,ends TEXT,status TEXT DEFAULT '협의',memo TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS tap_campaigns(id INTEGER PRIMARY KEY,name TEXT,starts TEXT,ends TEXT,share REAL,status TEXT DEFAULT '모집',memo TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS tap_products(id INTEGER PRIMARY KEY,campaign INTEGER REFERENCES tap_campaigns,product INTEGER REFERENCES products,rate REAL,samples INTEGER DEFAULT 0,status TEXT DEFAULT '심사',UNIQUE(campaign,product));
 CREATE TABLE IF NOT EXISTS tap_creators(campaign INTEGER REFERENCES tap_campaigns,creator INTEGER REFERENCES users,added TEXT DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(campaign,creator));
 CREATE TABLE IF NOT EXISTS imports(id INTEGER PRIMARY KEY,uid INTEGER REFERENCES users,name TEXT,total INTEGER,added INTEGER,updated INTEGER,skipped INTEGER,created TEXT DEFAULT CURRENT_TIMESTAMP);`)
 
-// 예전에 만든 TAP 제휴에 상품의 정산 방식을 채웁니다.
-run(`UPDATE campaigns SET pricing=(SELECT pricing FROM products WHERE id=campaigns.product),fixed_fee=(SELECT fixed_fee FROM products WHERE id=campaigns.product)
-     WHERE tap IS NOT NULL AND coalesce(pricing,'커미션형')='커미션형' AND (SELECT pricing FROM products WHERE id=campaigns.product)<>'커미션형'`)
+  // 기존 제휴를 한 번만 보정한다. 재시작 때마다 나중에 변경한 상품 조건을 덮어쓰지 않는다.
+  db.exec('CREATE TABLE IF NOT EXISTS schema_migrations(name TEXT PRIMARY KEY,applied TEXT DEFAULT CURRENT_TIMESTAMP)')
+  if (!one("SELECT 1 FROM schema_migrations WHERE name='tap_pricing_v1'")) {
+    run(`UPDATE campaigns SET pricing=(SELECT pricing FROM products WHERE id=campaigns.product),fixed_fee=(SELECT fixed_fee FROM products WHERE id=campaigns.product)
+         WHERE tap IS NOT NULL AND coalesce(pricing,'커미션형')='커미션형' AND (SELECT pricing FROM products WHERE id=campaigns.product)<>'커미션형'`)
+    run("INSERT INTO schema_migrations(name) VALUES('tap_pricing_v1')")
+  }
+})
+
 export const shopStatuses = ['대기', '활성', '만료', '취소'] as const
 export const contractStatuses = ['협의', '진행', '종료'] as const
 export const sampleSteps = ['준비', '신청', '승인', '발송', '수령', '콘텐츠 제출', '반려'] as const
@@ -60,7 +63,7 @@ function valid(test: unknown, msg = '입력값을 확인해 주세요.'): assert
 const id = z.coerce.number().int().positive().max(1e9)
 const str = z.string().trim().min(1).max(500)
 const maybe = z.string().trim().max(1000).default('')
-const date = z.union([z.string().regex(/^\d{4}-\d\d-\d\d$/), z.literal('')]).default('')
+const date = z.union([z.iso.date(), z.literal('')]).default('')
 const rate = z.coerce.number().min(1, '수수료율은 1~80%입니다.').max(80, '수수료율은 1~80%입니다.')
 const optionalRate = z.union([z.literal(''), z.null(), z.undefined()]).transform(() => null).or(rate).optional().transform((v) => v ?? null)
 const today = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)
@@ -71,18 +74,23 @@ const tapRate = (total: number, share: number) => Math.round(total * share) / 10
 function syncTap(campaign: number) {
   const t = one('SELECT * FROM tap_campaigns WHERE id=?', campaign)
   if (!t) return
+  // 주문·방송 이력은 남기고, 참여 또는 상품 승인이 끝난 연결 제휴만 닫는다.
+  run(`UPDATE campaigns SET closed=1 WHERE tap=? AND (
+    ?='종료' OR NOT EXISTS(SELECT 1 FROM tap_products tp WHERE tp.campaign=campaigns.tap AND tp.product=campaigns.product AND tp.status='승인')
+    OR NOT EXISTS(SELECT 1 FROM tap_creators tc WHERE tc.campaign=campaigns.tap AND tc.creator=campaigns.creator))`, campaign, t.status)
+  if (t.status === '종료') return
   for (const p of rows("SELECT * FROM tap_products WHERE campaign=? AND status='승인'", campaign))
     for (const c of rows('SELECT creator FROM tap_creators WHERE campaign=?', campaign))
       run(
         // 상품의 정산 방식(커미션형 / 고정비+커미션형 / 고정비형)과 고정비도 함께 이어 받습니다.
         `INSERT INTO campaigns(product,creator,rate,starts,ends,tap,sample_rule,pricing,fixed_fee)
          SELECT ?,?,?,?,?,?,?,pricing,fixed_fee FROM products WHERE id=?
-         ON CONFLICT(product,creator) DO UPDATE SET rate=excluded.rate,starts=excluded.starts,ends=excluded.ends,pricing=excluded.pricing,fixed_fee=excluded.fixed_fee WHERE campaigns.tap=excluded.tap`,
+         ON CONFLICT(product,creator) DO UPDATE SET rate=excluded.rate,starts=excluded.starts,ends=excluded.ends,closed=0 WHERE campaigns.tap=excluded.tap`,
         p.product,
         c.creator,
         tapRate(p.rate, t.share),
-        t.starts,
-        t.ends,
+        t.starts || null,
+        t.ends || null,
         campaign,
         p.samples ? '무료 샘플' : '샘플 없음',
         p.product,
@@ -117,7 +125,8 @@ export function partnerData(u: Row) {
               (admin ? '1' : 's.brand=?') +
               ' ORDER BY s.id',
             ...(admin ? [] : [u.id]),
-          )
+          ).map((s): Row => s.auth_status === '활성' && s.auth_expires && s.auth_expires < today()
+            ? { ...s, auth_status: '만료' } : s)
         : [],
     contracts:
       admin || brand
@@ -190,7 +199,10 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
         })
         .parse(b)
       if (f.brand) valid(one("SELECT 1 FROM users WHERE id=? AND role='brand'", f.brand), '브랜드를 선택해 주세요.')
-      valid(f.auth_status !== '활성' || f.auth_expires, '위임 활성 상태에는 만료일이 필요합니다. 최대 1년입니다.')
+      if (f.auth_status === '활성') {
+        const limit = one("SELECT date('now','+9 hours','+1 year') day")!.day
+        valid(f.auth_expires >= today() && f.auth_expires <= limit, '활성 위임의 만료일은 오늘부터 1년 이내여야 합니다.')
+      }
       run(
         'UPDATE shops SET name=?,external=?,brand=?,region=?,auth_status=?,auth_expires=?,memo=? WHERE id=?',
         f.name,
@@ -269,6 +281,7 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
       const c = one('SELECT * FROM campaigns WHERE id=?', id.parse(b.campaign))
       check(c && manages(c.creator))
       valid(c.accepted, '제휴를 수락한 뒤 샘플을 진행할 수 있습니다.')
+      valid(campaignStatus(c) !== '종료', '종료된 제휴의 샘플 단계는 변경할 수 없습니다.')
       const next = z.enum(sampleSteps).parse(b.status)
       // 크리에이터·소속 에이전시: 신청, 수령 확인, 콘텐츠 제출. 승인·발송·반려는 최고 관리자.
       const partnerSteps: Record<string, string[]> = { 준비: ['신청'], 반려: ['신청'], 발송: ['수령'], 수령: ['콘텐츠 제출'], '콘텐츠 제출': ['콘텐츠 제출'] }
@@ -354,6 +367,7 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
         const unused = 'tap=? AND creator=? AND id NOT IN (SELECT campaign FROM items) AND id NOT IN (SELECT campaign FROM lives) AND id NOT IN (SELECT campaign FROM charges)'
         run(`DELETE FROM briefs WHERE campaign IN (SELECT id FROM campaigns WHERE ${unused})`, campaign.id, creator)
         run(`DELETE FROM campaigns WHERE ${unused}`, campaign.id, creator)
+        run('UPDATE campaigns SET closed=1 WHERE tap=? AND creator=?', campaign.id, creator)
       } else {
         valid(campaign.status !== '종료', '종료된 캠페인입니다.')
         run('INSERT OR IGNORE INTO tap_creators(campaign,creator) VALUES(?,?)', campaign.id, creator)
@@ -399,7 +413,7 @@ const headers: Record<string, string[]> = {
   creator: ['크리에이터', '크리에이터 아이디', 'creator username', 'creator', 'creator_username', 'username'],
   qty: ['수량', 'quantity', 'qty'],
   status: ['상태', '주문 상태', 'order status', 'status'],
-  commission: ['수수료', '확정 수수료', 'actual commission', 'commission', 'actual_commission', 'estimated commission'],
+  commission: ['확정 수수료', 'actual commission', 'actual_commission', '수수료', 'commission'],
   channel: ['콘텐츠 유형', '유형', 'content type', 'content_type', 'source type', 'content source', 'attribution type'],
 }
 const statusMap: Record<string, string> = {
@@ -430,6 +444,7 @@ export function parseCsv(textIn: string) {
       ;(row = []), (cell = '')
     } else cell += ch
   }
+  valid(!quoted, 'CSV에서 닫히지 않은 따옴표를 확인해 주세요.')
   row.push(cell)
   if (row.some((c) => c.trim())) out.push(row)
   return out
@@ -441,7 +456,7 @@ export function importOrders(u: Row, csv: string, name: string, apply: boolean) 
   valid(table.length <= 5001, '한 번에 5,000줄까지 올릴 수 있습니다.')
   const head = table[0].map((h) => h.trim().toLowerCase())
   const col = Object.fromEntries(
-    Object.entries(headers).map(([k, names]) => [k, head.findIndex((h) => names.includes(h))]),
+    Object.entries(headers).map(([k, names]) => [k, names.map((n) => head.indexOf(n)).find((i) => i >= 0) ?? -1]),
   ) as Record<string, number>
   valid(col.order >= 0 && (col.sku >= 0 || col.product >= 0) && col.creator >= 0, '주문번호, SKU ID(또는 상품 ID), 크리에이터 열이 필요합니다. 양식을 내려받아 확인해 주세요.')
   const results: Line[] = []
@@ -461,43 +476,69 @@ export function importOrders(u: Row, csv: string, name: string, apply: boolean) 
         push('건너뜀', '등록되지 않은 크리에이터 ' + get('creator'))
         continue
       }
-      const sku = get('sku')
-        ? one('SELECT * FROM current_skus WHERE external=?', get('sku'))
-        : one('SELECT s.* FROM current_skus s JOIN products p ON p.id=s.product WHERE p.external=? ORDER BY s.id LIMIT 1', get('product'))
-      if (!sku) {
-        push('건너뜀', '사이트에 없는 SKU·상품 ' + (get('sku') || get('product')))
+      if (!get('sku') && !get('product')) {
+        push('건너뜀', 'SKU ID 또는 상품 ID가 필요합니다.')
         continue
       }
-      const c = one('SELECT * FROM campaigns WHERE product=? AND creator=?', sku.product, creator.uid)
-      if (!c) {
-        push('건너뜀', '이 크리에이터와 상품의 제휴가 없습니다')
+      // SKU ID는 상품 안에서만 고유하다. 같은 번호가 여러 상품에 있으면 임의로 고르지 않는다.
+      const matches = rows(
+        `SELECT s.*,p.shop,c.id campaign,c.rate campaignRate FROM current_skus s
+         JOIN products p ON p.id=s.product JOIN campaigns c ON c.product=p.id AND c.creator=?
+         WHERE (?='' OR s.external=?) AND (?='' OR p.external=?) LIMIT 2`,
+        creator.uid, get('sku'), get('sku'), get('product'), get('product'),
+      )
+      if (matches.length !== 1) {
+        push('건너뜀', matches.length ? '옵션이 여러 개입니다. 상품 ID와 SKU ID를 함께 확인해 주세요.' : '일치하는 제휴 상품과 옵션이 없습니다.')
         continue
       }
-      const p = one('SELECT shop FROM products WHERE id=?', sku.product)!
-      const status = statusMap[get('status').toLowerCase()] || (get('status') ? '' : '주문')
-      if (!status) {
+      const [sku] = matches
+      const lines = rows(
+        'SELECT i.* FROM items i JOIN orders o ON o.id=i.oid WHERE o.shop=? AND o.external=? AND i.sku=? LIMIT 2',
+        sku.shop, order, sku.id,
+      )
+      const [existing] = lines
+      if (lines.length > 1 || (existing && existing.campaign !== sku.campaign)) {
+        push('건너뜀', '기존 주문의 제휴 또는 중복 옵션을 확인해 주세요.')
+        continue
+      }
+      const status = get('status') ? statusMap[get('status').toLowerCase()] : existing?.status ?? '주문'
+      if (typeof status !== 'string') {
         push('건너뜀', '알 수 없는 주문 상태 ' + get('status'))
         continue
       }
-      const qty = Math.max(1, Math.min(9999, Number.parseInt(get('qty') || '1', 10) || 1))
-      const commission = get('commission') ? Math.round(Number(get('commission').replace(/[^\d.-]/g, ''))) : null
-      const existing = one(
-        'SELECT i.* FROM items i JOIN orders o ON o.id=i.oid WHERE o.shop=? AND o.external=? AND i.sku=?',
-        p.shop,
-        order,
-        sku.id,
-      )
+      const qty = get('qty') ? Number(get('qty')) : existing?.qty ?? 1
+      if ((get('qty') && !/^\d+$/.test(get('qty'))) || !Number.isInteger(qty) || qty < 1 || qty > 9999 || (existing && qty !== existing.qty)) {
+        push('건너뜀', '수량은 1~9,999개이며 기존 주문과 같아야 합니다.')
+        continue
+      }
+      const raw = status === '배송 완료' ? get('commission') : ''
+      const commission = raw ? Math.round(Number(raw.replace(/[₩,원]/g, ''))) : null
+      if (commission != null && (!/^₩?\s*(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?\s*원?$/.test(raw) || commission > 1e9)) {
+        push('건너뜀', '확정 수수료 금액을 확인해 주세요.')
+        continue
+      }
+      const restock = ['반품', '취소'].includes(status)
       if (existing) {
+        const stages = ['주문', '배송 중', '배송 완료']
+        if (existing.status !== status && (['취소', '반품'].includes(existing.status) ||
+          (!restock && stages.indexOf(status) < stages.indexOf(existing.status)))) {
+          push('건너뜀', '이미 처리된 주문입니다. 현재 상태 ' + existing.status)
+          continue
+        }
+        if (commission != null && existing.actual != null && existing.actual !== commission) {
+          push('건너뜀', '이미 확정된 수수료와 금액이 다릅니다.')
+          continue
+        }
         if (existing.status === status && (commission == null || existing.actual != null)) {
           push('변경 없음')
           continue
         }
-        if (['반품', '취소'].includes(status) && !['반품', '취소'].includes(existing.status)) {
+        if (restock) {
           run('UPDATE skus SET stock=stock+? WHERE id=?', existing.qty, existing.sku)
           if (existing.actual != null)
-            run('INSERT INTO settlement_log(item,amount,method) VALUES(?,?,?)', existing.id, -existing.actual, '플랫폼 반품 차감 (CSV)')
+            run('INSERT INTO settlement_log(item,amount,method) VALUES(?,?,?)', existing.id, -existing.actual, existing.payment + ' ' + status + ' 차감 (CSV)')
           run('UPDATE items SET status=?,actual=NULL,payment=NULL WHERE id=?', status, existing.id)
-        } else if (!['반품', '취소'].includes(existing.status)) {
+        } else {
           run('UPDATE items SET status=? WHERE id=?', status, existing.id)
           if (status === '배송 완료' && commission != null && existing.actual == null) {
             run("UPDATE items SET actual=?,payment='플랫폼' WHERE id=?", commission, existing.id)
@@ -507,20 +548,23 @@ export function importOrders(u: Row, csv: string, name: string, apply: boolean) 
         push('갱신', status)
         continue
       }
+      if (!restock && sku.stock < qty) {
+        push('건너뜀', '재고가 부족합니다. 현재 재고 ' + sku.stock + '개')
+        continue
+      }
       const oid =
-        one('SELECT id FROM orders WHERE shop=? AND external=?', p.shop, order)?.id ??
-        run('INSERT INTO orders(shop,external,source) VALUES(?,?,?)', p.shop, order, 'CSV')
-      const restock = ['반품', '취소'].includes(status)
-      if (!restock) run('UPDATE skus SET stock=max(stock-?,0) WHERE id=?', qty, sku.id)
+        one('SELECT id FROM orders WHERE shop=? AND external=?', sku.shop, order)?.id ??
+        run('INSERT INTO orders(shop,external,source) VALUES(?,?,?)', sku.shop, order, 'CSV')
+      if (!restock) run('UPDATE skus SET stock=stock-? WHERE id=?', qty, sku.id)
       const item = run(
         'INSERT INTO items(oid,sku,terms,campaign,qty,status,rate) VALUES(?,?,?,?,?,?,?)',
         oid,
         sku.id,
         sku.term,
-        c.id,
+        sku.campaign,
         qty,
         status,
-        c.rate ?? sku.rate,
+        sku.campaignRate ?? sku.rate,
       )
       stampItem(item, channelOf(get('channel')))
       if (status === '배송 완료' && commission != null) {

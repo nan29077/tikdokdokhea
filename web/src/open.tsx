@@ -21,7 +21,16 @@ export function OpenDeals({ u, data, action, List }: Kit) {
   const offers: Row[] = data.openOffers || [],
     apps: Row[] = data.openApps || []
   const manager = admin || brand
-  const products: Row[] = (data.products || []).filter((p: Row) => p.status === '승인' && (admin || p.brand === u.id))
+  const stocked = new Set((data.skus as Row[]).filter((s) => s.stock > 0).map((s) => s.product))
+  const products: Row[] = (data.products || []).filter((p: Row) => p.status === '승인' && stocked.has(p.id) && (admin || p.brand === u.id))
+  const available = new Set(offers.filter((o) => o.open).map((o) => o.product))
+  const statusOf = (o: Row) => {
+    if (!manager) return o.taken?.includes(u.id) ? '제휴 중' : '모집 중'
+    if (o.status === '마감') return '마감'
+    if (o.starts > today()) return '모집 예정'
+    if (o.ends && o.ends < today()) return '기간 종료'
+    return o.open ? '모집 중' : '모집 중단'
+  }
   const offerFields = (o: Row = {}): Field[] => [
     ...(o.product ? [] : [['product', '상품', products.map((p): [number, string] => [p.id, '#' + p.id + ' ' + p.name])] as Field]),
     ['rate', '공개 수수료율 % (1~80)', 'number', o.rate ?? ''],
@@ -71,7 +80,9 @@ export function OpenDeals({ u, data, action, List }: Kit) {
               </p>
               {a.status === '대기' && (
                 <div className="rowActions">
-                  {action('승인', 'openDecide', { id: a.id, approve: true }, [['reply', '셀러에게 남길 말 (선택)']])}
+                  {available.has(a.product)
+                    ? action('승인', 'openDecide', { id: a.id, approve: true }, [['reply', '셀러에게 남길 말 (선택)']])
+                    : <span>승인하려면 모집 기간과 상품 상태, 재고를 확인해 주세요.</span>}
                   {action('거절', 'openDecide', { id: a.id, approve: false }, [['reply', '거절 사유 (선택)']])}
                 </div>
               )}
@@ -81,7 +92,7 @@ export function OpenDeals({ u, data, action, List }: Kit) {
       )}
       <h3>{manager ? '열어 둔 오픈 제휴' : '신청할 수 있는 오픈 제휴'}</h3>
       <List
-        data={offers.map((o) => ({ ...o, id: o.product, status: manager ? (o.open ? '모집 중' : o.status === '마감' ? '마감' : '모집 중단') : o.taken?.includes(u.id) ? '제휴 중' : '모집 중' }))}
+        data={offers.map((o) => ({ ...o, id: o.product, status: statusOf(o) }))}
         render={(o) => (
           <>
             <strong>{o.name}</strong>
@@ -95,7 +106,8 @@ export function OpenDeals({ u, data, action, List }: Kit) {
           </>
         )}
         details={(o) => {
-          const team: Row[] = (data.openTeam || []).filter((c: Row) => !o.taken?.includes(c.id))
+          const team: Row[] = (data.openTeam || []).filter((c: Row) => !o.taken?.includes(c.id) &&
+            !waiting.some((a) => a.product === o.product && a.creator === c.id))
           const mine = apps.find((a) => a.product === o.product && a.status === '대기' && (creator ? a.creator === u.id : true))
           return (
             <>
@@ -107,7 +119,7 @@ export function OpenDeals({ u, data, action, List }: Kit) {
               {o.note && <p>안내: {o.note}</p>}
               <div className="rowActions">
                 {manager && action('조건 수정', 'openOffer', { product: o.product }, offerFields(o))}
-                {manager && o.status === '모집 중' && action('모집 마감', 'openClose', { product: o.product })}
+                {manager && o.status !== '마감' && action('모집 마감', 'openClose', { product: o.product })}
                 {manager && action('오픈 제휴 삭제', 'openRemove', { product: o.product })}
                 {creator && !o.taken?.includes(u.id) && !mine && action('신청하기', 'openApply', { product: o.product }, [['note', '브랜드에게 남길 말 (선택, 콘텐츠 계획 등)']])}
                 {creator && mine && <span>결과를 기다리는 중</span>}
@@ -234,8 +246,9 @@ export function AdCodes({ u, data, action, List, notify }: Kit) {
               </p>
             )}
             <div className="rowActions">
-              {!manager && ['요청', '반려'].includes(a.status) && action(a.status === '반려' ? '코드 다시 보내기' : '코드 보내기', 'adSubmit', { id: a.id }, submitFields(a))}
-              {manager && a.status === '제출' && action('사용 시작', 'adDecide', { id: a.id, status: '사용 중' })}
+              {!a.eligible && ['요청', '반려', '제출'].includes(a.status) && <span>진행 중인 제휴에서만 코드를 제출하거나 사용할 수 있습니다.</span>}
+              {!manager && !!a.eligible && ['요청', '반려'].includes(a.status) && action(a.status === '반려' ? '코드 다시 보내기' : '코드 보내기', 'adSubmit', { id: a.id }, submitFields(a))}
+              {manager && !!a.eligible && a.status === '제출' && action('사용 시작', 'adDecide', { id: a.id, status: '사용 중' })}
               {manager && a.status === '제출' && action('반려', 'adDecide', { id: a.id, status: '반려' }, [['reply', '반려 사유 (예: 코드 만료, 다른 영상)']])}
               {manager && ['제출', '사용 중'].includes(a.status) && action('광고 종료', 'adDecide', { id: a.id, status: '종료' })}
               {manager && ['요청', '반려'].includes(a.status) && action('요청 취소', 'adDecide', { id: a.id, status: '취소' })}

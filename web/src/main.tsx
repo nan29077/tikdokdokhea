@@ -1,4 +1,4 @@
-import React, { useEffect, useState, lazy, Suspense } from 'react'
+import React, { useEffect, useRef, useState, lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Share } from './Share'
 import {
@@ -14,7 +14,7 @@ import {
   Users,
   Video,
 } from 'lucide-react'
-import { api, Logo, Modal, labels } from './shared'
+import { api, Logo, Modal, labels, logout } from './shared'
 import { Chips, Picker, noticeBox } from './ui'
 import { EmailSignup, Forgot, Reset, Terms, Welcome, readAgree } from './account'
 import { apply, roles, docs, themes, type PublicData, type Row } from './catalog'
@@ -27,7 +27,7 @@ import '@fontsource-variable/noto-sans-kr'
 import './style.css'
 import './referral.css'
 const Dashboard = lazy(() => import('./dashboard'))
-const path = location.pathname
+const path = location.pathname.replace(/\/+$/, '') || '/'
 // MCN·에이전시 가입 링크(/signup?join=코드)는 크리에이터 회원가입을 열고 코드를 고정합니다.
 const joinCode = (new URLSearchParams(location.search).get('join') || '').trim().toUpperCase()
 // 예전 주소(/?join=, /?apply=)는 회원가입 페이지로 옮깁니다.
@@ -41,10 +41,6 @@ const standalonePreview = path === '/preview' && window.parent === window && que
 if (standalonePreview && query.get('device') === 'pc') {
   document.querySelector('meta[name="viewport"]')?.setAttribute('content', 'width=1440')
   document.documentElement.classList.add('desktopProof')
-}
-export async function logout() {
-  await api('logout', {})
-  location.assign('/')
 }
 const providerList = [
   ['tiktok', 'TikTok', '♪'],
@@ -162,9 +158,16 @@ function Login({ data: d }: { data: PublicData }) {
               .map(([r, name]) => (
                 <button
                   key={r}
+                  disabled={busy}
                   onClick={async () => {
-                    await api('demo', { role: r })
-                    location.assign('/dashboard')
+                    wait(true)
+                    try {
+                      await api('demo', { role: r })
+                      location.assign('/dashboard')
+                    } catch (e) {
+                      wait(false)
+                      await noticeBox(e instanceof Error ? e.message : '체험을 시작할 수 없습니다.')
+                    }
                   }}
                 >
                   {name} 체험 <ArrowUpRight size={15} />
@@ -205,9 +208,7 @@ function Signup({ data: d }: { data: PublicData }) {
       )}
       <p className="typeDesc">{signupTypes.find(([k]) => k === kind)?.[3]}</p>
       <Form key={kind} d={d} kind={kind} join={kind === 'creator' ? joinCode : ''} signup />
-      <p className="toLogin">
-        이미 계정이 있으신가요? <a href="/login">로그인</a>
-      </p>
+      {!d.user && <p className="toLogin">이미 계정이 있으신가요? <a href="/login">로그인</a></p>}
     </AuthLayout>
   )
 }
@@ -216,24 +217,34 @@ function Signup({ data: d }: { data: PublicData }) {
 function Referral({ join }: { join: string }) {
   const [code, type] = useState(join),
     [found, setFound] = useState<Row>(),
-    [checked, setChecked] = useState(false)
+    [checked, setChecked] = useState(false),
+    [failed, setFailed] = useState(false)
   useEffect(() => {
     const value = code.trim().toUpperCase()
     setFound(undefined)
     setChecked(false)
+    setFailed(false)
     if (!/^[A-Z0-9]{4,12}$/.test(value)) return
+    const controller = new AbortController()
     const timer = setTimeout(() => {
-      fetch('/api/referral?code=' + encodeURIComponent(value))
-        .then((r) => r.json())
+      fetch('/api/referral?code=' + encodeURIComponent(value), { signal: controller.signal })
+        .then((r) => {
+          if (!r.ok) throw Error()
+          return r.json()
+        })
         .then((x) => {
+          if (controller.signal.aborted) return
           setFound(x.id ? x : undefined)
           setChecked(true)
         })
-        .catch(() => setChecked(true))
+        .catch(() => { if (!controller.signal.aborted) setFailed(true) })
     }, 300)
-    return () => clearTimeout(timer)
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+    }
   }, [code])
-  const locked = !!join && !!found
+  const locked = !!join && code === join && !!found
   return (
     <fieldset className={'referral' + (locked ? ' locked' : '')}>
       <legend>{locked ? '추천 MCN·에이전시' : 'MCN·에이전시 추천 코드 (선택)'}</legend>
@@ -245,9 +256,11 @@ function Referral({ join }: { join: string }) {
           readOnly={locked}
           aria-readonly={locked || undefined}
           maxLength={12}
+          pattern="[A-Za-z0-9]{4,12}"
+          title="영문과 숫자 4~12자를 입력해 주세요."
           autoCapitalize="characters"
           placeholder="소속 MCN·에이전시에서 받은 코드"
-          onChange={(e) => type(e.target.value.toUpperCase())}
+          onChange={(e) => type(e.target.value.trim().toUpperCase())}
         />
       </label>
       {found ? (
@@ -255,8 +268,12 @@ function Referral({ join }: { join: string }) {
           {found.name} · 승인되면 이 MCN·에이전시 소속으로 등록됩니다.
           {locked && ' 가입 링크에 적용된 코드라 바꿀 수 없습니다.'}
         </small>
+      ) : failed ? (
+        <small className="referralBad" role="alert">코드를 확인할 수 없습니다. 신청할 때 다시 확인합니다.</small>
       ) : checked ? (
         <small className="referralBad">확인되지 않는 코드입니다. 코드를 다시 확인하거나 비워 두세요.</small>
+      ) : code ? (
+        <small role="status">{/^[A-Z0-9]{4,12}$/.test(code) ? '추천 코드를 확인하고 있습니다.' : '영문과 숫자 4~12자를 입력해 주세요.'}</small>
       ) : (
         <small>소속이 없다면 비워 두셔도 됩니다.</small>
       )}
@@ -469,6 +486,29 @@ function App({ data: original }: { data: PublicData }) {
     [selected, select] = useState<Selection>(),
     [menu, toggle] = useState(false)
   const preview = path === '/preview' && original.user?.role === 'admin'
+  const menuButton = useRef<HTMLButtonElement>(null)
+  const dropdown = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!menu) return
+    const outside = (event: Event) => {
+      const target = event.target as Node
+      if (!menuButton.current?.contains(target) && !dropdown.current?.contains(target)) toggle(false)
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        toggle(false)
+        menuButton.current?.focus()
+      }
+    }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('focusin', outside)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      document.removeEventListener('focusin', outside)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [menu])
   useEffect(() => {
     if (!preview) return
     const block = (e: MouseEvent) => {
@@ -560,16 +600,19 @@ function App({ data: original }: { data: PublicData }) {
     )
   if (path === '/login' || (path === '/dashboard' && !u)) return <Login data={d} />
   if (path === '/dashboard' && u) {
-    if (u.role === 'guest')
+    if (u.role === 'guest') {
+      const pending = u.application
+      const retry = pending && ['보완 요청', '보류'].includes(pending.status)
       return (
         <div className="pending">
           <Logo />
-          <h2>파트너 승인 대기</h2>
+          <h2>{!pending ? '파트너 신청' : retry ? '신청 정보 확인' : '파트너 승인 대기'}</h2>
           {d.alerts.map((a, i) => (
             <p key={i}>{a.replace(/^(brand|agency|creator)/, (k) => (roles as Row)[k])}</p>
           ))}
           {/* 계정만 만들고 신청서를 내지 않은 경우 이어서 작성합니다. */}
-          {!d.alerts.some((a) => /^(brand|agency|creator) /.test(a)) && (
+          {retry && <a className="btn" href={'/signup?type=' + pending.kind}>신청서 다시 작성</a>}
+          {!pending && (
             <div className="stack">
               <p>계정은 만들어졌습니다. 파트너 신청서를 내면 최고 관리자가 확인한 뒤 승인합니다.</p>
               {signupTypes.map(([k, , title]) => (
@@ -585,6 +628,7 @@ function App({ data: original }: { data: PublicData }) {
           <button onClick={logout}>로그아웃</button>
         </div>
       )
+    }
     return (
       <Suspense fallback={null}>
         <Dashboard d={d} />
@@ -645,12 +689,12 @@ function App({ data: original }: { data: PublicData }) {
             </button>
           )}
           {account}
-          <button className="hamb" aria-label="메뉴" onClick={() => toggle(!menu)}>
+          <button ref={menuButton} className="hamb" aria-label="메뉴" aria-expanded={menu} aria-controls={menu ? 'public-menu' : undefined} onClick={() => toggle(!menu)}>
             {menu ? <X /> : <Menu />}
           </button>
         </div>
         {menu && (
-          <div className="dropdown">
+          <div className="dropdown" ref={dropdown} id="public-menu">
             {v2 && <a href={pageHref(7, '', false)}>서비스 소개</a>}
             <button onClick={() => open('파트너 모집')}>파트너 모집</button>
             {!v2 && links}
@@ -730,7 +774,14 @@ api('public')
     }
     root.render(<App data={data} />)
   })
-  .catch(() => root.render(<button onClick={() => location.reload()}>다시 불러오기</button>))
+  .catch(() => root.render(
+    <main className="pending">
+      <Logo />
+      <h2>페이지를 불러오지 못했습니다</h2>
+      <p role="alert">연결을 확인한 뒤 다시 시도해 주세요.</p>
+      <button className="btn primary" onClick={() => location.reload()}>다시 불러오기</button>
+    </main>,
+  ))
 import './media.css'
 import './spaces.css'
 import './studio.css'

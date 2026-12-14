@@ -1,6 +1,14 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { X, Play } from 'lucide-react'
 import type { Row } from './catalog'
+import { noticeBox } from './ui'
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
 export async function api(path: string, body?: Row | File) {
   const r = await fetch(
     '/api/' + path,
@@ -9,10 +17,21 @@ export async function api(path: string, body?: Row | File) {
       : body
         ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
         : {},
-  )
-  const data = await r.json().catch(() => ({ error: '잠시 후 다시 시도해 주세요.' }))
-  if (!r.ok) throw Error(data.error)
+  ).catch(() => {
+    throw new ApiError(0, '연결할 수 없습니다. 인터넷 연결을 확인해 주세요.')
+  })
+  const data = await r.json().catch(() => null)
+  if (!r.ok || !data) throw new ApiError(r.status, data?.error ||
+    (r.status === 429 ? '요청이 많습니다. 잠시 후 다시 시도해 주세요.' : '응답을 받지 못했습니다. 잠시 후 다시 시도해 주세요.'))
   return data
+}
+export async function logout() {
+  try {
+    await api('logout', {})
+    location.assign('/')
+  } catch {
+    await noticeBox('로그아웃하지 못했습니다. 연결을 확인한 뒤 다시 시도해 주세요.')
+  }
 }
 export const money = (n: number) => Number(n || 0).toLocaleString('ko-KR') + '원'
 export const avatar = (u: Row) => u.custom || '/img/a' + u.avatar + '.webp'
@@ -53,6 +72,7 @@ export function Modal({
   return (
     <dialog
       ref={ref}
+      aria-label={title}
       onCancel={close}
       onClick={(e) => {
         if (e.target === ref.current) close()
@@ -61,7 +81,7 @@ export function Modal({
       <div className="inside">
         <div className="between">
           <h2>{title}</h2>
-          <button aria-label="닫기" onClick={close}>
+          <button type="button" aria-label="닫기" onClick={close}>
             <X />
           </button>
         </div>

@@ -69,8 +69,8 @@ export function draftStatements(month: string, uid?: number): Row[] {
   )
   for (const g of charges) {
     const net = g.amount - refundSupply(g)
-    // 부가세 칸이 생기기 전에 결제된 청구는 고정비의 10%로 계산합니다.
-    const vat = g.vat ? g.vat - ((g.refund || 0) - refundSupply(g)) : Math.round((net * TAX.vat) / 100)
+    // 이전 청구에 기록된 세액 0원도 결제 당시 금액 그대로 보존한다.
+    const vat = (g.vat ?? 0) - ((g.refund || 0) - refundSupply(g))
     const rate = g.platform_rate ?? feeOf('fixed_platform', { brand: g.brand, creator: g.creator })
     const platform = Math.round((net * rate) / 100)
     const agencyShare = g.mgmt_rate ? Math.round(((net - platform) * g.mgmt_rate) / 100) : 0
@@ -107,24 +107,28 @@ export function draftStatements(month: string, uid?: number): Row[] {
 
 const profileFields = (p?: Row) =>
   p ? { kind: p.kind, name: p.name, biz_no: p.biz_no, rep: p.rep, address: p.address, biz_type: p.biz_type, biz_item: p.biz_item, email: p.email, vat: p.vat } : null
-const parseStatement = (s: Row): Row => ({ ...s, lines: JSON.parse(s.lines || '[]'), profile: JSON.parse(s.profile || 'null') })
+function parseStatement(s: Row): Row {
+  const lines: Row[] = JSON.parse(s.lines || '[]')
+  const reference = lines.reduce((sum, line) => sum + (line.reference ? line.amount : 0), 0)
+  return { ...s, lines, reference, profile: JSON.parse(s.profile || 'null') }
+}
 
 export function taxData(u: Row) {
   const admin = u.role === 'admin'
   if (!['admin', 'brand', 'agency', 'creator'].includes(u.role)) return { taxProfile: null, statements: [] }
-  const months = [...new Set([kstMonth(), kstMonth(-1), kstMonth(-2), ...rows('SELECT DISTINCT month FROM statements ORDER BY month DESC LIMIT 12').map((r) => r.month as string)])].sort().reverse()
   const mine = one('SELECT * FROM tax_profiles WHERE uid=?', u.id) || null
   const confirmed = rows(
     `SELECT s.*,u.name,u.role FROM statements s JOIN users u ON u.id=s.uid WHERE ${admin ? '1' : 's.uid=?'} ORDER BY s.month DESC,s.id DESC`,
     ...(admin ? [] : [u.id]),
   ).map(parseStatement)
-  // 확정 전 금액도 미리 보여 줍니다(이번 달·지난달).
+  const months = [...new Set([kstMonth(), kstMonth(-1), kstMonth(-2), ...confirmed.map((s) => s.month as string)])].sort().reverse()
+  // 확정 전 금액도 미리 보여 줍니다.
   const drafts = months
     .slice(0, admin ? 6 : 3)
     .flatMap((m) => draftStatements(m, admin ? undefined : u.id))
     .filter((d) => d.gross || d.reference)
     .filter((d) => !confirmed.some((s) => s.month === d.month && s.uid === d.uid))
-    .map((d) => {
+    .map((d): Row => {
       const who = one('SELECT name,role FROM users WHERE id=?', d.uid)
       return { ...d, id: 'd' + d.month + '-' + d.uid, name: who?.name, role: who?.role, status: '확정 전', draft: true }
     })
@@ -161,7 +165,7 @@ export function taxChange(u: Row, action: string, b: Row): Row | undefined {
           name: z.string().trim().min(1, '성명 또는 상호를 입력해 주세요.').max(60),
           biz_no: bizNo,
           rep: text(40),
-          birth: z.union([z.literal(''), z.string().regex(/^\d{4}-\d\d-\d\d$/, '생년월일을 확인해 주세요.')]).default(''),
+          birth: z.union([z.literal(''), z.iso.date('생년월일을 확인해 주세요.')]).default(''),
           address: text(200),
           biz_type: text(60),
           biz_item: text(60),
@@ -199,7 +203,8 @@ export function taxChange(u: Row, action: string, b: Row): Row | undefined {
     case 'statementConfirm': {
       check(admin)
       const month = monthOf.parse(b.month)
-      valid(month < kstMonth() || b.force, '이번 달은 아직 끝나지 않았어요. 그래도 확정하려면 다시 눌러 주세요.')
+      valid(month <= kstMonth(), '미래의 명세서는 확정할 수 없습니다.')
+      valid(month < kstMonth() || b.force === true, '이번 달은 아직 끝나지 않았어요. 그래도 확정하려면 다시 눌러 주세요.')
       const targets = draftStatements(month, b.uid ? id.parse(b.uid) : undefined).filter((d) => d.gross > 0)
       valid(targets.length, '확정할 정산 금액이 없습니다.')
       let done = 0

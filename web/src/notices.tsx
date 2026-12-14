@@ -69,7 +69,7 @@ export function NoticeSettings({ data, action, List }: Kit) {
     <>
       <p className="hint">
         알림 종류별 제목과 본문을 바꿉니다. {'{이름}'}처럼 중괄호로 쓴 말은 보낼 때 실제 값으로 바뀌어요. 알림톡은 카카오 비즈니스 채널 개설과 템플릿 심사를 마친 뒤,
-        심사 승인된 템플릿 코드를 넣고 알림톡 발송을 켜면 나갑니다. 심사받은 문구와 여기 문구가 같아야 해요.
+        심사 승인된 템플릿 코드를 등록할 수 있습니다. 현재는 앱 알림만 발송하며, 알림톡은 대행사 연동 전까지 발송 대기로 기록합니다.
       </p>
       <div className="feeTotals">
         <span>알림톡 발송 키 {setup.kakaoReady ? `연결됨${setup.provider ? ' · ' + setup.provider : ''}` : '없음 (앱 알림만 발송)'}</span>

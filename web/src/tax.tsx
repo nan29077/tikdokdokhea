@@ -2,6 +2,8 @@
 import { useState } from 'react'
 import { Download } from 'lucide-react'
 import { money } from './shared'
+import { databaseDay } from './adminStats'
+import { Picker } from './ui'
 import { Badge, type Kit } from './partner'
 import type { Row } from './catalog'
 
@@ -102,14 +104,14 @@ function StatementBody({ s, admin, action }: { s: Row; admin: boolean; action: K
             ? '사업자 수취인은 원천징수 없이 지급 대상 금액에 부가세를 더해 지급하고, 수취인이 셀러브릭스에 세금계산서를 발행합니다.'
             : '개인 수취인은 사업소득 3%와 지방소득세 0.3%를 떼고 지급하며, 셀러브릭스가 원천징수 신고를 합니다.'}
         {s.invoice ? ` · 세금계산서 ${s.invoice} (${s.invoice_no})` : ''}
-        {s.paid ? ` · 지급 ${s.paid.slice(0, 10)}` : ''}
+        {s.paid ? ` · 지급 ${databaseDay(s.paid)}` : ''}
         {s.memo ? ' · ' + s.memo : ''}
       </p>
       {admin && (
         <div className="rowActions">
           {s.draft && s.gross > 0 && action('이 명세서 확정', 'statementConfirm', { month: s.month, uid: s.uid, force: true })}
           {!s.draft && s.direction === '지급' && s.status === '확정' && action('지급 완료', 'statementPaid', { id: s.id }, [['memo', '지급 메모 (선택, 예: 이체일·거래번호)']])}
-          {!s.draft && business && action(s.invoice ? '세금계산서 기록 수정' : s.direction === '청구' ? '세금계산서 발행 기록' : '세금계산서 수취 기록', 'statementInvoice', { id: s.id, invoice_no: s.invoice_no }, [['invoice_no', '승인번호 (비우면 기록 취소)']])}
+          {!s.draft && business && action(s.invoice ? '세금계산서 기록 수정' : s.direction === '청구' ? '세금계산서 발행 기록' : '세금계산서 수취 기록', 'statementInvoice', { id: s.id, invoice_no: s.invoice_no }, [['invoice_no', s.invoice ? '승인번호 (선택, 비우면 기록 취소)' : '승인번호']])}
           {!s.draft && s.status === '확정' && !s.invoice && action('확정 되돌리기', 'statementReopen', { id: s.id })}
           {s.draft && !p && action('정보 입력 요청 알림', 'taxRemind', { uid: s.uid })}
         </div>
@@ -164,7 +166,7 @@ export function Tax({ u, data, action, List, notify }: Kit) {
       file: `원천징수_${month}.csv`,
       make: (r: Row[]) => [
         ['귀속연월', '지급연월', '성명', '생년월일', '업종코드', '지급액', '세율(%)', '소득세', '지방소득세', '실지급액', '은행', '계좌번호', '예금주', '지급 상태'],
-        ...r.map((s) => [s.month, s.paid ? s.paid.slice(0, 7) : '', s.profile?.name || s.name, s.profile?.birth || '', setup.rates?.industry || '940306', s.gross, setup.rates?.income || 3, s.income_tax, s.local_tax, s.net,
+        ...r.map((s) => [s.month, s.paid ? databaseDay(s.paid).slice(0, 7) : '', s.profile?.name || s.name, s.profile?.birth || '', setup.rates?.industry || '940306', s.gross, setup.rates?.income || 3, s.income_tax, s.local_tax, s.net,
           s.profile?.bank || '', s.profile?.account || '', s.profile?.holder || '', s.status]),
       ],
     },
@@ -186,7 +188,8 @@ export function Tax({ u, data, action, List, notify }: Kit) {
               </button>
             ))}
           </div>
-          {tab !== 'profiles' && (
+          {tab !== 'profiles' && (months.length > 4 ?
+            <Picker label="정산 월" options={months} value={month} onChange={choose} className="compact" /> :
             <div className="roomOptions">
               {months.map((m) => (
                 <button key={m} aria-pressed={m === month} onClick={() => choose(m)}>
@@ -256,7 +259,7 @@ export function Tax({ u, data, action, List, notify }: Kit) {
         <>
           <p className="hint">
             확정된 명세서만 들어갑니다{drafts.length ? ` (확정 전 ${drafts.length}건은 빠져요)` : ''}. 내려받은 CSV를 엑셀로 열어 홈택스 양식에 붙여 넣거나 세무 대리인에게 전달하세요.
-            {setup.invoiceReady ? ' 전자세금계산서 발행 대행사 키가 연결되어 있어요.' : ' 자동 전자 발행은 발행 대행사 키를 넣으면 켜집니다(지금은 준비 중).'}
+            {setup.invoiceReady ? ' 발행 대행사 키가 등록되었습니다.' : ''} 자동 발행은 준비 중입니다. 발행 후 명세서에 승인번호를 기록해 주세요.
           </p>
           {exports.map((x) => (
             <section key={x.title} className="taxExport">

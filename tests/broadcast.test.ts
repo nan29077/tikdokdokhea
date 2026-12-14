@@ -8,7 +8,7 @@ process.argv.push('--dev')
 process.env.NODE_ENV = 'test'
 process.env.DEMO = 'true'
 process.env.LIVE_MEDIA_ORIGINS = 'https://stream.example.test'
-const { transaction, one } = await import('../server/db.ts')
+const { transaction, one, run } = await import('../server/db.ts')
 const { change, dashboard, publicData, publicLives } = await import('../server/commerce.ts')
 const user = (id: number) => one('SELECT * FROM users WHERE id=?', id)!
 const act = (uid: number, action: string, body: Row) =>
@@ -74,6 +74,26 @@ test('에이전시와 크리에이터는 배정된 공개 편성만 시작하고
   assert.equal(publicLives()[0].status, '방송 예정')
   act(3, 'onAir', start)
   act(2, 'onAir', { id: 1, status: '종료' })
+})
+
+test('제휴 기간에만 방송을 시작하고 제휴가 끝난 뒤에도 방송은 종료할 수 있다', () => {
+  const entry = { campaign: 1, title: '기간 검사', status: '방송 예정', at: '2026-12-13T20:00', priority: 1, visible: true }
+  act(1, 'live', entry)
+  const { id } = one('SELECT id FROM lives WHERE title=?', entry.title)!
+  const start = { id, status: '방송 중', link: 'https://www.tiktok.com/@sample/live' }
+  try {
+    run("UPDATE campaigns SET starts='2099-12-31' WHERE id=1")
+    assert.throws(() => act(3, 'onAir', start), /진행 중인 제휴/)
+    assert.throws(() => act(1, 'live', { ...entry, ...start }), /진행 중인 제휴/)
+    run('UPDATE campaigns SET starts=NULL WHERE id=1')
+    act(3, 'onAir', start)
+    run('UPDATE campaigns SET closed=1 WHERE id=1')
+    assert.throws(() => act(2, 'onAir', start), /진행 중인 제휴/)
+    act(3, 'onAir', { id, status: '종료' })
+    assert.equal(one('SELECT status FROM lives WHERE id=?', id)!.status, '종료')
+  } finally {
+    run('UPDATE campaigns SET starts=NULL,closed=0 WHERE id=1')
+  }
 })
 
 test('승인된 HTTPS 송출 주소만 방송 중에 공개한다', () => {

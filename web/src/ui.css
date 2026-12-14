@@ -45,6 +45,9 @@ dialog.sheet::backdrop {
   padding: 8px;
 }
 .sheet .options button {
+  scroll-margin-top: 70px;
+  overflow-wrap: anywhere;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -74,6 +77,8 @@ dialog.sheet::backdrop {
 .picker {
   position: relative;
   display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-weight: 400;
 }
 .pickerValue {
@@ -143,6 +148,10 @@ dialog.sheet::backdrop {
 }
 .chips .chipOther {
   flex: 1 1 100%;
+}
+.chips small[role='alert'] {
+  flex-basis: 100%;
+  color: #b71c42;
 }
 .boxMessage {
   padding: 18px 22px 6px;
