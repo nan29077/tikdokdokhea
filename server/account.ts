@@ -279,6 +279,21 @@ export function accounts(app: Express) {
       run('UPDATE tiktok_clips SET visible=0 WHERE uid=?', u.id)
       run("UPDATE invites SET status='탈퇴' WHERE creator=? OR agency=?", u.id, u.id)
       run('UPDATE users SET agency=NULL WHERE agency=?', u.id)
+      // 탈퇴한 크리에이터·소속사의 진행 중인 소속 계약과 요청도 함께 끝냅니다.
+      const day = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)
+      run(
+        "UPDATE agency_link_changes SET status='취소',responded=? WHERE status='대기' AND link IN (SELECT id FROM agency_links WHERE (creator=? OR agency=?) AND status IN ('요청','승인 대기','연결'))",
+        day,
+        u.id,
+        u.id,
+      )
+      run(
+        "UPDATE agency_links SET status=CASE WHEN status='연결' THEN '해지' ELSE '취소' END,ended=?,end_reason='회원 탈퇴' WHERE (creator=? OR agency=?) AND status IN ('요청','승인 대기','연결')",
+        day,
+        u.id,
+        u.id,
+      )
+      run("UPDATE agency_leaves SET status='취소',decided=CURRENT_TIMESTAMP WHERE (creator=? OR agency=?) AND status='해제 신청'", u.id, u.id)
       run('INSERT INTO audit(uid,action,target) VALUES(?,?,?)', u.id, 'leave', '')
       run('DELETE FROM sessions WHERE uid=?', u.id)
     })

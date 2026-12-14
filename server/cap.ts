@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS agency_payouts(id INTEGER PRIMARY KEY,agency INTEGER 
 CREATE TABLE IF NOT EXISTS cap_settlements(id INTEGER PRIMARY KEY,agency INTEGER REFERENCES users,creator INTEGER REFERENCES users,order_ext TEXT,month TEXT,base INTEGER,amount INTEGER,created TEXT DEFAULT CURRENT_TIMESTAMP,UNIQUE(creator,order_ext));
 CREATE TABLE IF NOT EXISTS creator_leads(id INTEGER PRIMARY KEY,owner INTEGER REFERENCES users,handle TEXT,name TEXT DEFAULT '',contact TEXT DEFAULT '',followers INTEGER,category TEXT DEFAULT '',stage TEXT DEFAULT '후보',memo TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP,updated TEXT DEFAULT CURRENT_TIMESTAMP,UNIQUE(owner,handle));
 CREATE TABLE IF NOT EXISTS violations(id INTEGER PRIMARY KEY,creator INTEGER REFERENCES users,agency INTEGER REFERENCES users,at TEXT,kind TEXT,detail TEXT,action TEXT DEFAULT '',retrain INTEGER DEFAULT 0,status TEXT DEFAULT '처리 중',by INTEGER REFERENCES users,created TEXT DEFAULT CURRENT_TIMESTAMP);`)
+// 소속 해제: 크리에이터 신청 → 최고 관리자 승인. 최고 관리자는 바로 해제할 수도 있습니다.
+db.exec(`CREATE TABLE IF NOT EXISTS agency_leaves(id INTEGER PRIMARY KEY,creator INTEGER REFERENCES users,agency INTEGER REFERENCES users,reason TEXT DEFAULT '',status TEXT DEFAULT '해제 신청',reply TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP,decided TEXT,by INTEGER REFERENCES users)`)
 const column = (table: string, name: string, type: string) => {
   if (!one(`SELECT 1 FROM pragma_table_info('${table}') WHERE name=?`, name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`)
 }
@@ -73,7 +75,9 @@ const days = (a: string, b: string) => Math.round((new Date(b + 'T00:00:00Z').ge
 export function sweepLinks() {
   const limit = addDays(today(), -CAP.requestDays)
   run("UPDATE agency_links SET status='만료',ended=?,end_reason='응답 없음' WHERE status='요청' AND requested<?", today(), limit)
+  const expiring = rows("SELECT * FROM agency_links WHERE status='연결' AND expires<?", today())
   run("UPDATE agency_links SET status='만료',ended=expires,end_reason='기간 종료' WHERE status='연결' AND expires<?", today())
+  for (const l of expiring) linkClosed(l)
   run("UPDATE agency_link_changes SET status='만료',responded=? WHERE status='대기' AND requested<?", today(), limit)
 }
 /** 주문 날짜에 유효한 소속 계약 */
@@ -127,7 +131,7 @@ export function capData(u: Row) {
   const admin = u.role === 'admin',
     agency = u.role === 'agency',
     creator = u.role === 'creator'
-  if (!admin && !agency && !creator) return { links: [], linkChanges: [], leads: [], violations: [], fees: [], capSettlements: [], linkCandidates: [], capAlerts: [] }
+  if (!admin && !agency && !creator) return { links: [], linkChanges: [], leads: [], violations: [], fees: [], capSettlements: [], linkCandidates: [], capAlerts: [], leaves: [], membership: null }
   const scope = admin ? '1' : agency ? 'l.agency=?' : 'l.creator=?'
   const args = admin ? [] : [u.id]
   const links = rows(
@@ -161,7 +165,15 @@ export function capData(u: Row) {
      WHERE ${admin ? '1' : agency ? 'v.agency=? OR v.creator IN (SELECT id FROM users WHERE agency=?)' : 'v.creator=?'} ORDER BY v.at DESC,v.id DESC`,
     ...(admin ? [] : agency ? [u.id, u.id] : [u.id]),
   )
-  return { links, linkChanges, linkCandidates, leads, violations, ...feeData(u), capAlerts: alerts(u, links, linkChanges) }
+  const leaves = rows(
+    `SELECT r.*,c.name creatorName,a.name agencyName FROM agency_leaves r JOIN users c ON c.id=r.creator JOIN users a ON a.id=r.agency
+     WHERE ${admin ? '1' : agency ? 'r.agency=?' : 'r.creator=?'} ORDER BY r.status='해제 신청' DESC,r.id DESC LIMIT 200`,
+    ...args,
+  )
+  const membership = creator && u.agency ? one('SELECT id,name FROM users WHERE id=?', u.agency) ?? null : null
+  const capAlerts = alerts(u, links, linkChanges)
+  if (admin) for (const r of leaves.filter((r) => r.status === '해제 신청')) capAlerts.push({ key: 'l' + r.id, text: `소속 해제 신청 · ${r.agencyName} · ${r.creatorName}` })
+  return { links, linkChanges, linkCandidates, leads, violations, leaves, membership, ...feeData(u), capAlerts }
 }
 
 function alerts(u: Row, links: Row[], changes: Row[]) {
@@ -182,12 +194,11 @@ function alerts(u: Row, links: Row[], changes: Row[]) {
 function feeData(u: Row) {
   const admin = u.role === 'admin',
     agency = u.role === 'agency'
-  const scope = admin ? '1' : agency ? 'l.agency=?' : 'l.creator=?'
   const args = admin ? [] : [u.id]
   // 소속 계약 건과 소속 등록(계약 없음) 건을 함께 계산합니다. 받는 곳은 items.mgmt_agency입니다.
   const lineScope = admin ? '1' : agency ? 'i.mgmt_agency=?' : 'cp.creator=?'
   const lines = rows(
-    `SELECT substr(o.created,1,7) month,i.mgmt_agency agency,cp.creator,a.name agencyName,a.role agencyRole,c.name creatorName,i.channel,i.mgmt_rate,i.actual,
+    `SELECT substr(datetime(o.created,'+9 hours'),1,7) month,i.mgmt_agency agency,cp.creator,a.name agencyName,a.role agencyRole,c.name creatorName,i.channel,i.mgmt_rate,i.actual,
        round(t.price*coalesce(i.rate,t.rate)*i.qty/100) estimate
      FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN campaigns cp ON cp.id=i.campaign JOIN users a ON a.id=i.mgmt_agency JOIN users c ON c.id=cp.creator
      WHERE i.status NOT IN ('취소','반품') AND i.mgmt_rate IS NOT NULL AND ${lineScope}`,
@@ -218,7 +229,8 @@ function feeData(u: Row) {
     if (x.actual == null) g.confirmed = false
   }
   const capSettlements = rows(
-    `SELECT s.month,s.agency,s.creator,sum(s.amount) amount,count(*) count FROM cap_settlements s JOIN agency_links l ON l.agency=s.agency AND l.creator=s.creator WHERE ${scope} GROUP BY s.month,s.agency,s.creator`,
+    // 같은 소속사·크리에이터의 계약이 여러 건(재계약)이어도 정산 금액은 한 번만 더합니다.
+    `SELECT s.month,s.agency,s.creator,sum(s.amount) amount,count(*) count FROM cap_settlements s WHERE ${admin ? '1' : agency ? 's.agency=?' : 's.creator=?'} GROUP BY s.month,s.agency,s.creator`,
     ...args,
   )
   const paid = rows(`SELECT p.* FROM agency_payouts p JOIN users c ON c.id=p.creator WHERE ${admin ? '1' : agency ? 'p.agency=?' : 'p.creator=?'}`, ...args)
@@ -234,7 +246,21 @@ function feeData(u: Row) {
         method: p?.method ?? '',
         received: p?.received ?? null,
         dispute: p?.dispute ?? '',
-        status: p ? (p.dispute ? '이의 제기' : p.received ? '수령 확인' : '정산 완료') : g.confirmed ? '정산 대기' : '확정 전',
+        // 지급 기록 뒤에 주문·반품이 생겨 금액이 달라지면 수령 확인 여부와 관계없이 차액을 표시합니다.
+        extra: p ? g.fee - p.amount : 0,
+        status: p
+          ? p.dispute
+            ? '이의 제기'
+            : g.fee > p.amount
+              ? '추가 정산 필요'
+              : g.fee < p.amount
+                ? '과지급 확인'
+                : p.received
+                  ? '수령 확인'
+                  : '정산 완료'
+          : g.confirmed
+            ? '정산 대기'
+            : '확정 전',
       }
     })
     .sort((a, b) => (a.month < b.month ? 1 : a.month > b.month ? -1 : String(a.creatorName).localeCompare(String(b.creatorName))))
@@ -249,6 +275,7 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
   const actions = [
     'linkRequest', 'linkRespond', 'linkApprove', 'linkCancel', 'linkEnd', 'linkTiktok', 'linkChange', 'changeRespond', 'changeCancel', 'linkEdit',
     'lead', 'removeLead', 'violation', 'removeViolation', 'feePaid', 'feeUnpaid', 'feeReceived', 'feeDispute', 'feeResolve',
+    'leaveRequest', 'leaveCancel', 'leaveDecide', 'agencyRelease',
   ]
   if (!actions.includes(action)) return undefined
   sweepLinks()
@@ -270,7 +297,11 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
       valid(target, '크리에이터를 선택해 주세요.')
       if (ownerRow.role === 'agency') valid(!target.agency || target.agency === owner, '다른 MCN 소속 크리에이터입니다.')
       else valid(!target.agency, 'MCN 소속 크리에이터는 해당 MCN을 계약 주체로 선택해 주세요.')
-      if (agency) valid(target.agency === u.id || target.visible, '소속 크리에이터 또는 공개된 크리에이터만 요청할 수 있습니다.')
+      if (agency)
+        valid(
+          target.agency === u.id || target.visible || one("SELECT 1 FROM agency_links WHERE agency=? AND creator=? AND status IN ('연결','만료','해지') AND responded IS NOT NULL", u.id, target.id),
+          '소속 크리에이터, 공개된 크리에이터 또는 이전에 계약한 크리에이터만 요청할 수 있습니다.',
+        )
       valid(!one(`SELECT 1 FROM agency_links WHERE creator=? AND status IN ${open}`, target.id), '이미 진행 중인 소속 계약이 있습니다.')
       valid(
         one('SELECT count(*) n FROM agency_links WHERE by=? AND requested=?', u.id, today())!.n < CAP.dailyRequests,
@@ -347,6 +378,7 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
       const reason = maybe.parse(b.reason) || (creator ? '크리에이터 해지' : '소속사 해지')
       run("UPDATE agency_links SET status='해지',ended=?,end_reason=? WHERE id=?", today(), reason.slice(0, 200), l.id)
       run("UPDATE agency_link_changes SET status='취소',responded=? WHERE link=? AND status='대기'", today(), l.id)
+      linkClosed(l)
       log('linkEnd', l.id)
       return { ok: true }
     }
@@ -415,6 +447,7 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
         f.starts, f.expires, f.fee, (f.live_fee ?? null), f.status, f.tiktok, f.memo, f.status, today(), ending ? 1 : 0, today(), ending ? 1 : 0, ending ? 1 : 0, l.id,
       )
       if (f.status === '연결' && l.status !== '연결') connected(l)
+      if (l.status === '연결' && ['만료', '해지'].includes(f.status)) linkClosed(l)
       log('linkEdit', l.id)
       return { ok: true }
     }
@@ -490,7 +523,7 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
         .object({ agency: id, creator: id, month: z.string().regex(/^\d{4}-\d\d$/), amount: z.coerce.number().int().min(0).max(1e10), method: maybe })
         .parse(b)
       run(
-        'INSERT INTO agency_payouts(agency,creator,month,amount,method,by) VALUES(?,?,?,?,?,?) ON CONFLICT(agency,creator,month) DO UPDATE SET amount=excluded.amount,method=excluded.method,by=excluded.by,created=CURRENT_TIMESTAMP',
+        'INSERT INTO agency_payouts(agency,creator,month,amount,method,by) VALUES(?,?,?,?,?,?) ON CONFLICT(agency,creator,month) DO UPDATE SET received=CASE WHEN agency_payouts.amount=excluded.amount THEN agency_payouts.received END,amount=excluded.amount,method=excluded.method,by=excluded.by,created=CURRENT_TIMESTAMP',
         f.agency, f.creator, f.month, f.amount, f.method, u.id,
       )
       log('feePaid', `${f.agency}:${f.creator}:${f.month}`)
@@ -512,6 +545,41 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
       }
       return { ok: true }
     }
+    case 'leaveRequest': {
+      check(creator)
+      valid(u.agency, '소속된 MCN·에이전시가 없습니다.')
+      valid(!one("SELECT 1 FROM agency_leaves WHERE creator=? AND status='해제 신청'", u.id), '이미 소속 해제를 신청했습니다.')
+      run('INSERT INTO agency_leaves(creator,agency,reason) VALUES(?,?,?)', u.id, u.agency, maybe.parse(b.reason).slice(0, 300))
+      log('leaveRequest', u.agency)
+      return { ok: true }
+    }
+    case 'leaveCancel': {
+      const r = one("SELECT * FROM agency_leaves WHERE id=? AND status='해제 신청'", id.parse(b.id))
+      check(r && creator && r.creator === u.id)
+      run("UPDATE agency_leaves SET status='취소',decided=CURRENT_TIMESTAMP WHERE id=?", r.id)
+      return { ok: true }
+    }
+    case 'leaveDecide': {
+      check(admin)
+      const r = one("SELECT * FROM agency_leaves WHERE id=? AND status='해제 신청'", id.parse(b.id))
+      valid(r, '처리할 수 있는 해제 신청이 아닙니다.')
+      const approve = b.approve !== false
+      const reply = maybe.parse(b.reply).slice(0, 300)
+      if (approve) releaseAgency(r.creator, '소속 해제 승인')
+      run('UPDATE agency_leaves SET status=?,reply=?,decided=CURRENT_TIMESTAMP,by=? WHERE id=?', approve ? '승인' : '반려', reply, u.id, r.id)
+      log('leaveDecide', r.id)
+      return { ok: true }
+    }
+    case 'agencyRelease': {
+      // 최고 관리자 직접 해제(분쟁·오등록 정정)
+      check(admin)
+      const c = one("SELECT id,agency FROM users WHERE id=? AND role='creator'", id.parse(b.creator))
+      valid(c?.agency, '소속이 있는 크리에이터를 선택해 주세요.')
+      releaseAgency(c.id, maybe.parse(b.reason).slice(0, 200) || '관리자 소속 해제')
+      run("UPDATE agency_leaves SET status='승인',reply='관리자 직접 해제',decided=CURRENT_TIMESTAMP,by=? WHERE creator=? AND status='해제 신청'", u.id, c.id)
+      log('agencyRelease', c.id)
+      return { ok: true }
+    }
     case 'feeUnpaid': {
       check(admin)
       run('DELETE FROM agency_payouts WHERE agency=? AND creator=? AND month=?', id.parse(b.agency), id.parse(b.creator), String(b.month))
@@ -519,6 +587,25 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
     }
   }
   return undefined
+}
+/** 소속 계약이 끝나면(해지·만료) 그 소속사와 진행 중인 다른 계약이 없을 때 소속도 함께 해제합니다. */
+export function linkClosed(l: Row) {
+  if (one(`SELECT 1 FROM agency_links WHERE agency=? AND creator=? AND id<>? AND status IN ${open}`, l.agency, l.creator, l.id)) return
+  if (!one('SELECT 1 FROM users WHERE id=? AND agency=?', l.creator, l.agency)) return
+  run('UPDATE users SET agency=NULL WHERE id=? AND agency=?', l.creator, l.agency)
+  run("UPDATE invites SET status='계약 종료' WHERE creator=? AND agency=? AND status NOT IN ('탈퇴')", l.creator, l.agency)
+  run("UPDATE agency_leaves SET status='승인',reply='소속 계약 종료로 자동 해제',decided=CURRENT_TIMESTAMP WHERE creator=? AND status='해제 신청'", l.creator)
+}
+/** 소속 해제: 소속 등록을 지우고 그 소속사와 진행 중인 계약 요청·계약을 끝냅니다. 지난 주문의 수수료 기록은 그대로입니다. */
+export function releaseAgency(creator: number, reason: string) {
+  const c = one("SELECT id,agency FROM users WHERE id=? AND role='creator'", creator)
+  if (!c?.agency) return
+  const day = today()
+  const ending = rows(`SELECT id FROM agency_links WHERE creator=? AND agency=? AND status IN ${open}`, creator, c.agency)
+  run(`UPDATE agency_links SET status=CASE WHEN status='연결' THEN '해지' ELSE '취소' END,ended=?,end_reason=? WHERE creator=? AND agency=? AND status IN ${open}`, day, reason, creator, c.agency)
+  for (const l of ending) run("UPDATE agency_link_changes SET status='취소',responded=? WHERE link=? AND status='대기'", day, l.id)
+  run('UPDATE users SET agency=NULL WHERE id=?', creator)
+  run("UPDATE invites SET status='해제' WHERE creator=? AND agency=? AND status NOT IN ('탈퇴')", creator, c.agency)
 }
 /** 연결이 확정되면 MCN 계약은 크리에이터를 그 MCN 소속으로 이어 줍니다(팀·제휴·정산 메뉴가 같은 기준을 씀). */
 function connected(l: Row) {

@@ -14,6 +14,87 @@ const stages = ['후보', '연락', '제안', '연결', '보류']
 const plus = (days: number) => new Date(Date.now() + 9 * 3600000 + days * 86400000).toISOString().slice(0, 10)
 const feeText = (l: Row) => `관리 수수료 ${l.fee}%` + (l.live_fee != null ? ` · LIVE ${l.live_fee}%` : '')
 
+/** 소속(MCN·에이전시) 해제: 크리에이터 신청 → 최고 관리자 승인. 소속 계약이 끝나면 자동으로 해제됩니다. */
+function Membership({ u, data, action }: Kit) {
+  const admin = u.role === 'admin',
+    agency = u.role === 'agency',
+    creator = u.role === 'creator'
+  const leaves: Row[] = data.leaves || []
+  const pending = leaves.filter((r) => r.status === '해제 신청')
+  const members: Row[] = admin ? (data.people || []).filter((p: Row) => p.role === 'creator' && p.agency) : []
+  const agencyName = (id: number) => (data.people || []).find((p: Row) => p.id === id)?.name || '#' + id
+  if (creator) {
+    const mine = pending[0]
+    return (
+      <section className="partnerSection">
+        <div className="sectionHead">
+          <div>
+            <h3>내 소속</h3>
+            <p>
+              {data.membership
+                ? `${data.membership.name} 소속입니다. 소속 계약이 끝나면 자동으로 해제되고, 그 전에 해제하려면 신청 후 최고 관리자 승인을 받습니다.`
+                : '소속된 MCN·에이전시가 없습니다.'}
+            </p>
+          </div>
+        </div>
+        <div className="rowActions">
+          {data.membership && !mine && action('소속 해제 신청', 'leaveRequest', {}, [['reason', '해제 사유 (선택)']])}
+          {mine && (
+            <>
+              <Badge s="해제 신청" /> <span>{mine.created.slice(0, 10)} 신청 · 관리자 검토 중</span> {action('신청 취소', 'leaveCancel', { id: mine.id })}
+            </>
+          )}
+        </div>
+        {leaves.filter((r) => r.status !== '해제 신청').slice(0, 3).map((r) => (
+          <p key={r.id} className="hint">
+            {r.created.slice(0, 10)} {r.agencyName} 해제 신청 <Badge s={r.status} /> {r.reply && '· ' + r.reply}
+          </p>
+        ))}
+      </section>
+    )
+  }
+  if (!admin && !(agency && leaves.length)) return null
+  return (
+    <section className="partnerSection">
+      <div className="sectionHead">
+        <div>
+          <h3>소속 해제</h3>
+          <p>
+            {admin
+              ? '크리에이터가 신청한 소속 해제를 승인하거나 반려합니다. 승인하면 소속과 그 소속사의 진행 중인 계약이 함께 끝나고, 지난 주문의 수수료 기록은 그대로 남습니다. 소속 계약이 해지·만료되면 자동으로 해제됩니다.'
+              : '소속 크리에이터의 해제 신청 내역입니다. 처리는 최고 관리자가 합니다.'}
+          </p>
+        </div>
+      </div>
+      {admin && members.length > 0 && (
+        <div className="rowActions">
+          {action('소속 직접 해제', 'agencyRelease', {}, [
+            ['creator', '크리에이터', members.map((p): [number, string] => [p.id, `${p.name} · ${agencyName(p.agency)}`])],
+            ['reason', '사유 (선택)'],
+          ])}
+        </div>
+      )}
+      {leaves.length === 0 && <p className="hint">해제 신청이 없습니다.</p>}
+      {leaves.slice(0, 30).map((r) => (
+        <div key={r.id} className="rowActions">
+          <Badge s={r.status} />
+          <span>
+            {r.created.slice(0, 10)} · {r.creatorName} · {r.agencyName}
+            {r.reason && ' · 사유: ' + r.reason}
+            {r.reply && ' · ' + r.reply}
+          </span>
+          {admin && r.status === '해제 신청' && (
+            <>
+              {action('승인', 'leaveDecide', { id: r.id, approve: true })}
+              {action('반려', 'leaveDecide', { id: r.id, approve: false }, [['reply', '반려 사유']])}
+            </>
+          )}
+        </div>
+      ))}
+    </section>
+  )
+}
+
 /** 소속 계약 목록과 요청·수락·승인·변경·연장·해지 */
 export function Links(kit: Kit) {
   const { u, data, action, List, userOptions } = kit
@@ -48,6 +129,7 @@ export function Links(kit: Kit) {
             (admin ? 'MCN 계약은 최고 관리자 승인' : '최고 관리자 승인') +
             ' → 연결 순서입니다. 첫 연결은 최대 2개월, 재연결·연장은 최대 1년이고 만료 30일 전부터 알려 드립니다. TikTok Partner Center(Creator Management → Manage partnerships → Add new creator)에서도 같은 조건으로 요청을 보낸 뒤 TikTok 상태를 기록하세요.'}
       </p>
+      <Membership {...kit} />
       {(admin || agency) && (
         <div className="rowActions">
           {candidates.length > 1 && <button onClick={() => openBulk('request')}>여러 명에게 계약 요청</button>}
@@ -343,6 +425,8 @@ export function Fees(kit: Kit) {
               커미션 기준 {money(f.base)} · LIVE 수수료 {money(f.live)} · TikTok 정산 {f.tiktok == null ? '리포트 없음' : money(f.tiktok) + ` (차이 ${money(f.tiktok - f.fee)})`}
               {f.paid != null && ` · 정산 완료 ${money(f.paid)} ${f.method}`}
             </p>
+            {f.extra > 0 && <p>지급 기록 뒤 주문이 늘어 {money(f.extra)}을 더 정산해야 합니다. 정산 완료 기록을 새 금액으로 다시 남겨 주세요.</p>}
+            {f.extra < 0 && <p>지급 기록 뒤 반품·취소로 관리 수수료가 {money(-f.extra)} 줄었습니다. 과지급분을 확인해 주세요.</p>}
             {f.dispute && <p>이의 제기 · {f.dispute}</p>}
             {f.received && <p>수령 확인 {f.received} UTC</p>}
             {u.role === 'agency' && f.paid != null && (
@@ -355,7 +439,7 @@ export function Fees(kit: Kit) {
             {admin && (
               <div className="rowActions">
                 {action('정산 완료 기록', 'feePaid', { agency: f.agency, creator: f.creator, month: f.month }, [
-                  ['amount', '정산 금액 (원)', 'number', f.paid ?? f.tiktok ?? f.fee],
+                  ['amount', '정산 금액 (원)', 'number', f.extra ? f.fee : (f.paid ?? f.tiktok ?? f.fee)],
                   ['method', '방법 (선택, 예: TikTok 직접 지급, 계좌 이체)'],
                 ])}
                 {f.paid != null && action('정산 기록 취소', 'feeUnpaid', { agency: f.agency, creator: f.creator, month: f.month })}

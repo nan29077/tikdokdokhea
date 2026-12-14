@@ -44,6 +44,9 @@ CREATE TABLE IF NOT EXISTS tap_products(id INTEGER PRIMARY KEY,campaign INTEGER 
 CREATE TABLE IF NOT EXISTS tap_creators(campaign INTEGER REFERENCES tap_campaigns,creator INTEGER REFERENCES users,added TEXT DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(campaign,creator));
 CREATE TABLE IF NOT EXISTS imports(id INTEGER PRIMARY KEY,uid INTEGER REFERENCES users,name TEXT,total INTEGER,added INTEGER,updated INTEGER,skipped INTEGER,created TEXT DEFAULT CURRENT_TIMESTAMP);`)
 
+// 예전에 만든 TAP 제휴에 상품의 정산 방식을 채웁니다.
+run(`UPDATE campaigns SET pricing=(SELECT pricing FROM products WHERE id=campaigns.product),fixed_fee=(SELECT fixed_fee FROM products WHERE id=campaigns.product)
+     WHERE tap IS NOT NULL AND coalesce(pricing,'커미션형')='커미션형' AND (SELECT pricing FROM products WHERE id=campaigns.product)<>'커미션형'`)
 export const shopStatuses = ['대기', '활성', '만료', '취소'] as const
 export const contractStatuses = ['협의', '진행', '종료'] as const
 export const sampleSteps = ['준비', '신청', '승인', '발송', '수령', '콘텐츠 제출', '반려'] as const
@@ -71,8 +74,10 @@ function syncTap(campaign: number) {
   for (const p of rows("SELECT * FROM tap_products WHERE campaign=? AND status='승인'", campaign))
     for (const c of rows('SELECT creator FROM tap_creators WHERE campaign=?', campaign))
       run(
-        `INSERT INTO campaigns(product,creator,rate,starts,ends,tap,sample_rule) VALUES(?,?,?,?,?,?,?)
-         ON CONFLICT(product,creator) DO UPDATE SET rate=excluded.rate,starts=excluded.starts,ends=excluded.ends WHERE campaigns.tap=excluded.tap`,
+        // 상품의 정산 방식(커미션형 / 고정비+커미션형 / 고정비형)과 고정비도 함께 이어 받습니다.
+        `INSERT INTO campaigns(product,creator,rate,starts,ends,tap,sample_rule,pricing,fixed_fee)
+         SELECT ?,?,?,?,?,?,?,pricing,fixed_fee FROM products WHERE id=?
+         ON CONFLICT(product,creator) DO UPDATE SET rate=excluded.rate,starts=excluded.starts,ends=excluded.ends,pricing=excluded.pricing,fixed_fee=excluded.fixed_fee WHERE campaigns.tap=excluded.tap`,
         p.product,
         c.creator,
         tapRate(p.rate, t.share),
@@ -80,6 +85,7 @@ function syncTap(campaign: number) {
         t.ends,
         campaign,
         p.samples ? '무료 샘플' : '샘플 없음',
+        p.product,
       )
 }
 /** 제휴 상태: 제안 → 수락 → 진행 → 종료 */
@@ -345,11 +351,9 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
       if (action === 'tapRemoveCreator') {
         run('DELETE FROM tap_creators WHERE campaign=? AND creator=?', campaign.id, creator)
         // 주문·방송이 없는 제휴만 정리합니다.
-        run(
-          'DELETE FROM campaigns WHERE tap=? AND creator=? AND id NOT IN (SELECT campaign FROM items) AND id NOT IN (SELECT campaign FROM lives)',
-          campaign.id,
-          creator,
-        )
+        const unused = 'tap=? AND creator=? AND id NOT IN (SELECT campaign FROM items) AND id NOT IN (SELECT campaign FROM lives) AND id NOT IN (SELECT campaign FROM charges)'
+        run(`DELETE FROM briefs WHERE campaign IN (SELECT id FROM campaigns WHERE ${unused})`, campaign.id, creator)
+        run(`DELETE FROM campaigns WHERE ${unused}`, campaign.id, creator)
       } else {
         valid(campaign.status !== '종료', '종료된 캠페인입니다.')
         run('INSERT OR IGNORE INTO tap_creators(campaign,creator) VALUES(?,?)', campaign.id, creator)

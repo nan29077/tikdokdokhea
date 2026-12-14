@@ -233,6 +233,8 @@ const handle: ErrorRequestHandler = (err, req, res, next) => {
       .json({ error: '입력 형식과 필수 항목을 확인해 주세요. ' + err.issues[0].path.join('.') })
   if (typeof err.code === 'number') return res.status(err.code).json({ error: err.message })
   if (err.errcode === 2067) return res.status(409).json({ error: '이미 등록된 정보입니다.' })
+  // 다른 기록이 참조하는 행을 지우려 할 때(외래 키)
+  if (err.errcode === 787) return res.status(409).json({ error: '연결된 기록이 있어 처리할 수 없습니다. 연결된 방송·청구·제휴를 먼저 정리해 주세요.' })
   console.error(err.code, err.name)
   res
     .status(err.status || 500)

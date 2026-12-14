@@ -156,7 +156,7 @@ const keywords: Record<string, string> = {
   tapOffers: '콘텐츠 검수 브리프 Shop 확인',
   offers: '상품별 추천 크리에이터 제안 콘텐츠 검수 브리프 Shop 확인',
   training: 'TAP 샘플 자동 승인 규칙 발송',
-  links: 'MCN 승인 일괄 연장 만료 직속',
+  links: 'MCN 승인 일괄 연장 만료 직속 소속 해제 탈퇴 이적',
   board: 'MCN 매출',
   live: 'LIVE 방송 편성 공개 숏폼 커머스',
   imports: 'CSV TSP',

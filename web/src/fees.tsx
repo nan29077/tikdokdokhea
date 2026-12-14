@@ -66,7 +66,7 @@ export function FeeSettings({ u, data, action, List }: Kit) {
                 ['rate', `${k.label} % (${k.min}~${k.max})`, 'number', k.rule?.value ?? (admin ? k.def : '')],
                 ['memo', '메모 (선택)', 'text', k.rule?.memo ?? ''],
               ])}
-              {k.rule && !admin && action('일괄 값 지우기', 'feeRuleRemove', { id: k.rule.id })}
+              {k.rule && action(admin ? `처음 값(${k.def}%)으로 되돌리기` : '일괄 값 지우기', 'feeRuleRemove', { id: k.rule.id })}
             </div>
           )}
         />

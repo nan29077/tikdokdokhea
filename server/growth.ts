@@ -182,7 +182,7 @@ function anomalies(u: Row) {
     if (!admin && x.agency !== u.id) continue
     const ours = one(
       `SELECT coalesce(sum(round(coalesce(i.actual,round(t.price*coalesce(i.rate,t.rate)*i.qty/100))*i.mgmt_rate/100)),0) fee FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN agency_links l ON l.id=i.link
-       WHERE ${OK} AND l.agency=? AND l.creator=? AND substr(o.created,1,7)=?`,
+       WHERE ${OK} AND l.agency=? AND l.creator=? AND ${KM}=?`,
       x.agency,
       x.creator,
       x.month,
@@ -190,6 +190,21 @@ function anomalies(u: Row) {
     const gap = x.tiktok - ours
     if (Math.abs(gap) > Math.max(100, Math.abs(ours) * 0.01))
       out.push({ key: `capdiff:${x.month}:${x.agency}:${x.creator}:${x.tiktok}`, kind: 'TikTok 정산액 차이', text: `${x.month} · ${x.name}: TikTok 정산 ${x.tiktok.toLocaleString('ko-KR')}원, 우리 계산 ${ours.toLocaleString('ko-KR')}원 (차이 ${gap.toLocaleString('ko-KR')}원)`, href: '#fees' })
+  }
+  // 관리 수수료 지급 기록 뒤에 주문·반품이 생겨 지급액과 계산이 달라진 달
+  for (const p of rows(
+    `SELECT p.id,p.month,p.amount,p.agency,p.creator,c.name,a.name agencyName FROM agency_payouts p JOIN users c ON c.id=p.creator JOIN users a ON a.id=p.agency`,
+  )) {
+    if (!admin && p.agency !== u.id) continue
+    const ours = one(
+      `SELECT coalesce(sum(round(coalesce(i.actual,round(t.price*coalesce(i.rate,t.rate)*i.qty/100))*i.mgmt_rate/100)),0) fee FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN campaigns c ON c.id=i.campaign
+       WHERE ${OK} AND i.mgmt_rate IS NOT NULL AND i.mgmt_agency=? AND c.creator=? AND ${KM}=?`,
+      p.agency,
+      p.creator,
+      p.month,
+    )!.fee
+    if (ours !== p.amount)
+      out.push({ key: `payoutgap:${p.id}:${p.amount}:${ours}`, kind: '지급 후 금액 변동', text: `${p.month} · ${p.agencyName} · ${p.name}: 지급 기록 ${p.amount.toLocaleString('ko-KR')}원, 현재 계산 ${ours.toLocaleString('ko-KR')}원 (차이 ${(ours - p.amount).toLocaleString('ko-KR')}원)`, href: '#fees' })
   }
   const done = new Set(rows('SELECT key FROM anomaly_done').map((r) => r.key))
   return out.filter((a) => !done.has(a.key))

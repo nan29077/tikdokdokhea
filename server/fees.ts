@@ -20,7 +20,7 @@ export const feeKinds: Record<string, Kind> = {
   },
   commission_platform: {
     label: '커미션 중개 수수료',
-    def: 0,
+    def: 10,
     min: 0,
     max: 100,
     agency: false,

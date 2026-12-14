@@ -8,6 +8,16 @@ import { growthChange, growthData, publicRanking } from './growth.ts'
 import { matchData, matchChange } from './matches.ts'
 import { billingChange, billingData, liveCharge, pricingOf } from './billing.ts'
 import { feeChange, feeData } from './fees.ts'
+import { normalizeHandle } from './tiktok.ts'
+/** 승인된 크리에이터 신청서의 틱톡 아이디를 TikTok 연동 계정으로 등록합니다(이미 등록됐거나 다른 사람이 쓰는 아이디는 건드리지 않음). */
+function registerHandle(uid: number, raw: unknown) {
+  const handle = normalizeHandle(String(raw || ''))
+  if (!handle || one('SELECT 1 FROM tiktok_accounts WHERE uid=?', uid) || one('SELECT 1 FROM tiktok_accounts WHERE handle=?', handle)) return
+  run('INSERT INTO tiktok_accounts(uid,handle) VALUES(?,?)', uid, handle)
+}
+// 이전에 승인된 크리에이터도 한 번 채워 둡니다.
+for (const r of rows("SELECT r.uid,r.detail FROM requests r JOIN users u ON u.id=r.uid WHERE r.kind='creator' AND r.status='승인' AND u.role='creator'"))
+  registerHandle(r.uid, JSON.parse(r.detail || '{}').handle)
 export function check(test: unknown, msg = '접근 권한이 없습니다.', code = 403): asserts test {
   if (!test) throw Object.assign(new Error(msg), { code })
 }
@@ -327,6 +337,7 @@ export function change(u: Row, action: string, b: Row) {
           run('UPDATE users SET code=? WHERE id=? AND code IS NULL', newCode(), r.uid)
         // 추천 코드로 신청한 크리에이터는 승인과 함께 해당 MCN·에이전시 소속이 됩니다.
         const detail = JSON.parse(r.detail)
+        if (r.kind === 'creator') registerHandle(r.uid, detail.handle)
         const referral = r.kind === 'creator' ? Number(detail.agencyId) || 0 : 0
         if (referral && one("SELECT 1 FROM users WHERE id=? AND role='agency'", referral)) {
           const how = detail.via === 'agency' ? '직접 등록' : '추천 가입'
@@ -765,6 +776,8 @@ export function change(u: Row, action: string, b: Row) {
           !one('SELECT 1 FROM items i JOIN skus s ON s.id=i.sku WHERE s.product=?', p.id),
         '제휴나 주문이 있는 상품은 삭제할 수 없습니다. 보류 또는 비공개로 바꿔 주세요.',
       )
+      valid(!one('SELECT 1 FROM tap_products WHERE product=?', p.id), 'TAP 캠페인에 등록된 상품입니다. 캠페인에서 먼저 빼 주세요.')
+      run('DELETE FROM sample_rules WHERE product=?', p.id)
       run('DELETE FROM terms WHERE sku IN (SELECT id FROM skus WHERE product=?)', p.id)
       run('DELETE FROM skus WHERE product=?', p.id)
       run('DELETE FROM evidence WHERE product=?', p.id)
@@ -802,6 +815,8 @@ export function change(u: Row, action: string, b: Row) {
           !one('SELECT 1 FROM items WHERE campaign=?', key()),
         '방송이나 주문이 있는 제휴는 삭제할 수 없습니다.',
       )
+      valid(!one('SELECT 1 FROM charges WHERE campaign=?', key()), '고정비 청구 이력이 있는 제휴는 삭제할 수 없습니다. 종료로 바꿔 주세요.')
+      run('DELETE FROM briefs WHERE campaign=?', key())
       run('DELETE FROM campaigns WHERE id=?', key())
       break
     }
@@ -811,6 +826,13 @@ export function change(u: Row, action: string, b: Row) {
       broadcastCampaign(live.campaign)
       check(admin || !live.visible, '관리자가 공개한 편성은 관리자에게 삭제를 요청해 주세요.')
       valid(live.status !== '방송 중', '방송을 종료한 뒤 삭제해 주세요.')
+      // 결제가 진행된 고정비 청구가 있으면 먼저 취소·환불합니다. 결제 전 청구는 방송과 함께 지우고, 취소·환불 이력은 남깁니다.
+      valid(
+        !one("SELECT 1 FROM charges WHERE live=? AND status NOT IN ('결제 대기','취소','환불 완료')", live.id),
+        '결제가 진행된 고정비 청구가 있는 방송입니다. 고정비 청구·결제에서 취소·환불한 뒤 삭제해 주세요.',
+      )
+      run("DELETE FROM charges WHERE live=? AND status='결제 대기'", live.id)
+      run('UPDATE charges SET live=NULL WHERE live=?', live.id)
       run('DELETE FROM live_streams WHERE live=?', live.id)
       run('DELETE FROM lives WHERE id=?', live.id)
       break
