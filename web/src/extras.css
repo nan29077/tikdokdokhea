@@ -1,0 +1,148 @@
+/* 알림함·오픈 제휴·광고 코드·세금 화면 */
+.heading .noticeBell {
+  position: relative;
+  margin-left: auto;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  color: #2b2640;
+  background: #fff;
+  border: 1px solid #ebe8f2;
+}
+.heading .noticeBell + mark {
+  margin-left: 10px;
+}
+.heading .noticeBell span {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #fe2c55;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+}
+.noticeList {
+  list-style: none;
+  margin: 12px 0 22px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.dash .noticeList li button {
+  width: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 12px;
+  align-items: start;
+  padding: 14px 16px;
+  border: 1px solid #ebe8f2;
+  border-radius: 14px;
+  background: #fff;
+  text-align: left;
+  color: #6b6580;
+}
+.dash .noticeList .unread button {
+  border-color: #25f4ee;
+  background: #f2fefe;
+  color: #2b2640;
+}
+.noticeList button span {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.noticeList strong {
+  color: #2b2640;
+}
+.noticeList small {
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.noticeList time {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.noticeList .noData {
+  padding: 18px;
+  color: #6b6580;
+}
+.adCode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.adCode code {
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #f4f2fa;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.adCode button {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.taxProfile,
+.taxExport {
+  margin: 14px 0 18px;
+  padding: 16px 18px;
+  border: 1px solid #ebe8f2;
+  border-radius: 14px;
+  background: #fff;
+}
+.taxProfile h3,
+.taxExport h3 {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+.taxExport .btn {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.taxLines {
+  width: 100%;
+  margin: 4px 0 12px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.taxLines td {
+  padding: 6px 4px;
+  border-bottom: 1px solid #f0eef5;
+}
+.taxLines td:last-child {
+  text-align: right;
+  white-space: nowrap;
+  font-weight: 700;
+}
+.taxLines .reference td {
+  color: #9a94ab;
+}
+@media (max-width: 760px) {
+  .dash .noticeList li button {
+    grid-template-columns: auto 1fr;
+  }
+  .dash .noticeList li time {
+    grid-column: 2;
+  }
+  .taxLines td:nth-child(2) {
+    display: none;
+  }
+}

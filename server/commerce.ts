@@ -9,6 +9,9 @@ import { matchData, matchChange } from './matches.ts'
 import { billingChange, billingData, liveCharge, pricingOf } from './billing.ts'
 import { feeChange, feeData } from './fees.ts'
 import { normalizeHandle } from './tiktok.ts'
+import { notify, noticeChange, noticeData } from './notify.ts'
+import { openChange, openData } from './open.ts'
+import { taxChange, taxData } from './tax.ts'
 /** 승인된 크리에이터 신청서의 틱톡 아이디를 TikTok 연동 계정으로 등록합니다(이미 등록됐거나 다른 사람이 쓰는 아이디는 건드리지 않음). */
 function registerHandle(uid: number, raw: unknown) {
   const handle = normalizeHandle(String(raw || ''))
@@ -122,8 +125,9 @@ export function publicData(u?: Row) {
     demo,
     config: config(),
     alerts: u
-      ? rows('SELECT kind,status FROM requests WHERE uid=? ORDER BY id DESC LIMIT 10', u.id)
-          .map((r) => r.kind + ' · ' + r.status)
+      ? rows('SELECT title FROM notices WHERE uid=? AND read=0 ORDER BY id DESC LIMIT 10', u.id)
+          .map((r) => r.title as string)
+          .concat(rows('SELECT kind,status FROM requests WHERE uid=? ORDER BY id DESC LIMIT 10', u.id).map((r) => r.kind + ' · ' + r.status))
           .concat(
             u.role === 'creator'
               ? rows(
@@ -220,6 +224,9 @@ export function dashboard(u: Row) {
     ...matchData(u),
     ...billingData(u),
     ...feeData(u),
+    ...openData(u),
+    ...taxData(u),
+    ...noticeData(u),
     invites: a ? rows('SELECT i.*,a.name team,c.name person FROM invites i JOIN users a ON a.id=i.agency JOIN users c ON c.id=i.creator ORDER BY i.id DESC') :
       agency || u.role === 'creator'
         ? rows(
@@ -298,7 +305,7 @@ export function change(u: Row, action: string, b: Row) {
     )
     return c
   }
-  const extra = accountChange(u, action, b) ?? partnerChange(u, action, b) ?? capChange(u, action, b) ?? growthChange(u, action, b) ?? matchChange(u, action, b) ?? billingChange(u, action, b) ?? feeChange(u, action, b)
+  const extra = accountChange(u, action, b) ?? partnerChange(u, action, b) ?? capChange(u, action, b) ?? growthChange(u, action, b) ?? matchChange(u, action, b) ?? billingChange(u, action, b) ?? feeChange(u, action, b) ?? openChange(u, action, b) ?? taxChange(u, action, b) ?? noticeChange(u, action, b)
   if (extra) return extra
   switch (action) {
     case 'profile': {
@@ -356,6 +363,7 @@ export function change(u: Row, action: string, b: Row) {
         }
       }
       valid(r.status !== '승인' || status === '승인', '승인된 내역은 변경할 수 없습니다.')
+      if (r.kind !== '문의' && status === '승인' && r.status !== '승인') notify(r.uid, 'approved')
       run('UPDATE requests SET status=? WHERE id=?', status, key())
       break
     }
@@ -521,6 +529,7 @@ export function change(u: Row, action: string, b: Row) {
       // 수수료율·기간·형식·샘플 조건을 함께 받으면 바로 저장합니다.
       if (b.rate || b.starts || b.ends || b.format || b.sample_rule)
         partnerChange(u, 'offerTerms', { ...b, id: cid, format: b.format || '영상+LIVE', sample_rule: b.sample_rule || '무료 샘플' })
+      notify(id.parse(b.creator), 'offer', { 상품: one('SELECT name FROM products WHERE id=?', key())?.name })
       break
     }
     case 'accept':

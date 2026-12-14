@@ -24,7 +24,10 @@ export function partnerTasks(data: Row, role: string): WorkItem[] {
     add('products', '품절 옵션', skus.filter((s) => !s.stock).length)
     add('shops', '샵 위임 만료 확인', data.expiring.length)
     add('tap', '반려된 캠페인 상품', count(tapProducts, '반려'))
+    add('open', '오픈 제휴 신청 검토', count(data.openApps || [], '대기'))
+    add('adcodes', '제출된 광고 코드 확인', count(data.adCodes || [], '제출'))
   } else {
+    add('adcodes', '광고 코드 요청', (data.adCodes || []).filter((x: Row) => ['요청', '반려'].includes(x.status)).length)
     if (role === 'creator') {
       add('offers', '수락 전 제휴 제안', open.filter((c) => !c.accepted).length)
       add('offers', '에이전시 초대', count(invites, '초대'))

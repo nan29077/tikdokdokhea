@@ -1,0 +1,244 @@
+// 세금·정산 명세서: 사업자·지급 정보, 월별 정산 명세서(확정 시 금액 고정), 크리에이터 3.3% 원천징수 계산,
+// 홈택스 일괄 발행용·원천징수 신고용 자료(화면에서 CSV로 내려받기).
+// 금액 기준(기본값, 운영자가 바꿀 수 있게 상수로 둠):
+//  - 셀러브릭스가 지급하는 돈만 명세서에 넣습니다: 결제 완료된 고정비 방송의 크리에이터·에이전시 몫, '별도 계약'으로 확정된 커미션.
+//    TikTok이 직접 지급하는 커미션(플랫폼 지급)은 참고로만 보여 줍니다.
+//  - 개인(사업자 아님) 수취인: 사업소득 3%(10원 미만 버림) + 지방소득세 = 소득세의 10%(10원 미만 버림). 업종코드 940306(1인 미디어 창작자).
+//  - 사업자 수취인: 원천징수 없음. 금액은 부가세 포함으로 보고 공급가액과 세액을 나눕니다(면세사업자는 세액 0). 사업자가 셀러브릭스에 세금계산서를 발행합니다.
+//  - 브랜드: 결제 완료된 고정비(환불 차감)를 부가세 포함으로 보고 셀러브릭스가 세금계산서를 발행합니다.
+// 자동 전자 발행은 발행 대행사 키(TAX_INVOICE_API_KEY)가 있어야 하며, 지금은 '발행 완료'를 승인번호와 함께 직접 기록합니다.
+import { z } from 'zod'
+import { db, one, rows, run } from './db.ts'
+import { check } from './commerce.ts'
+import { fee as feeOf } from './fees.ts'
+import { notify } from './notify.ts'
+import type { Row } from '../web/src/catalog.ts'
+
+export const TAX = { income: 3, local: 10, industry: '940306', vat: 10 } as const
+export const taxKinds = ['개인', '개인사업자', '법인'] as const
+export const vatTypes = ['일반과세', '간이과세', '면세'] as const
+export const invoiceReady = () => !!process.env.TAX_INVOICE_API_KEY
+
+db.exec(`CREATE TABLE IF NOT EXISTS tax_profiles(uid INTEGER PRIMARY KEY REFERENCES users,kind TEXT DEFAULT '개인',name TEXT DEFAULT '',biz_no TEXT DEFAULT '',rep TEXT DEFAULT '',birth TEXT DEFAULT '',address TEXT DEFAULT '',biz_type TEXT DEFAULT '',biz_item TEXT DEFAULT '',email TEXT DEFAULT '',vat TEXT DEFAULT '일반과세',bank TEXT DEFAULT '',account TEXT DEFAULT '',holder TEXT DEFAULT '',verified INTEGER DEFAULT 0,updated TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS statements(id INTEGER PRIMARY KEY,month TEXT NOT NULL,uid INTEGER NOT NULL REFERENCES users,direction TEXT NOT NULL,gross INTEGER,supply INTEGER,vat INTEGER,income_tax INTEGER,local_tax INTEGER,net INTEGER,lines TEXT,profile TEXT,status TEXT DEFAULT '확정',invoice TEXT DEFAULT '',invoice_no TEXT DEFAULT '',memo TEXT DEFAULT '',confirmed TEXT DEFAULT CURRENT_TIMESTAMP,paid TEXT,UNIQUE(month,uid));`)
+
+function valid(test: unknown, msg = '입력값을 확인해 주세요.'): asserts test {
+  check(test, msg, 400)
+}
+const id = z.coerce.number().int().positive().max(1e9)
+const monthOf = z.string().regex(/^\d{4}-\d\d$/, '월을 선택해 주세요.')
+const kstMonth = (offset = 0) => {
+  const d = new Date(Date.now() + 9 * 3600000)
+  d.setUTCDate(1)
+  d.setUTCMonth(d.getUTCMonth() + offset)
+  return d.toISOString().slice(0, 7)
+}
+const floor10 = (n: number) => Math.floor(n / 10) * 10
+const isBusiness = (p?: Row | null) => !!p && p.kind !== '개인'
+
+/** 수취인 정보에 따라 원천징수·부가세를 나눕니다. */
+export function taxSplit(gross: number, p?: Row | null, direction: '지급' | '청구' = '지급') {
+  if (direction === '청구' || isBusiness(p)) {
+    const vat = p?.vat === '면세' && direction === '지급' ? 0 : gross - Math.round(gross / (1 + TAX.vat / 100))
+    return { gross, supply: gross - vat, vat, income_tax: 0, local_tax: 0, net: gross }
+  }
+  const income = floor10((gross * TAX.income) / 100)
+  const local = floor10((income * TAX.local) / 100)
+  return { gross, supply: gross, vat: 0, income_tax: income, local_tax: local, net: gross - income - local }
+}
+
+const PAID = "g.status IN ('결제 완료','부분 환불')"
+const PM = "substr(datetime(g.paid_at,'+9 hours'),1,7)"
+const KM = "substr(datetime(o.created,'+9 hours'),1,7)"
+/** 한 달의 정산 명세서 초안(확정 전 계산값). uid를 주면 그 계정만 계산합니다. */
+export function draftStatements(month: string, uid?: number): Row[] {
+  const out: Record<number, Row> = {}
+  const add = (who: number, direction: '지급' | '청구', line: Row) => {
+    const s = (out[who] ||= { month, uid: who, direction, lines: [], gross: 0, reference: 0 })
+    if (line.reference) s.reference += line.amount
+    else s.gross += line.amount
+    s.lines.push(line)
+  }
+  const charges = rows(
+    `SELECT g.*,c.creator,p.name productName,l.title liveTitle,b.name brandName FROM charges g JOIN campaigns c ON c.id=g.campaign JOIN products p ON p.id=c.product
+     JOIN users b ON b.id=g.brand LEFT JOIN lives l ON l.id=g.live WHERE ${PAID} AND ${PM}=?`,
+    month,
+  )
+  for (const g of charges) {
+    const net = g.amount - (g.refund || 0)
+    const rate = g.platform_rate ?? feeOf('fixed_platform', { brand: g.brand, creator: g.creator })
+    const platform = Math.round((net * rate) / 100)
+    const agencyShare = g.mgmt_rate ? Math.round(((net - platform) * g.mgmt_rate) / 100) : 0
+    const what = `${g.productName} · ${g.liveTitle || '방송'}`
+    add(g.brand, '청구', { label: '고정비 방송', detail: what, amount: net })
+    add(g.creator, '지급', { label: '고정비 방송 정산', detail: what, amount: net - platform - agencyShare })
+    const agency = g.mgmt_agency && one("SELECT id FROM users WHERE id=? AND role='agency'", g.mgmt_agency)
+    if (agency && agencyShare) add(g.mgmt_agency, '지급', { label: '고정비 방송 관리 수수료', detail: what, amount: agencyShare })
+  }
+  const items = rows(
+    `SELECT i.*,c.creator,p.name productName,o.external FROM items i JOIN orders o ON o.id=i.oid JOIN campaigns c ON c.id=i.campaign JOIN products p ON p.id=c.product
+     WHERE i.status NOT IN ('취소','반품') AND i.actual IS NOT NULL AND ${KM}=?`,
+    month,
+  )
+  for (const i of items) {
+    const what = `${i.productName} · 주문 ${i.external}`
+    if (i.payment !== '별도 계약') {
+      add(i.creator, '지급', { label: 'TikTok 직접 지급 커미션(참고)', detail: what, amount: i.actual, reference: true })
+      continue
+    }
+    const platform = Math.round((i.actual * (i.platform_rate || 0)) / 100)
+    const mgmt = i.mgmt_rate ? Math.round((i.actual * i.mgmt_rate) / 100) : 0
+    add(i.creator, '지급', { label: '별도 계약 커미션', detail: what, amount: i.actual - platform - mgmt })
+    const agency = i.mgmt_agency && one("SELECT id FROM users WHERE id=? AND role='agency'", i.mgmt_agency)
+    if (agency && mgmt) add(i.mgmt_agency, '지급', { label: '별도 계약 관리 수수료', detail: what, amount: mgmt })
+  }
+  return Object.values(out)
+    .filter((s) => !uid || s.uid === uid)
+    .map((s) => {
+      const p = one('SELECT * FROM tax_profiles WHERE uid=?', s.uid)
+      return { ...s, ...taxSplit(s.gross, p, s.direction) } as Row
+    })
+}
+
+const profileFields = (p?: Row) =>
+  p ? { kind: p.kind, name: p.name, biz_no: p.biz_no, rep: p.rep, address: p.address, biz_type: p.biz_type, biz_item: p.biz_item, email: p.email, vat: p.vat } : null
+const parseStatement = (s: Row): Row => ({ ...s, lines: JSON.parse(s.lines || '[]'), profile: JSON.parse(s.profile || 'null') })
+
+export function taxData(u: Row) {
+  const admin = u.role === 'admin'
+  if (!['admin', 'brand', 'agency', 'creator'].includes(u.role)) return { taxProfile: null, statements: [] }
+  const months = [...new Set([kstMonth(), kstMonth(-1), kstMonth(-2), ...rows('SELECT DISTINCT month FROM statements ORDER BY month DESC LIMIT 12').map((r) => r.month as string)])].sort().reverse()
+  const mine = one('SELECT * FROM tax_profiles WHERE uid=?', u.id) || null
+  const confirmed = rows(
+    `SELECT s.*,u.name,u.role FROM statements s JOIN users u ON u.id=s.uid WHERE ${admin ? '1' : 's.uid=?'} ORDER BY s.month DESC,s.id DESC`,
+    ...(admin ? [] : [u.id]),
+  ).map(parseStatement)
+  // 확정 전 금액도 미리 보여 줍니다(이번 달·지난달).
+  const drafts = months
+    .slice(0, admin ? 6 : 3)
+    .flatMap((m) => draftStatements(m, admin ? undefined : u.id))
+    .filter((d) => d.gross || d.reference)
+    .filter((d) => !confirmed.some((s) => s.month === d.month && s.uid === d.uid))
+    .map((d) => {
+      const who = one('SELECT name,role FROM users WHERE id=?', d.uid)
+      return { ...d, id: 'd' + d.month + '-' + d.uid, name: who?.name, role: who?.role, status: '확정 전', draft: true }
+    })
+  return {
+    taxProfile: mine,
+    statements: [...drafts, ...confirmed],
+    taxMonths: months,
+    taxSetup: {
+      rates: TAX,
+      invoiceReady: invoiceReady(),
+      // 셀러브릭스(공급자) 정보 = 최고 관리자 계정의 사업자 정보
+      company: profileFields(one("SELECT t.* FROM tax_profiles t JOIN users u ON u.id=t.uid WHERE u.role='admin' AND t.kind<>'개인' ORDER BY t.updated DESC LIMIT 1")),
+    },
+    taxProfiles: admin ? rows("SELECT t.*,u.name userName,u.role FROM tax_profiles t JOIN users u ON u.id=t.uid ORDER BY t.updated DESC") : [],
+  }
+}
+
+const bizNo = z
+  .string()
+  .trim()
+  .transform((s) => s.replace(/[^\d]/g, ''))
+  .refine((s) => s === '' || /^\d{10}$/.test(s), '사업자등록번호 10자리를 확인해 주세요.')
+const text = (max = 100) => z.string().trim().max(max).default('')
+
+export function taxChange(u: Row, action: string, b: Row): Row | undefined {
+  const admin = u.role === 'admin'
+  switch (action) {
+    case 'taxProfile': {
+      check(['admin', 'brand', 'agency', 'creator'].includes(u.role))
+      const target = admin && b.uid ? id.parse(b.uid) : u.id
+      const f = z
+        .object({
+          kind: z.enum(taxKinds),
+          name: z.string().trim().min(1, '성명 또는 상호를 입력해 주세요.').max(60),
+          biz_no: bizNo,
+          rep: text(40),
+          birth: z.union([z.literal(''), z.string().regex(/^\d{4}-\d\d-\d\d$/, '생년월일을 확인해 주세요.')]).default(''),
+          address: text(200),
+          biz_type: text(60),
+          biz_item: text(60),
+          email: z.union([z.literal(''), z.email('이메일 주소를 확인해 주세요.')]).default(''),
+          vat: z.enum(vatTypes).default('일반과세'),
+          bank: text(30),
+          account: z.string().trim().max(40).regex(/^[\d-]*$/, '계좌번호는 숫자와 -만 입력해 주세요.').default(''),
+          holder: text(40),
+        })
+        .parse({ ...b, biz_no: String(b.biz_no ?? '') })
+      if (f.kind !== '개인') valid(f.biz_no && f.rep && f.address && f.email, '사업자는 등록번호, 대표자, 사업장 주소, 세금계산서 받을 이메일을 모두 입력해 주세요.')
+      // 내용을 바꾸면 관리자 확인을 다시 받습니다.
+      run(
+        `INSERT INTO tax_profiles(uid,kind,name,biz_no,rep,birth,address,biz_type,biz_item,email,vat,bank,account,holder,verified) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(uid) DO UPDATE SET kind=excluded.kind,name=excluded.name,biz_no=excluded.biz_no,rep=excluded.rep,birth=excluded.birth,address=excluded.address,
+         biz_type=excluded.biz_type,biz_item=excluded.biz_item,email=excluded.email,vat=excluded.vat,bank=excluded.bank,account=excluded.account,holder=excluded.holder,
+         verified=excluded.verified,updated=CURRENT_TIMESTAMP`,
+        target, f.kind, f.name, f.biz_no, f.rep, f.birth, f.address, f.biz_type, f.biz_item, f.email, f.vat, f.bank, f.account, f.holder, admin ? 1 : 0,
+      )
+      return { ok: true }
+    }
+    case 'taxVerify': {
+      check(admin)
+      const uid = id.parse(b.uid)
+      check(one('SELECT 1 FROM tax_profiles WHERE uid=?', uid))
+      run('UPDATE tax_profiles SET verified=? WHERE uid=?', b.verified ? 1 : 0, uid)
+      return { ok: true }
+    }
+    case 'taxRemind': {
+      check(admin)
+      const uid = id.parse(b.uid)
+      notify(uid, 'tax_profile', {}, 'tax-remind-' + kstMonth())
+      return { ok: true }
+    }
+    case 'statementConfirm': {
+      check(admin)
+      const month = monthOf.parse(b.month)
+      valid(month < kstMonth() || b.force, '이번 달은 아직 끝나지 않았어요. 그래도 확정하려면 다시 눌러 주세요.')
+      const targets = draftStatements(month, b.uid ? id.parse(b.uid) : undefined).filter((d) => d.gross > 0)
+      valid(targets.length, '확정할 정산 금액이 없습니다.')
+      let done = 0
+      for (const d of targets) {
+        if (one('SELECT 1 FROM statements WHERE month=? AND uid=?', month, d.uid)) continue
+        const p = one('SELECT * FROM tax_profiles WHERE uid=?', d.uid)
+        run(
+          'INSERT INTO statements(month,uid,direction,gross,supply,vat,income_tax,local_tax,net,lines,profile) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+          month, d.uid, d.direction, d.gross, d.supply, d.vat, d.income_tax, d.local_tax, d.net,
+          JSON.stringify(d.lines), JSON.stringify(p ? { ...profileFields(p), birth: p.birth, bank: p.bank, account: p.account, holder: p.holder } : null),
+        )
+        notify(d.uid, 'statement', { 월: month, 금액: d.net.toLocaleString('ko-KR') + '원' })
+        done++
+      }
+      return { ok: true, done }
+    }
+    case 'statementReopen': {
+      check(admin)
+      const s = one('SELECT * FROM statements WHERE id=?', id.parse(b.id))
+      check(s)
+      valid(s.status === '확정' && !s.invoice, '지급했거나 세금계산서를 발행한 명세서는 되돌릴 수 없습니다.')
+      run('DELETE FROM statements WHERE id=?', s.id)
+      return { ok: true }
+    }
+    case 'statementPaid': {
+      check(admin)
+      const s = one('SELECT * FROM statements WHERE id=?', id.parse(b.id))
+      check(s)
+      valid(s.direction === '지급' && s.status === '확정', '확정된 지급 명세서만 지급 완료로 바꿀 수 있습니다.')
+      run("UPDATE statements SET status='지급 완료',paid=CURRENT_TIMESTAMP,memo=? WHERE id=?", text(200).parse(b.memo), s.id)
+      notify(s.uid, 'paid', { 월: s.month, 금액: Number(s.net).toLocaleString('ko-KR') + '원' })
+      return { ok: true }
+    }
+    case 'statementInvoice': {
+      check(admin)
+      const s = one('SELECT * FROM statements WHERE id=?', id.parse(b.id))
+      check(s)
+      const kind = JSON.parse(s.profile || 'null')?.kind
+      valid(s.direction === '청구' || (kind && kind !== '개인'), '개인 수취인은 세금계산서 대신 원천징수 신고 대상입니다.')
+      const no = text(40).parse(b.invoice_no)
+      // 브랜드 청구분은 셀러브릭스가 발행하고, 사업자 지급분은 상대가 발행한 세금계산서를 받습니다.
+      run('UPDATE statements SET invoice=?,invoice_no=? WHERE id=?', no ? (s.direction === '청구' ? '발행 완료' : '수취 완료') : '', no, s.id)
+      return { ok: true }
+    }
+  }
+  return undefined
+}

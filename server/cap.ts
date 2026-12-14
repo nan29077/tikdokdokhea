@@ -11,6 +11,7 @@ import { db, one, rows, run, transaction } from './db.ts'
 import { check } from './commerce.ts'
 import { normalizeHandle } from './tiktok.ts'
 import { fee as feeOf } from './fees.ts'
+import { notify } from './notify.ts'
 import type { Row } from '../web/src/catalog.ts'
 
 export const CAP = {
@@ -337,6 +338,7 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
         today(),
       )
       log('linkRequest', lid)
+      notify(target.id, 'link_request', { 소속사: one('SELECT role,name FROM users WHERE id=?', owner)?.role === 'admin' ? '셀러브릭스' : one('SELECT name FROM users WHERE id=?', owner)?.name })
       return { ok: true, id: lid }
     }
     case 'linkRespond': {

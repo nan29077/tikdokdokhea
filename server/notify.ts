@@ -1,0 +1,176 @@
+// 앱 안 알림함과 알림 종류별 문구. 문구는 최고 관리자가 '알림 문구 관리'에서 바꿉니다.
+// 카카오 알림톡은 발송 대행사 키(ALIMTALK_API_KEY, ALIMTALK_SENDER_KEY)와 종류별 심사 승인 템플릿 코드가 있어야 나갑니다.
+// 키가 없으면 앱 알림만 남기고 알림톡 상태를 '키 없음'으로 기록합니다. 키가 있으면 '발송 대기'로 쌓아 두고,
+// 대행사 계약 후 deliverKakao()에 그 대행사의 발송 API 호출만 채우면 됩니다.
+import { z } from 'zod'
+import { db, one, rows, run } from './db.ts'
+import type { Row } from '../web/src/catalog.ts'
+
+/** 알림 종류: [키, 이름, 기본 제목, 기본 본문, 이동할 메뉴] */
+export const noticeKinds = [
+  ['approved', '파트너 가입 승인', '파트너 가입이 승인되었어요', '{이름}님, 틱톡똑해 파트너 가입이 승인되었습니다. 대시보드에서 업무를 시작해 보세요.', 'home'],
+  ['offer', '지정 제휴 제안', '{상품} 제휴 제안이 도착했어요', '{이름}님께 {상품} 지정 제휴 제안이 도착했습니다. 조건을 확인하고 수락해 주세요.', 'offers'],
+  ['link_request', '소속 계약 요청', '{소속사} 소속 계약 요청', '{이름}님, {소속사}에서 소속 계약을 요청했습니다. 7일 안에 소속 계약 메뉴에서 확인해 주세요.', 'links'],
+  ['open_apply', '오픈 제휴 신청 접수', '{셀러}님이 {상품} 오픈 제휴를 신청했어요', '{셀러}님이 {상품} 오픈 제휴를 신청했습니다. 오픈 제휴 메뉴에서 승인 여부를 정해 주세요.', 'open'],
+  ['open_result', '오픈 제휴 신청 결과', '{상품} 오픈 제휴 신청 {결과}', '{이름}님의 {상품} 오픈 제휴 신청이 {결과}되었습니다. {메모}', 'open'],
+  ['ad_request', '광고 코드 요청', '{브랜드} 광고 코드 요청', '{브랜드}에서 {상품} 영상의 광고 승인 코드를 요청했습니다. 광고 기간 {기간}일. 광고 코드 메뉴에서 코드를 붙여 넣어 주세요.', 'adcodes'],
+  ['ad_submit', '광고 코드 제출', '{셀러}님이 광고 코드를 보냈어요', '{셀러}님이 {상품} 광고 승인 코드를 제출했습니다. 코드 만료일 {만료일}.', 'adcodes'],
+  ['ad_result', '광고 코드 확인 결과', '{상품} 광고 코드 {결과}', '{브랜드}에서 {상품} 광고 코드를 {결과} 처리했습니다. {메모}', 'adcodes'],
+  ['ad_expiring', '광고 코드 만료 임박', '{상품} 광고 코드가 곧 만료돼요', '{상품} 광고 승인 코드가 {만료일}에 만료됩니다. 광고를 이어 가려면 새 코드를 요청하거나 제출해 주세요.', 'adcodes'],
+  ['statement', '정산 명세서 확정', '{월} 정산 명세서가 확정되었어요', '{이름}님의 {월} 정산 명세서가 확정되었습니다. 지급 예정액 {금액}. 세금·정산 명세서 메뉴에서 확인해 주세요.', 'tax'],
+  ['paid', '정산 지급 완료', '{월} 정산금이 지급되었어요', '{이름}님께 {월} 정산금 {금액}을 지급했습니다.', 'tax'],
+  ['tax_profile', '사업자 정보 확인 요청', '세금계산서 발행 정보를 확인해 주세요', '{이름}님, 정산과 세금계산서 발행을 위해 세금·정산 명세서 메뉴에서 사업자·지급 정보를 입력해 주세요.', 'tax'],
+] as const
+export type NoticeKind = (typeof noticeKinds)[number][0]
+const kindKeys = noticeKinds.map((k) => k[0]) as [NoticeKind, ...NoticeKind[]]
+
+db.exec(`CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY,uid INTEGER NOT NULL REFERENCES users,kind TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL,link TEXT DEFAULT '',dedupe TEXT,read INTEGER DEFAULT 0,kakao TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE UNIQUE INDEX IF NOT EXISTS notices_dedupe ON notices(uid,dedupe) WHERE dedupe IS NOT NULL;
+CREATE INDEX IF NOT EXISTS notices_uid ON notices(uid,read);
+CREATE TABLE IF NOT EXISTS notice_templates(kind TEXT PRIMARY KEY,title TEXT NOT NULL,body TEXT NOT NULL,enabled INTEGER DEFAULT 1,kakao INTEGER DEFAULT 0,template_code TEXT DEFAULT '',updated TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS notice_prefs(uid INTEGER PRIMARY KEY REFERENCES users,phone TEXT DEFAULT '',kakao INTEGER DEFAULT 0,agreed TEXT,updated TEXT DEFAULT CURRENT_TIMESTAMP);`)
+for (const [kind, , title, body] of noticeKinds)
+  run('INSERT OR IGNORE INTO notice_templates(kind,title,body) VALUES(?,?,?)', kind, title, body)
+
+const alimtalk = {
+  key: process.env.ALIMTALK_API_KEY || '',
+  sender: process.env.ALIMTALK_SENDER_KEY || '',
+  provider: process.env.ALIMTALK_PROVIDER || '',
+}
+export const kakaoReady = () => !!(alimtalk.key && alimtalk.sender)
+
+const fill = (text: string, vars: Row) =>
+  text.replace(/\{([^{}]{1,12})\}/g, (all, k) => (vars[k] == null ? all : String(vars[k]))).replace(/\{[^{}]{1,12}\}/g, '').trim()
+
+/**
+ * 알림을 남깁니다. 같은 dedupe 값이 이미 있으면 다시 만들지 않습니다(만료 임박처럼 반복 확인하는 알림).
+ * 사용자 이름은 {이름}으로 자동으로 채웁니다.
+ */
+export function notify(uid: number | null | undefined, kind: NoticeKind, vars: Row = {}, dedupe?: string) {
+  if (!uid) return
+  const user = one('SELECT id,name,left_at FROM users WHERE id=?', uid)
+  if (!user || user.left_at) return
+  const t = one('SELECT * FROM notice_templates WHERE kind=?', kind)
+  if (!t || !t.enabled) return
+  if (dedupe && one('SELECT 1 FROM notices WHERE uid=? AND dedupe=?', uid, dedupe)) return
+  const all = { 이름: user.name, ...vars }
+  const pref = one('SELECT * FROM notice_prefs WHERE uid=?', uid)
+  const kakao = !t.kakao ? '' : !pref?.kakao || !pref.phone ? '수신 동의 없음' : !kakaoReady() || !t.template_code ? '키 없음' : '발송 대기'
+  const link = noticeKinds.find((k) => k[0] === kind)?.[4] || ''
+  const nid = run(
+    'INSERT INTO notices(uid,kind,title,body,link,dedupe,kakao) VALUES(?,?,?,?,?,?,?)',
+    uid,
+    kind,
+    fill(t.title, all).slice(0, 120),
+    fill(t.body, all).slice(0, 1000),
+    link,
+    dedupe ?? null,
+    kakao,
+  )
+  if (kakao === '발송 대기') deliverKakao(nid)
+}
+/** 같은 알림을 여러 명에게 보냅니다. */
+export function notifyMany(uids: (number | null | undefined)[], kind: NoticeKind, vars: Row = {}, dedupe?: string) {
+  for (const uid of new Set(uids.filter(Boolean))) notify(uid, kind, vars, dedupe)
+}
+/** 모든 최고 관리자에게 보냅니다. */
+export const notifyAdmins = (kind: NoticeKind, vars: Row = {}, dedupe?: string) =>
+  notifyMany(rows("SELECT id FROM users WHERE role='admin' AND left_at IS NULL").map((r) => r.id as number), kind, vars, dedupe)
+
+/**
+ * 알림톡 발송 자리. 발송 대행사(예: NHN Cloud·솔라피·비즈엠 등)를 정하면 이 함수에서 그 대행사의 발송 API를 부르고,
+ * 결과에 따라 notices.kakao를 '발송 완료' 또는 '실패'로 바꿉니다. 지금은 발송 대기로 남겨 둡니다.
+ */
+function deliverKakao(_notice: number) {
+  // 대행사 연동 규격을 받은 뒤 구현합니다. 실제 전화번호와 키는 화면이나 로그에 남기지 않습니다.
+}
+
+const phone = z
+  .string()
+  .trim()
+  .transform((s) => s.replace(/[^\d]/g, ''))
+  .refine((s) => s === '' || /^01\d{8,9}$/.test(s), '휴대폰 번호를 확인해 주세요. 예: 010-1234-5678')
+
+export function noticeData(u: Row) {
+  const admin = u.role === 'admin'
+  const pref = one('SELECT phone,kakao,agreed FROM notice_prefs WHERE uid=?', u.id)
+  return {
+    notices: rows('SELECT id,kind,title,body,link,read,kakao,created FROM notices WHERE uid=? ORDER BY id DESC LIMIT 200', u.id),
+    unread: one('SELECT count(*) n FROM notices WHERE uid=? AND read=0', u.id)?.n || 0,
+    noticePref: { phone: pref?.phone || '', kakao: !!pref?.kakao, agreed: pref?.agreed || '' },
+    noticeSetup: admin
+      ? {
+          kakaoReady: kakaoReady(),
+          provider: alimtalk.provider,
+          templates: rows('SELECT * FROM notice_templates').map((t) => {
+            const k = noticeKinds.find((x) => x[0] === t.kind)
+            return { ...t, kind: t.kind as string, label: k?.[1] || t.kind, defaultTitle: k?.[2] || '', defaultBody: k?.[3] || '', vars: [...new Set(((k?.[2] || '') + (k?.[3] || '')).match(/\{[^{}]+\}/g) || [])] }
+          }).sort((a, b) => (kindKeys as string[]).indexOf(a.kind) - (kindKeys as string[]).indexOf(b.kind)),
+          stats: rows("SELECT kakao,count(*) n FROM notices WHERE kakao<>'' GROUP BY kakao"),
+        }
+      : null,
+  }
+}
+
+export function noticeChange(u: Row, action: string, b: Row): Row | undefined {
+  const fail = (msg = '입력값을 확인해 주세요.') => {
+    throw Object.assign(new Error(msg), { code: 400 })
+  }
+  switch (action) {
+    case 'noticeRead': {
+      if (b.all) run('UPDATE notices SET read=1 WHERE uid=?', u.id)
+      else run('UPDATE notices SET read=1 WHERE uid=? AND id=?', u.id, z.coerce.number().int().positive().parse(b.id))
+      return { ok: true }
+    }
+    case 'noticeClear':
+      run('DELETE FROM notices WHERE uid=? AND read=1', u.id)
+      return { ok: true }
+    case 'noticePref': {
+      const p = phone.parse(String(b.phone ?? ''))
+      const kakao = !!b.kakao
+      if (kakao && !p) fail('알림톡을 받으려면 휴대폰 번호를 입력해 주세요.')
+      run(
+        `INSERT INTO notice_prefs(uid,phone,kakao,agreed) VALUES(?,?,?,CASE WHEN ? THEN CURRENT_TIMESTAMP END)
+         ON CONFLICT(uid) DO UPDATE SET phone=excluded.phone,kakao=excluded.kakao,agreed=CASE WHEN excluded.kakao=1 THEN coalesce(notice_prefs.agreed,CURRENT_TIMESTAMP) END,updated=CURRENT_TIMESTAMP`,
+        u.id,
+        p,
+        kakao ? 1 : 0,
+        kakao ? 1 : 0,
+      )
+      return { ok: true }
+    }
+    case 'noticeTemplate': {
+      if (u.role !== 'admin') throw Object.assign(new Error('접근 권한이 없습니다.'), { code: 403 })
+      const kind = z.enum(kindKeys).parse(b.kind)
+      if (b.reset) {
+        const k = noticeKinds.find((x) => x[0] === kind)!
+        run('UPDATE notice_templates SET title=?,body=?,updated=CURRENT_TIMESTAMP WHERE kind=?', k[2], k[3], kind)
+        return { ok: true }
+      }
+      const f = z
+        .object({
+          title: z.string().trim().min(1, '제목을 입력해 주세요.').max(80),
+          body: z.string().trim().min(1, '본문을 입력해 주세요.').max(900),
+          template_code: z.string().trim().max(60).default(''),
+        })
+        .parse(b)
+      run(
+        'UPDATE notice_templates SET title=?,body=?,enabled=?,kakao=?,template_code=?,updated=CURRENT_TIMESTAMP WHERE kind=?',
+        f.title,
+        f.body,
+        b.enabled ? 1 : 0,
+        b.kakao ? 1 : 0,
+        f.template_code,
+        kind,
+      )
+      return { ok: true }
+    }
+    case 'noticeTest': {
+      if (u.role !== 'admin') throw Object.assign(new Error('접근 권한이 없습니다.'), { code: 403 })
+      const kind = z.enum(kindKeys).parse(b.kind)
+      notify(u.id, kind, { 상품: '샘플 상품', 브랜드: '샘플 브랜드', 셀러: '샘플 셀러', 소속사: '샘플 소속사', 결과: '승인', 기간: 30, 만료일: '2027-01-31', 월: '2027-01', 금액: '100,000원', 메모: '' })
+      return { ok: true }
+    }
+  }
+  return undefined
+}

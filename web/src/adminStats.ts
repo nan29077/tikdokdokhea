@@ -91,6 +91,9 @@ export function adminTasks(data: Row, showroom: number): WorkItem[] {
       count: lives.filter((x) => !x.visible && ['방송 예정', '하이라이트'].includes(x.status)).length,
     },
     { key: 'violations', label: '처리 중인 위반 기록', count: violations.filter((x) => x.status === '처리 중').length },
+    { key: 'open', label: '오픈 제휴 신청 검토', count: (data.openApps || []).filter((x: Row) => x.status === '대기').length },
+    { key: 'adcodes', label: '광고 코드 확인', count: (data.adCodes || []).filter((x: Row) => x.status === '제출').length },
+    { key: 'tax', label: '지급 대기 정산 명세서', count: (data.statements || []).filter((x: Row) => !x.draft && x.direction === '지급' && x.status === '확정').length },
     { key: 'orders', view: '주문', label: '발송 처리', count: items.filter((x) => x.status === '주문').length },
     {
       key: 'orders',

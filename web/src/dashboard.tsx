@@ -40,6 +40,11 @@ import {
   ContactRound,
   Sparkles,
   SlidersHorizontal,
+  DoorOpen,
+  KeyRound,
+  Receipt,
+  Bell,
+  BellRing,
 } from 'lucide-react'
 import { api, avatar, labels, Logo, Modal, money, thumbnail } from './shared'
 import { type PublicData, type Row, roles, statuses } from './catalog'
@@ -50,6 +55,7 @@ import './dashboard.css'
 import './navigation.css'
 import './dashboard-mobile.css'
 import './referral.css'
+import './extras.css'
 import { Picker, noticeBox } from './ui'
 import { AccountSecurity, AddCreator, ShareLink, TikTokAccount } from './account'
 import { Badge, Creators, Imports, Shops, Tap, type Kit } from './partner'
@@ -61,6 +67,9 @@ import { AccountOperations, accountHref } from './AccountOperations'
 import { accountRoles, scopeAccount, scopePages } from './accountScope'
 import { MatchDesk } from './MatchDesk'
 import { partnerTasks } from './RolePanels'
+import { AdCodes, OpenDeals } from './open'
+import { Tax } from './tax'
+import { NoticeSettings, Notices } from './notices'
 import { adminTasks, needsSettlement, orderDay, orderStages, periodItems } from './adminStats'
 const pages: Record<string, [string, typeof Menu]> = {
   home: ['운영 현황', LayoutDashboard],
@@ -83,6 +92,11 @@ const pages: Record<string, [string, typeof Menu]> = {
   billing: ['고정비 청구·결제', CreditCard],
   feeset: ['수수료 관리', SlidersHorizontal],
   templates: ['메시지 템플릿', MessageSquareText],
+  open: ['오픈 제휴', DoorOpen],
+  adcodes: ['광고 코드', KeyRound],
+  tax: ['세금·정산 명세서', Receipt],
+  notices: ['알림함', Bell],
+  noticeset: ['알림 문구 관리', BellRing],
   creators: ['틱톡 인증·제휴 자격', BadgeCheck],
   shops: ['샵 위임·계약', Store],
   imports: ['주문 자료 업로드', Upload],
@@ -102,37 +116,37 @@ const groups: Record<string, [string, string[]][]> = {
     ['회원·상담', ['operations', 'apply', 'people', 'creators', 'ask', 'templates']],
     ['TSP · 상점 운영', ['shops', 'products', 'connect']],
     ['TAP · 파트너 캠페인', ['tap', 'tapOffers']],
-    ['제휴·샘플 관리', ['matches','offers', 'training']],
+    ['제휴·샘플 관리', ['matches','offers', 'open', 'adcodes', 'training']],
     ['CAP · 소속 관리', ['leads', 'links', 'board', 'violations']],
     ['방송·성장', ['live', 'ranking']],
     ['주문·배송', ['orders', 'imports']],
-    ['매출·정산', ['money', 'fees', 'billing', 'feeset']],
-    ['사이트·운영', ['site', 'logs']],
-    ['내 계정', ['profile']],
+    ['매출·정산', ['money', 'fees', 'billing', 'tax', 'feeset']],
+    ['사이트·운영', ['site', 'noticeset', 'logs']],
+    ['내 계정', ['notices', 'profile']],
   ],
   brand: [
     ['', ['home']],
     ['상점·상품', ['shops','products']],
-    ['셀러·제휴', ['matches','offers','tap','training']],
+    ['셀러·제휴', ['matches','offers','open','adcodes','tap','training']],
     ['방송·성장', ['live','ranking']],
-    ['주문·매출', ['orders', 'money', 'billing']],
-    ['내 계정', ['profile']],
+    ['주문·매출', ['orders', 'money', 'billing', 'tax']],
+    ['내 계정', ['notices', 'profile']],
   ],
   agency: [
     ['', ['home']],
     ['셀러 영입·소통', ['team','leads','templates']],
     ['CAP · 계약·자격', ['links','creators','violations']],
-    ['상품·제휴', ['matches','products','offers','tap','training']],
+    ['상품·제휴', ['matches','products','offers','open','adcodes','tap','training']],
     ['방송·성과', ['live','board','ranking']],
-    ['매출·정산', ['money', 'fees', 'billing', 'feeset']],
-    ['내 계정', ['profile']],
+    ['매출·정산', ['money', 'fees', 'billing', 'tax', 'feeset']],
+    ['내 계정', ['notices', 'profile']],
   ],
   creator: [
     ['', ['home']],
-    ['상품·제휴', ['matches','offers','tap','products']],
+    ['상품·제휴', ['matches','offers','open','adcodes','tap','products']],
     ['콘텐츠·방송', ['training','live','ranking']],
-    ['수익·정산', ['money', 'fees', 'billing']],
-    ['소속·계정', ['links','connect','profile']],
+    ['수익·정산', ['money', 'fees', 'billing', 'tax']],
+    ['소속·계정', ['links','connect','notices','profile']],
   ],
 }
 const nav: Record<string, string[]> = Object.fromEntries(
@@ -166,6 +180,11 @@ const keywords: Record<string, string> = {
   feeset: '결제사 PG 환불 규칙 기본값 셀러',
   site: '메인 디자인 테마 게시 약관 회사 정보',
   logs: '기록 로그',
+  open: '공개 제휴 자유 신청 공개 수수료율 자동 승인',
+  adcodes: '스파크 애즈 Spark Ads 광고 승인 코드 만료',
+  tax: '세금계산서 원천징수 3.3% 사업자 정산 명세서 홈택스 지급',
+  notices: '알림 카카오 알림톡 수신',
+  noticeset: '알림톡 템플릿 문구 카카오',
 }
 const growthMenus = new Set(['matches','templates', 'offers', 'tapOffers', 'training', 'links', 'board', 'ranking', 'fees'])
 const normalizeMenu = (value: string) => value.toLowerCase().replace(/[\s·()]/g, '')
@@ -236,6 +255,8 @@ const pageName = (k: string, role: string) =>
     : k === 'matches' && role === 'creator' ? '추천 상품·제휴 요청'
     : k === 'offers' && ['agency','creator'].includes(role) ? '제휴 제안·브리프'
     : k === 'ranking' && role === 'brand' ? '셀러 순위·챌린지'
+    : k === 'tax' && role === 'brand' ? '세금계산서 내역'
+    : k === 'tax' && role !== 'admin' ? '정산 명세서·세금'
     : k === 'products' && ['agency', 'creator'].includes(role)
     ? '제휴 상품'
     : role === 'creator' && k === 'links'
@@ -1359,6 +1380,16 @@ export default function Dashboard({ d }: { d: PublicData }) {
         return <Billing {...kit} />
       case 'templates':
         return <Templates {...kit} />
+      case 'open':
+        return <OpenDeals {...kit} />
+      case 'adcodes':
+        return <AdCodes {...kit} />
+      case 'tax':
+        return <Tax {...kit} />
+      case 'notices':
+        return <Notices {...kit} />
+      case 'noticeset':
+        return <NoticeSettings {...kit} />
       case 'logs':
         return (
           <List
@@ -1428,6 +1459,10 @@ export default function Dashboard({ d }: { d: PublicData }) {
             <Menu />
           </button>
           <h1>{pageName(page, role)}</h1>
+          <a className="noticeBell" href="#notices" aria-label={'알림함' + (data?.unread ? ` · 읽지 않은 알림 ${data.unread}건` : '')}>
+            <Bell size={19} />
+            {data?.unread > 0 && <span>{data.unread > 99 ? '99+' : data.unread}</span>}
+          </a>
           <mark>
             {d.demo ? '시연' : '수동'} · {(roles as Row)[role]}
           </mark>

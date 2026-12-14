@@ -1,0 +1,283 @@
+// 세금·정산 명세서 화면: 사업자·지급 정보, 월별 정산 명세서(확정·지급·세금계산서 기록), 홈택스·원천징수 신고용 자료 내려받기.
+import { useState } from 'react'
+import { Download } from 'lucide-react'
+import { money } from './shared'
+import { Badge, type Kit } from './partner'
+import type { Row } from './catalog'
+
+type Options = (string | [string | number, string])[]
+type Field = [string, string, (string | Options)?, any?]
+const won = (n: number) => money(Number(n || 0))
+const thisMonth = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 7)
+const lastDay = (month: string) => {
+  const [y, m] = month.split('-').map(Number)
+  return month.replace('-', '') + String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')
+}
+const mask = (s = '') => (s.length > 4 ? s.slice(0, -4).replace(/\d/g, '*') + s.slice(-4) : s)
+const bizText = (s = '') => (s.length === 10 ? `${s.slice(0, 3)}-${s.slice(3, 5)}-${s.slice(5)}` : s)
+/** 엑셀에서 한글이 깨지지 않게 BOM을 붙인 CSV를 내려받습니다. */
+function download(name: string, table: (string | number)[][]) {
+  const csv = '﻿' + table.map((r) => r.map((v) => `"${String(v ?? '').replaceAll('"', '""')}"`).join(',')).join('\r\n')
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+
+export const profileFields = (p: Row = {}): Field[] => [
+  ['kind', '구분', ['개인', '개인사업자', '법인'], p.kind || '개인'],
+  ['name', '성명 또는 상호', 'text', p.name ?? ''],
+  ['birth', '생년월일 (선택, 개인 원천징수 신고용)', 'date', p.birth ?? ''],
+  ['biz_no', '사업자등록번호 (선택, 사업자는 필수)', 'text', p.biz_no ?? ''],
+  ['rep', '대표자 (선택, 사업자는 필수)', 'text', p.rep ?? ''],
+  ['address', '사업장 주소 (선택, 사업자는 필수)', 'text', p.address ?? ''],
+  ['biz_type', '업태 (선택, 예: 서비스업)', 'text', p.biz_type ?? ''],
+  ['biz_item', '종목 (선택, 예: 1인 미디어 콘텐츠 창작)', 'text', p.biz_item ?? ''],
+  ['email', '세금계산서 받을 이메일 (선택, 사업자는 필수)', 'email', p.email ?? ''],
+  ['vat', '과세 유형 (사업자)', ['일반과세', '간이과세', '면세'], p.vat || '일반과세'],
+  ['bank', '정산 받을 은행 (선택)', 'text', p.bank ?? ''],
+  ['account', '계좌번호 (선택)', 'text', p.account ?? ''],
+  ['holder', '예금주 (선택)', 'text', p.holder ?? ''],
+]
+
+function ProfileCard({ p, action, base = {} }: { p: Row | null; action: Kit['action']; base?: Row }) {
+  return (
+    <section className="taxProfile">
+      <h3>사업자·지급 정보 {p && <Badge s={p.verified ? '확인' : '확인 전'} />}</h3>
+      {p ? (
+        <p>
+          {p.kind} · {p.name}
+          {p.biz_no ? ' · ' + bizText(p.biz_no) : ''}
+          {p.kind !== '개인' ? ` · ${p.vat}` : ''}
+          {p.email ? ' · ' + p.email : ''}
+          {p.account ? ` · ${p.bank} ${mask(p.account)} (${p.holder})` : ' · 지급 계좌 미입력'}
+        </p>
+      ) : (
+        <p>아직 입력하지 않았어요. 정산 지급과 세금계산서 발행에 필요합니다. 입력하지 않으면 개인(3.3% 원천징수)으로 계산해요.</p>
+      )}
+      {action(p ? '정보 수정' : '정보 입력', 'taxProfile', { ...(p || {}), ...base }, profileFields(p || {}))}
+    </section>
+  )
+}
+
+function StatementBody({ s, admin, action }: { s: Row; admin: boolean; action: Kit['action'] }) {
+  const p = s.profile
+  const business = s.direction === '청구' || (p ? p.kind !== '개인' : false)
+  return (
+    <>
+      <table className="taxLines">
+        <tbody>
+          {(s.lines || []).map((l: Row, i: number) => (
+            <tr key={i} className={l.reference ? 'reference' : ''}>
+              <td>{l.label}</td>
+              <td>{l.detail}</td>
+              <td>{won(l.amount)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="feeTotals">
+        <span>{s.direction === '청구' ? '청구 금액' : '지급 대상 금액'} {won(s.gross)}</span>
+        {business ? (
+          <>
+            <span>공급가액 {won(s.supply)}</span>
+            <span>세액 {won(s.vat)}</span>
+          </>
+        ) : (
+          <>
+            <span>소득세 3% {won(s.income_tax)}</span>
+            <span>지방소득세 {won(s.local_tax)}</span>
+          </>
+        )}
+        <span>
+          <strong>{s.direction === '청구' ? '셀러브릭스 발행 세금계산서' : '실지급액 ' + won(s.net)}</strong>
+        </span>
+        {s.reference > 0 && <span>TikTok 직접 지급(참고) {won(s.reference)}</span>}
+      </div>
+      <p>
+        {s.direction === '청구'
+          ? '결제 완료된 고정비(환불 차감)를 부가세 포함 금액으로 보고 셀러브릭스가 세금계산서를 발행합니다.'
+          : business
+            ? '사업자 수취인은 원천징수 없이 받는 금액 그대로 지급하고, 수취인이 셀러브릭스에 세금계산서를 발행합니다.'
+            : '개인 수취인은 사업소득 3%와 지방소득세 0.3%를 떼고 지급하며, 셀러브릭스가 원천징수 신고를 합니다.'}
+        {s.invoice ? ` · 세금계산서 ${s.invoice} (${s.invoice_no})` : ''}
+        {s.paid ? ` · 지급 ${s.paid.slice(0, 10)}` : ''}
+        {s.memo ? ' · ' + s.memo : ''}
+      </p>
+      {admin && (
+        <div className="rowActions">
+          {s.draft && s.gross > 0 && action('이 명세서 확정', 'statementConfirm', { month: s.month, uid: s.uid, force: true })}
+          {!s.draft && s.direction === '지급' && s.status === '확정' && action('지급 완료', 'statementPaid', { id: s.id }, [['memo', '지급 메모 (선택, 예: 이체일·거래번호)']])}
+          {!s.draft && business && action(s.invoice ? '세금계산서 기록 수정' : s.direction === '청구' ? '세금계산서 발행 기록' : '세금계산서 수취 기록', 'statementInvoice', { id: s.id, invoice_no: s.invoice_no }, [['invoice_no', '승인번호 (비우면 기록 취소)']])}
+          {!s.draft && s.status === '확정' && !s.invoice && action('확정 되돌리기', 'statementReopen', { id: s.id })}
+          {s.draft && !p && action('정보 입력 요청 알림', 'taxRemind', { uid: s.uid })}
+        </div>
+      )}
+    </>
+  )
+}
+
+export function Tax({ u, data, action, List, notify }: Kit) {
+  const admin = u.role === 'admin'
+  const [tab, pick] = useState<'list' | 'profiles' | 'export'>('list')
+  const months: string[] = data.taxMonths || [thisMonth()]
+  const [month, choose] = useState(months[0])
+  const setup = data.taxSetup || {}
+  const all: Row[] = (data.statements || []).map((s: Row) => ({ ...s, profile: s.profile ?? (s.draft ? data.taxProfiles?.find((p: Row) => p.uid === s.uid) || (s.uid === u.id ? data.taxProfile : null) : null) }))
+  const list = admin ? all.filter((s) => s.month === month) : all
+  const confirmed = all.filter((s) => s.month === month && !s.draft)
+  const drafts = all.filter((s) => s.month === month && s.draft && s.gross > 0)
+  const company = setup.company
+  const hometax = (rows: Row[], issue: boolean) => {
+    const head = ['종류(01 일반)', '작성일자', '공급자 등록번호', '공급자 종사업장번호', '공급자 상호', '공급자 성명', '공급자 사업장주소', '공급자 업태', '공급자 종목', '공급자 이메일',
+      '공급받는자 등록번호', '공급받는자 종사업장번호', '공급받는자 상호', '공급받는자 성명', '공급받는자 사업장주소', '공급받는자 업태', '공급받는자 종목', '공급받는자 이메일1', '공급받는자 이메일2',
+      '공급가액', '세액', '비고', '일자1', '품목1', '규격1', '수량1', '단가1', '공급가액1', '세액1', '품목비고1', '영수(01)/청구(02)']
+    const party = (p: Row | null) => [p?.biz_no || '', '', p?.name || '', p?.rep || '', p?.address || '', p?.biz_type || '', p?.biz_item || '']
+    const body = rows.map((s) => {
+      const from = issue ? company : s.profile
+      const to = issue ? s.profile : company
+      return ['01', lastDay(s.month), ...party(from), from?.email || '', ...party(to), to?.email || '', '', s.supply, s.vat, `${s.month} ${s.name}`, lastDay(s.month).slice(6),
+        issue ? `라이브 방송 고정비 (${s.month})` : `크리에이터 정산 (${s.month})`, '', 1, s.supply, s.supply, s.vat, '', '02']
+    })
+    return [head, ...body]
+  }
+  const exports = [
+    {
+      title: '브랜드 세금계산서 (셀러브릭스 발행)',
+      note: '결제 완료된 고정비. 홈택스 전자세금계산서 일괄 발행 양식의 주요 항목 순서로 정리했어요.',
+      rows: confirmed.filter((s) => s.direction === '청구'),
+      file: `홈택스_발행_${month}.csv`,
+      make: (r: Row[]) => hometax(r, true),
+    },
+    {
+      title: '사업자 수취인 세금계산서 (받을 목록)',
+      note: '사업자 크리에이터·에이전시가 셀러브릭스에 발행할 내역. 역발행 요청에도 씁니다.',
+      rows: confirmed.filter((s) => s.direction === '지급' && s.profile && s.profile.kind !== '개인'),
+      file: `세금계산서_수취_${month}.csv`,
+      make: (r: Row[]) => hometax(r, false),
+    },
+    {
+      title: '원천징수 신고 자료 (개인 수취인)',
+      note: `사업소득 간이지급명세서·원천세 신고용. 업종코드 ${setup.rates?.industry || '940306'}(1인 미디어 창작자). 주민등록번호는 신고할 때 입력해 주세요.`,
+      rows: confirmed.filter((s) => s.direction === '지급' && (!s.profile || s.profile.kind === '개인')),
+      file: `원천징수_${month}.csv`,
+      make: (r: Row[]) => [
+        ['귀속연월', '지급연월', '성명', '생년월일', '업종코드', '지급액', '세율(%)', '소득세', '지방소득세', '실지급액', '은행', '계좌번호', '예금주', '지급 상태'],
+        ...r.map((s) => [s.month, s.paid ? s.paid.slice(0, 7) : '', s.profile?.name || s.name, s.profile?.birth || '', setup.rates?.industry || '940306', s.gross, setup.rates?.income || 3, s.income_tax, s.local_tax, s.net,
+          s.profile?.bank || '', s.profile?.account || '', s.profile?.holder || '', s.status]),
+      ],
+    },
+  ]
+  return (
+    <>
+      <p className="hint">
+        {admin
+          ? '셀러브릭스가 지급·청구하는 금액을 월별 명세서로 만듭니다. 확정하면 금액이 고정되고 수취인에게 알림이 가요. 개인은 3.3% 원천징수, 사업자는 세금계산서로 처리합니다.'
+          : '셀러브릭스가 지급하는 정산금(고정비 방송 정산, 별도 계약 커미션' + (u.role === 'agency' ? ', 관리 수수료' : '') + ')과 세금 내역입니다. TikTok이 직접 지급하는 커미션은 참고로만 표시해요.'}
+        {u.role === 'brand' && ' 브랜드는 결제한 고정비에 대한 세금계산서 내역을 봅니다.'}
+      </p>
+      {admin && (
+        <div className="boardTools">
+          <div className="roomOptions">
+            {(['list', 'profiles', 'export'] as const).map((k) => (
+              <button key={k} aria-pressed={tab === k} onClick={() => pick(k)}>
+                {{ list: '정산 명세서', profiles: '사업자 정보', export: '신고·발행 자료' }[k]}
+              </button>
+            ))}
+          </div>
+          {tab !== 'profiles' && (
+            <div className="roomOptions">
+              {months.map((m) => (
+                <button key={m} aria-pressed={m === month} onClick={() => choose(m)}>
+                  {m}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {(!admin || tab === 'profiles') && <ProfileCard p={data.taxProfile} action={action} />}
+      {admin && tab === 'profiles' && (
+        <>
+          {!company && <p className="hint">셀러브릭스(공급자) 사업자 정보가 없습니다. 위에서 구분을 법인 또는 개인사업자로 입력하면 홈택스 자료의 공급자 칸에 들어가요.</p>}
+          <List
+            data={(data.taxProfiles || []).filter((p: Row) => p.uid !== u.id).map((p: Row) => ({ ...p, id: p.uid, status: p.verified ? '확인' : '확인 전' }))}
+            render={(p) => (
+              <>
+                <strong>{p.userName}</strong>
+                <span>{p.kind} · {p.name}</span>
+                <Badge s={p.status} />
+                <span>{p.biz_no ? bizText(p.biz_no) : p.birth || '생년월일 미입력'} · 갱신 {p.updated?.slice(0, 10)}</span>
+              </>
+            )}
+            details={(p) => (
+              <>
+                <p>
+                  {p.rep && `대표 ${p.rep} · `}
+                  {p.address} {p.biz_type && `· ${p.biz_type}/${p.biz_item}`} {p.email && `· ${p.email}`} · {p.vat}
+                </p>
+                <p>{p.account ? `${p.bank} ${p.account} (${p.holder})` : '지급 계좌 미입력'}</p>
+                <div className="rowActions">
+                  {action(p.verified ? '확인 취소' : '확인 완료', 'taxVerify', { uid: p.uid, verified: !p.verified })}
+                  {action('대신 수정', 'taxProfile', { ...p, uid: p.uid }, profileFields(p))}
+                </div>
+              </>
+            )}
+          />
+        </>
+      )}
+      {(!admin || tab === 'list') && (
+        <>
+          {admin && (
+            <div className="feeTotals">
+              <span>확정 {confirmed.length}건</span>
+              <span>확정 전 {drafts.length}건</span>
+              <span>지급 예정 {won(confirmed.filter((s) => s.direction === '지급' && s.status === '확정').reduce((a, s) => a + s.net, 0))}</span>
+              <span>원천징수 {won(confirmed.reduce((a, s) => a + (s.income_tax || 0) + (s.local_tax || 0), 0))}</span>
+              {drafts.length > 0 && action(month >= thisMonth() ? '이 달 모두 확정 (월 마감 전)' : '이 달 모두 확정', 'statementConfirm', { month, force: true })}
+            </div>
+          )}
+          <List
+            data={list.map((s) => ({ ...s, status: s.status }))}
+            render={(s) => (
+              <>
+                <strong>{admin ? s.name : s.month}</strong>
+                <span>{admin ? `${s.direction === '청구' ? '브랜드 청구' : s.role === 'agency' ? '에이전시 지급' : '크리에이터 지급'}` : s.direction === '청구' ? '세금계산서 발행 내역' : '정산 명세서'}</span>
+                <Badge s={s.status} />
+                <span>{s.direction === '청구' ? '청구 ' + won(s.gross) : '실지급 ' + won(s.net)}{s.gross === 0 && s.reference ? ' · 참고 금액만 있음' : ''}</span>
+              </>
+            )}
+            details={(s) => <StatementBody s={s} admin={admin} action={action} />}
+          />
+        </>
+      )}
+      {admin && tab === 'export' && (
+        <>
+          <p className="hint">
+            확정된 명세서만 들어갑니다{drafts.length ? ` (확정 전 ${drafts.length}건은 빠져요)` : ''}. 내려받은 CSV를 엑셀로 열어 홈택스 양식에 붙여 넣거나 세무 대리인에게 전달하세요.
+            {setup.invoiceReady ? ' 전자세금계산서 발행 대행사 키가 연결되어 있어요.' : ' 자동 전자 발행은 발행 대행사 키를 넣으면 켜집니다(지금은 준비 중).'}
+          </p>
+          {exports.map((x) => (
+            <section key={x.title} className="taxExport">
+              <h3>{x.title}</h3>
+              <p>
+                {x.note} · {x.rows.length}건
+              </p>
+              <button
+                className="btn"
+                disabled={!x.rows.length}
+                onClick={() => {
+                  download(x.file, x.make(x.rows))
+                  notify(x.file + ' 파일을 내려받았습니다.')
+                }}
+              >
+                <Download size={16} /> CSV 내려받기
+              </button>
+            </section>
+          ))}
+        </>
+      )}
+    </>
+  )
+}
