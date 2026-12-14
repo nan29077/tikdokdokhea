@@ -59,7 +59,7 @@ V1 헤더와 모바일 메뉴에는 공간 둘러보기를 표시하지 않습�
 | server/billing.ts | 정산 방식(커미션형/고정비+커미션형/고정비형, products·campaigns.pricing·fixed_fee), 방송별 고정비 청구(charges, 생성 시 중개·관리 수수료율 고정), 계좌 이체·카드 결제(결제사별 pgCall: 토스 구현, CJ PG는 규격 적용 전), /api/pay/card·/pay/success·/api/pay/cancel |
 | server/fees.ts, web/src/fees.tsx | 수수료 관리: 종류(feeKinds)별 관리자 일괄 기본값 + 브랜드·에이전시·셀러 개별 지정, 에이전시는 소속 셀러 관리 수수료 일괄·개별. feeFor 적용 순서: 관리자→셀러, 에이전시→셀러, 에이전시 일괄, 관리자→에이전시, 관리자→브랜드, 관리자 일괄, 기본값. 환불 규칙·카드 결제사 선택(fee_settings). 주문(items.platform_rate·mgmt_agency·mgmt_rate)과 청구에 당시 비율 기록 |
 | server/open.ts, web/src/open.tsx | 오픈 제휴(open_offers·open_applications, 승인 시 campaigns.origin='오픈 제휴'로 수락된 제휴 생성)와 광고 코드(ad_codes: 요청→제출→사용 중/반려/종료, 만료 3일 전 알림) |
-| server/tax.ts, web/src/tax.tsx | 사업자·지급 정보(tax_profiles), 월별 정산 명세서(statements, 확정 시 금액·수취인 정보 고정), 3.3% 원천징수·부가세 분리(TAX 상수), 홈택스·원천징수 CSV |
+| server/tax.ts, web/src/tax.tsx | 사업자·지급 정보(tax_profiles), 월별 정산 명세서(statements, 확정 시 금액·수취인 정보 고정), 3.3% 원천징수, 부가세 별도 10%(TAX 상수, 고정비 청구는 charges.vat로 고정비+부가세 결제), 홈택스·원천징수 CSV |
 | server/notify.ts, web/src/notices.tsx | 알림함(notices), 알림 종류별 문구(notice_templates, 관리자 수정), 알림톡 수신 동의(notice_prefs)와 발송 자리(deliverKakao, 대행사 키 필요). 다른 모듈은 notify()로 알림을 남김 |
 | server/db.ts | SQLite 스키마와 최초 시연 데이터. WAL 및 트랜잭션 |
 | server/commerce.ts | 공개 데이터와 역할별 조회 분리, 승인·거래·게시 동작 |

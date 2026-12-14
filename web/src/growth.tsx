@@ -258,7 +258,7 @@ export function Billing({ u, data, action, List, notify }: Kit) {
     <>
       <p className="hint">
         {brand
-          ? '고정비가 있는 제휴(고정비+커미션형, 고정비형)는 방송이 편성되면 청구서가 생깁니다. 계좌 이체 후 입금자명을 남기거나 카드로 결제하세요.'
+          ? '고정비가 있는 제휴(고정비+커미션형, 고정비형)는 방송이 편성되면 청구서가 생깁니다. 고정비는 부가세 별도이며 고정비에 부가세 10%를 더해 결제합니다. 계좌 이체 후 입금자명을 남기거나 카드로 결제하세요.'
           : admin
             ? '방송 편성 시 자동으로 생긴 고정비 청구입니다. 계좌 이체는 입금 확인, 카드는 결제 즉시 완료됩니다. 중개 수수료와 소속사 관리 수수료를 뺀 금액을 크리에이터에게 지급하고 기록하세요. 비율은 수수료 관리에서 정하고, 청구가 생길 때의 비율로 고정됩니다.'
             : '고정비 방송의 결제 상태와 받을 금액입니다. 셀러브릭스 중개 수수료와 소속사 관리 수수료를 뺀 금액이 크리에이터에게 지급됩니다.'}{' '}
@@ -273,7 +273,9 @@ export function Billing({ u, data, action, List, notify }: Kit) {
         </ul>
       </details>
       <div className="feeTotals">
-        <span>청구 {money(total('amount'))}</span>
+        <span>고정비 {money(total('amount'))}</span>
+        <span>부가세 {money(total('vat'))}</span>
+        <span>결제 금액 {money(total('total'))}</span>
         <span>환불 {money(total('refund'))}</span>
         {!brand && <span>셀러브릭스 {money(charges.reduce((s, g) => s + (['결제 완료', '부분 환불'].includes(g.status) ? g.platform : 0), 0))}</span>}
         {!brand && <span>소속사 몫 {money(total('agencyShare'))}</span>}
@@ -282,7 +284,7 @@ export function Billing({ u, data, action, List, notify }: Kit) {
       {admin &&
         action('고정비 직접 청구', 'chargeCreate', {}, [
           ['campaign', '제휴', (data.campaigns as Row[]).filter((c) => c.pricing && c.pricing !== '커미션형').map((c): [number, string] => [c.id, '#' + c.id + ' ' + c.name + ' · ' + c.person])],
-          ['amount', '금액 (원)', 'number'],
+          ['amount', '금액 (원, 부가세 별도)', 'number'],
           ['memo', '내용 (선택, 예: 숏폼 제작)'],
         ])}
       <List
@@ -293,7 +295,7 @@ export function Billing({ u, data, action, List, notify }: Kit) {
             <span>{brand ? g.creatorName : g.brandName + ' · ' + g.creatorName}</span>
             <Badge s={g.status} />
             <span>
-              {money(g.amount)}
+              {money(g.total)}{g.vat ? ' (부가세 포함)' : ''}
               {g.liveAt ? ' · 방송 ' + String(g.liveAt).slice(0, 16).replace('T', ' ') : ''}
             </span>
           </>
@@ -301,7 +303,7 @@ export function Billing({ u, data, action, List, notify }: Kit) {
         details={(g) => (
           <>
             <p>
-              {g.pricing} · {g.liveTitle || g.memo || '고정비'} · 결제 {g.method || '전'} {g.paid_at && '· ' + g.paid_at + ' UTC'}
+              {g.pricing} · {g.liveTitle || g.memo || '고정비'} · 고정비 {money(g.amount)} + 부가세 {money(g.vat)} · 결제 {g.method || '전'} {g.paid_at && '· ' + g.paid_at + ' UTC'}
               {g.depositor && ' · 입금자 ' + g.depositor}
               {g.refund > 0 && ` · 환불 ${money(g.refund)} (${g.refund_reason})`}
               {!brand && ` · 중개 수수료 ${g.platformRate}%`}

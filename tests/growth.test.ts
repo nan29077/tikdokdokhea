@@ -46,6 +46,7 @@ test('고정비 제휴는 방송 편성 시 청구서가 생기고, 계좌 이�
   act(admin, 'live', { campaign: c.id, title: '고정비 방송', at, status: '방송 예정', image: '/img/hero-m.webp', priority: 1 })
   const g = one('SELECT * FROM charges WHERE campaign=?', c.id)!
   assert.equal(g.amount, 200000)
+  assert.equal(g.vat, 20000, '고정비는 부가세 별도')
   assert.equal(g.status, '결제 대기')
   assert.equal((dashboard(brand).charges as Row[]).length, 1)
   assert.equal((dashboard(user(5)).charges as Row[]).length, 0)
@@ -59,7 +60,7 @@ test('고정비 제휴는 방송 편성 시 청구서가 생기고, 계좌 이�
   assert.equal(paid.depositor, undefined, '크리에이터는 입금자 정보를 보지 않습니다')
   assert.throws(() => act(brand, 'chargeCancel', { id: g.id, reason: '크리에이터 노쇼' }), /직접 취소/)
   act(brand, 'chargeCancel', { id: g.id, reason: '브랜드 취소' })
-  assert.equal(one('SELECT refund FROM charges WHERE id=?', g.id)!.refund, 200000, '3일 전 취소는 전액 환불')
+  assert.equal(one('SELECT refund FROM charges WHERE id=?', g.id)!.refund, 220000, '3일 전 취소는 결제 금액(부가세 포함) 전액 환불')
   act(admin, 'chargeRefunded', { id: g.id })
   assert.equal(one('SELECT status FROM charges WHERE id=?', g.id)!.status, '환불 완료')
   assert.equal(refundRate('브랜드 취소', addDays(today(), 1) + 'T10:00'), 50)

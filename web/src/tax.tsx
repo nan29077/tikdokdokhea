@@ -78,7 +78,7 @@ function StatementBody({ s, admin, action }: { s: Row; admin: boolean; action: K
         </tbody>
       </table>
       <div className="feeTotals">
-        <span>{s.direction === '청구' ? '청구 금액' : '지급 대상 금액'} {won(s.gross)}</span>
+        <span>{s.direction === '청구' ? '고정비 공급가액' : '지급 대상 금액 (부가세 별도)'} {won(s.gross)}</span>
         {business ? (
           <>
             <span>공급가액 {won(s.supply)}</span>
@@ -91,15 +91,15 @@ function StatementBody({ s, admin, action }: { s: Row; admin: boolean; action: K
           </>
         )}
         <span>
-          <strong>{s.direction === '청구' ? '셀러브릭스 발행 세금계산서' : '실지급액 ' + won(s.net)}</strong>
+          <strong>{s.direction === '청구' ? '합계(부가세 포함) ' + won(s.net) : '실지급액 ' + won(s.net)}</strong>
         </span>
         {s.reference > 0 && <span>TikTok 직접 지급(참고) {won(s.reference)}</span>}
       </div>
       <p>
         {s.direction === '청구'
-          ? '결제 완료된 고정비(환불 차감)를 부가세 포함 금액으로 보고 셀러브릭스가 세금계산서를 발행합니다.'
+          ? '결제 완료된 고정비(환불 차감)가 공급가액이고, 결제 때 받은 부가세와 함께 셀러브릭스가 세금계산서를 발행합니다.'
           : business
-            ? '사업자 수취인은 원천징수 없이 받는 금액 그대로 지급하고, 수취인이 셀러브릭스에 세금계산서를 발행합니다.'
+            ? '사업자 수취인은 원천징수 없이 지급 대상 금액에 부가세를 더해 지급하고, 수취인이 셀러브릭스에 세금계산서를 발행합니다.'
             : '개인 수취인은 사업소득 3%와 지방소득세 0.3%를 떼고 지급하며, 셀러브릭스가 원천징수 신고를 합니다.'}
         {s.invoice ? ` · 세금계산서 ${s.invoice} (${s.invoice_no})` : ''}
         {s.paid ? ` · 지급 ${s.paid.slice(0, 10)}` : ''}
@@ -245,7 +245,7 @@ export function Tax({ u, data, action, List, notify }: Kit) {
                 <strong>{admin ? s.name : s.month}</strong>
                 <span>{admin ? `${s.direction === '청구' ? '브랜드 청구' : s.role === 'agency' ? '에이전시 지급' : '크리에이터 지급'}` : s.direction === '청구' ? '세금계산서 발행 내역' : '정산 명세서'}</span>
                 <Badge s={s.status} />
-                <span>{s.direction === '청구' ? '청구 ' + won(s.gross) : '실지급 ' + won(s.net)}{s.gross === 0 && s.reference ? ' · 참고 금액만 있음' : ''}</span>
+                <span>{s.direction === '청구' ? '청구 ' + won(s.net) : '실지급 ' + won(s.net)}{s.gross === 0 && s.reference ? ' · 참고 금액만 있음' : ''}</span>
               </>
             )}
             details={(s) => <StatementBody s={s} admin={admin} action={action} />}

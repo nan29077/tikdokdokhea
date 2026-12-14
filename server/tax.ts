@@ -4,13 +4,15 @@
 //  - 셀러브릭스가 지급하는 돈만 명세서에 넣습니다: 결제 완료된 고정비 방송의 크리에이터·에이전시 몫, '별도 계약'으로 확정된 커미션.
 //    TikTok이 직접 지급하는 커미션(플랫폼 지급)은 참고로만 보여 줍니다.
 //  - 개인(사업자 아님) 수취인: 사업소득 3%(10원 미만 버림) + 지방소득세 = 소득세의 10%(10원 미만 버림). 업종코드 940306(1인 미디어 창작자).
-//  - 사업자 수취인: 원천징수 없음. 금액은 부가세 포함으로 보고 공급가액과 세액을 나눕니다(면세사업자는 세액 0). 사업자가 셀러브릭스에 세금계산서를 발행합니다.
-//  - 브랜드: 결제 완료된 고정비(환불 차감)를 부가세 포함으로 보고 셀러브릭스가 세금계산서를 발행합니다.
+//  - 금액은 모두 부가세 별도입니다(사용자 결정 2026-12-14: 1만 원이면 부가세 1천 원 추가).
+//  - 사업자 수취인: 원천징수 없음. 지급 대상 금액이 공급가액이고 부가세 10%를 더해 지급합니다(면세사업자는 세액 0). 사업자가 셀러브릭스에 세금계산서를 발행합니다.
+//  - 브랜드: 결제 완료된 고정비(환불 차감)가 공급가액이고, 청구 때 받은 부가세가 세액입니다. 셀러브릭스가 세금계산서를 발행합니다.
 // 자동 전자 발행은 발행 대행사 키(TAX_INVOICE_API_KEY)가 있어야 하며, 지금은 '발행 완료'를 승인번호와 함께 직접 기록합니다.
 import { z } from 'zod'
 import { db, one, rows, run } from './db.ts'
 import { check } from './commerce.ts'
 import { fee as feeOf } from './fees.ts'
+import { refundSupply } from './billing.ts'
 import { notify } from './notify.ts'
 import type { Row } from '../web/src/catalog.ts'
 
@@ -37,10 +39,10 @@ const floor10 = (n: number) => Math.floor(n / 10) * 10
 const isBusiness = (p?: Row | null) => !!p && p.kind !== '개인'
 
 /** 수취인 정보에 따라 원천징수·부가세를 나눕니다. */
-export function taxSplit(gross: number, p?: Row | null, direction: '지급' | '청구' = '지급') {
+export function taxSplit(gross: number, p?: Row | null, direction: '지급' | '청구' = '지급', billedVat?: number) {
   if (direction === '청구' || isBusiness(p)) {
-    const vat = p?.vat === '면세' && direction === '지급' ? 0 : gross - Math.round(gross / (1 + TAX.vat / 100))
-    return { gross, supply: gross - vat, vat, income_tax: 0, local_tax: 0, net: gross }
+    const vat = direction === '청구' ? (billedVat ?? Math.round((gross * TAX.vat) / 100)) : p?.vat === '면세' ? 0 : Math.round((gross * TAX.vat) / 100)
+    return { gross, supply: gross, vat, income_tax: 0, local_tax: 0, net: gross + vat }
   }
   const income = floor10((gross * TAX.income) / 100)
   const local = floor10((income * TAX.local) / 100)
@@ -54,9 +56,10 @@ const KM = "substr(datetime(o.created,'+9 hours'),1,7)"
 export function draftStatements(month: string, uid?: number): Row[] {
   const out: Record<number, Row> = {}
   const add = (who: number, direction: '지급' | '청구', line: Row) => {
-    const s = (out[who] ||= { month, uid: who, direction, lines: [], gross: 0, reference: 0 })
+    const s = (out[who] ||= { month, uid: who, direction, lines: [], gross: 0, reference: 0, billedVat: 0 })
     if (line.reference) s.reference += line.amount
     else s.gross += line.amount
+    s.billedVat += line.vat || 0
     s.lines.push(line)
   }
   const charges = rows(
@@ -65,12 +68,14 @@ export function draftStatements(month: string, uid?: number): Row[] {
     month,
   )
   for (const g of charges) {
-    const net = g.amount - (g.refund || 0)
+    const net = g.amount - refundSupply(g)
+    // 부가세 칸이 생기기 전에 결제된 청구는 고정비의 10%로 계산합니다.
+    const vat = g.vat ? g.vat - ((g.refund || 0) - refundSupply(g)) : Math.round((net * TAX.vat) / 100)
     const rate = g.platform_rate ?? feeOf('fixed_platform', { brand: g.brand, creator: g.creator })
     const platform = Math.round((net * rate) / 100)
     const agencyShare = g.mgmt_rate ? Math.round(((net - platform) * g.mgmt_rate) / 100) : 0
     const what = `${g.productName} · ${g.liveTitle || '방송'}`
-    add(g.brand, '청구', { label: '고정비 방송', detail: what, amount: net })
+    add(g.brand, '청구', { label: '고정비 방송', detail: what, amount: net, vat })
     add(g.creator, '지급', { label: '고정비 방송 정산', detail: what, amount: net - platform - agencyShare })
     const agency = g.mgmt_agency && one("SELECT id FROM users WHERE id=? AND role='agency'", g.mgmt_agency)
     if (agency && agencyShare) add(g.mgmt_agency, '지급', { label: '고정비 방송 관리 수수료', detail: what, amount: agencyShare })
@@ -96,7 +101,7 @@ export function draftStatements(month: string, uid?: number): Row[] {
     .filter((s) => !uid || s.uid === uid)
     .map((s) => {
       const p = one('SELECT * FROM tax_profiles WHERE uid=?', s.uid)
-      return { ...s, ...taxSplit(s.gross, p, s.direction) } as Row
+      return { ...s, ...taxSplit(s.gross, p, s.direction, s.billedVat) } as Row
     })
 }
 

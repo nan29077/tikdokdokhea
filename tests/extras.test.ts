@@ -112,12 +112,13 @@ test('광고 코드: 브랜드 요청 → 크리에이터 제출 → 브랜드 �
 
 test('원천징수 3.3%와 사업자 부가세 분리', () => {
   assert.deepEqual(taxSplit(123456, null), { gross: 123456, supply: 123456, vat: 0, income_tax: 3700, local_tax: 370, net: 119386 })
-  const biz = taxSplit(110000, { kind: '개인사업자', vat: '일반과세' })
-  assert.equal(biz.vat, 10000)
-  assert.equal(biz.supply, 100000)
-  assert.equal(biz.net, 110000)
-  assert.equal(taxSplit(110000, { kind: '개인사업자', vat: '면세' }).vat, 0)
-  assert.equal(taxSplit(110000, null, '청구').vat, 10000, '브랜드 청구는 부가세 포함으로 나눈다')
+  // 부가세 별도: 1만 원이면 부가세 1천 원을 더한다
+  const biz = taxSplit(10000, { kind: '개인사업자', vat: '일반과세' })
+  assert.equal(biz.supply, 10000)
+  assert.equal(biz.vat, 1000)
+  assert.equal(biz.net, 11000)
+  assert.equal(taxSplit(10000, { kind: '개인사업자', vat: '면세' }).net, 10000)
+  assert.equal(taxSplit(10000, null, '청구').vat, 1000, '브랜드 청구도 부가세 별도')
 })
 
 test('정산 명세서: 고정비 결제분을 확정하면 금액이 고정되고 지급·세금계산서 기록·알림이 이어진다', () => {
@@ -140,7 +141,12 @@ test('정산 명세서: 고정비 결제분을 확정하면 금액이 고정되�
   assert.equal(creatorDraft.income_tax, 2400)
   assert.equal(creatorDraft.local_tax, 240)
   assert.equal(creatorDraft.net, 77360)
-  assert.equal(drafts.find((s) => s.uid === 4)!.direction, '청구')
+  const brandDraft = drafts.find((s) => s.uid === 4)!
+  assert.equal(brandDraft.direction, '청구')
+  assert.equal(brandDraft.supply, 100000)
+  assert.equal(brandDraft.vat, 10000)
+  assert.equal(brandDraft.net, 110000, '브랜드는 고정비 10만 원 + 부가세 1만 원을 냈다')
+  assert.equal((dashboard(brand).charges as Row[]).find((x) => x.id === g.id)!.total, 110000)
   // 남의 명세서는 보이지 않는다
   assert.equal((dashboard(harin).statements as Row[]).some((s) => s.uid === 5), false)
   assert.throws(() => act(yunseul, 'statementConfirm', { month }), /권한/)
