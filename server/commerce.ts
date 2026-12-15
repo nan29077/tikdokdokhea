@@ -9,7 +9,7 @@ import { matchData, matchChange } from './matches.ts'
 import { billingChange, billingData, liveCharge, pricingOf } from './billing.ts'
 import { feeChange, feeData } from './fees.ts'
 import { normalizeHandle } from './tiktok.ts'
-import { notify, noticeChange, noticeData } from './notify.ts'
+import { campaignNotice, notify, noticeChange, noticeData } from './notify.ts'
 import { openChange, openData } from './open.ts'
 import { taxChange, taxData } from './tax.ts'
 /** 승인된 크리에이터 신청서의 틱톡 아이디를 TikTok 연동 계정으로 등록합니다(이미 등록됐거나 다른 사람이 쓰는 아이디는 건드리지 않음). */
@@ -543,6 +543,7 @@ export function change(u: Row, action: string, b: Row) {
       check(c.creator === u.id)
       valid(campaignStatus(c) !== '종료', '종료된 제휴는 수락할 수 없습니다.')
       run('UPDATE campaigns SET accepted=1 WHERE id=?', b.campaign)
+      if (!c.accepted) campaignNotice(c.id, ['brand'], 'offer_accepted', {})
       break
     }
     case 'confirm':

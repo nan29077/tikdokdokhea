@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { column, db, one, rows, run, transaction } from './db.ts'
 import { check } from './commerce.ts'
 import { capChange } from './cap.ts'
+import { campaignNotice } from './notify.ts'
 import type { Row } from '../web/src/catalog.ts'
 
 export const categories = ['뷰티', '패션', '푸드', '리빙·인테리어', '육아·키즈', '테크·가전', '건강·운동', '여행', '반려동물', '게임·엔터'] as const
@@ -295,7 +296,7 @@ export function growthData(u: Row) {
 
 /** 샘플 신청 직후 자동 승인 규칙을 적용하고, 콘텐츠 제출 시 브리프 검토 대기로 바꿉니다. */
 export function afterSample(campaign: number, next: string) {
-  const c = one('SELECT c.*,t.followers FROM campaigns c LEFT JOIN tiktok_accounts t ON t.uid=c.creator WHERE c.id=?', campaign)
+  const c = one('SELECT c.*,t.followers,t.followers_checked FROM campaigns c LEFT JOIN tiktok_accounts t ON t.uid=c.creator WHERE c.id=?', campaign)
   if (!c) return
   if (next === '콘텐츠 제출') {
     run("UPDATE campaigns SET content_review='검토 대기',review_note='' WHERE id=?", campaign)
@@ -310,6 +311,8 @@ export function afterSample(campaign: number, next: string) {
   const why: string[] = []
   if (rule.min_followers && (c.followers == null || c.followers < rule.min_followers))
     why.push(c.followers == null ? '팔로워 수 미입력' : `팔로워 ${Number(c.followers).toLocaleString('ko-KR')}명 (기준 ${Number(rule.min_followers).toLocaleString('ko-KR')}명)`)
+  // 본인·소속사가 직접 입력한 팔로워 수는 최고 관리자가 확인한 뒤에만 자동 승인 기준으로 씁니다.
+  else if (rule.min_followers && !c.followers_checked) why.push('직접 입력한 팔로워 수(관리자 확인 전)')
   if (rule.no_violation_days && one(`SELECT 1 FROM violations WHERE creator=? AND at>=date('now','+9 hours','-${Number(rule.no_violation_days)} days')`, c.creator))
     why.push(`최근 ${rule.no_violation_days}일 안에 위반 기록 있음`)
   if (rule.need_content && !one("SELECT 1 FROM campaigns WHERE creator=? AND content<>'' AND id<>?", c.creator, c.id)) why.push('이전 콘텐츠 제출 이력 없음')
@@ -480,6 +483,7 @@ export function growthChange(u: Row, action: string, b: Row): Row | undefined {
       run('UPDATE campaigns SET content_review=?,review_note=?,review_checks=? WHERE id=?', status, note, checks.join('|'), c.id)
       // 수정 요청이면 크리에이터가 다시 제출할 수 있도록 샘플 단계는 '수령'으로 돌립니다.
       if (status === '수정 요청') run("UPDATE campaigns SET sample='수령' WHERE id=?", c.id)
+      campaignNotice(c.id, ['creator'], 'sample_update', { 결과: status === '승인' ? '콘텐츠 승인' : '콘텐츠 수정 요청', 메모: note })
       return { ok: true }
     }
     case 'linkBulkRequest':

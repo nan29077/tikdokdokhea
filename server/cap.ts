@@ -11,7 +11,7 @@ import { column, db, one, rows, run, transaction } from './db.ts'
 import { check } from './commerce.ts'
 import { normalizeHandle } from './tiktok.ts'
 import { fee as feeOf } from './fees.ts'
-import { notify } from './notify.ts'
+import { notify, notifyAdmins, notifyMany } from './notify.ts'
 import type { Row } from '../web/src/catalog.ts'
 
 export const CAP = {
@@ -286,6 +286,14 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
   }
   // 계약 당사자(소속사 쪽): 최고 관리자 또는 계약 주체 MCN
   const party = (l: Row) => admin || (agency && l.agency === u.id)
+  // 알림에 쓰는 이름: 직속 계약은 TikTok똑해로 표시합니다.
+  const partyName = (owner: number) => {
+    const o = name(owner)
+    return o?.role === 'admin' ? 'TikTok똑해' : o?.name
+  }
+  const linkVars = (l: Row, 결과: string, 메모 = '') => ({ 셀러: name(l.creator)?.name, 소속사: partyName(l.agency), 결과, 메모 })
+  // 상대편에게만 알립니다(본인이 한 처리는 알리지 않음).
+  const tell = (uids: (number | null | undefined)[], kind: 'link_result' | 'leave_result', vars: Row) => notifyMany(uids.filter((x) => x !== u.id), kind, vars)
   const log = (what: string, target: unknown) => run('INSERT INTO audit(uid,action,target) VALUES(?,?,?)', u.id, what, String(target))
   switch (action) {
     case 'linkRequest': {
@@ -350,7 +358,12 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
         const direct = name(l.agency)?.role === 'admin' || name(l.by)?.role === 'admin'
         run('UPDATE agency_links SET status=?,responded=? WHERE id=?', direct ? '연결' : '승인 대기', today(), l.id)
         if (direct) connected(l)
-      } else run("UPDATE agency_links SET status='거절',responded=?,ended=?,end_reason='크리에이터 거절' WHERE id=?", today(), today(), l.id)
+        tell([l.agency, l.by], 'link_result', linkVars(l, direct ? '수락 · 연결 완료' : '수락 · 최고 관리자 승인 대기'))
+        if (!direct) notifyAdmins('link_result', linkVars(l, '크리에이터 수락 · 승인 대기', '소속 계약 메뉴에서 승인해 주세요.'))
+      } else {
+        run("UPDATE agency_links SET status='거절',responded=?,ended=?,end_reason='크리에이터 거절' WHERE id=?", today(), today(), l.id)
+        tell([l.agency, l.by], 'link_result', linkVars(l, '크리에이터 거절'))
+      }
       return { ok: true }
     }
     case 'linkApprove': {
@@ -362,6 +375,7 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
         run("UPDATE agency_links SET status='연결' WHERE id=?", l.id)
         connected(l)
       }
+      tell([l.creator, l.agency, l.by], 'link_result', linkVars(l, b.approve === false ? '최고 관리자 반려' : '최고 관리자 승인 · 연결 완료'))
       log('linkApprove', l.id)
       return { ok: true }
     }
@@ -380,6 +394,7 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
       run("UPDATE agency_links SET status='해지',ended=?,end_reason=? WHERE id=?", today(), reason.slice(0, 200), l.id)
       run("UPDATE agency_link_changes SET status='취소',responded=? WHERE link=? AND status='대기'", today(), l.id)
       linkClosed(l)
+      tell([l.creator, l.agency, l.by], 'link_result', linkVars(l, '계약 해지', reason.slice(0, 200)))
       log('linkEnd', l.id)
       return { ok: true }
     }
@@ -400,6 +415,7 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
         const f = z.object({ fee, live_fee: liveFee }).parse(b)
         valid(f.fee !== l.fee || (f.live_fee ?? null) !== l.live_fee, '지금과 같은 수수료율입니다.')
         run("INSERT INTO agency_link_changes(link,kind,fee,live_fee,by,requested) VALUES(?,'수수료',?,?,?,?)", l.id, f.fee, (f.live_fee ?? null), u.id, today())
+        notify(l.creator, 'link_change', { 소속사: partyName(l.agency), 내용: `관리 수수료 ${f.fee}% 변경` })
       } else {
         const expires = date.parse(b.expires)
         valid(admin || days(today(), l.expires) <= CAP.alertDays, `만료 ${CAP.alertDays}일 전부터 연장을 요청할 수 있습니다.`)
@@ -409,11 +425,12 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
         valid(!tries.some((t) => t.status === '거절'), '크리에이터가 연장을 거절해 다시 요청할 수 없습니다.')
         valid(tries.length < CAP.extendTries, '연장 요청은 응답이 없을 때 한 번만 다시 보낼 수 있습니다.')
         run("INSERT INTO agency_link_changes(link,kind,expires,base,by,requested) VALUES(?,'연장',?,?,?,?)", l.id, expires, l.expires, u.id, today())
+        notify(l.creator, 'link_change', { 소속사: partyName(l.agency), 내용: `기간 연장(${expires}까지)` })
       }
       return { ok: true }
     }
     case 'changeRespond': {
-      const g = one('SELECT g.*,l.creator,l.status linkStatus FROM agency_link_changes g JOIN agency_links l ON l.id=g.link WHERE g.id=?', id.parse(b.id))
+      const g = one('SELECT g.*,l.creator,l.agency,l.status linkStatus FROM agency_link_changes g JOIN agency_links l ON l.id=g.link WHERE g.id=?', id.parse(b.id))
       check(g && creator && g.creator === u.id)
       valid(g.status === '대기' && g.linkStatus === '연결', '응답할 수 있는 요청이 아닙니다.')
       if (b.accept) {
@@ -422,6 +439,7 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
         else run('UPDATE agency_links SET expires=? WHERE id=?', g.expires, g.link)
       }
       run('UPDATE agency_link_changes SET status=?,responded=? WHERE id=?', b.accept ? '수락' : '거절', today(), g.id)
+      tell([g.agency, g.by], 'link_result', linkVars(g, `${g.kind === '수수료' ? '수수료 변경' : '기간 연장'} ${b.accept ? '수락' : '거절'}`))
       return { ok: true }
     }
     case 'changeCancel': {
@@ -550,8 +568,12 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
       check(creator)
       valid(u.agency, '소속된 MCN·에이전시가 없습니다.')
       valid(!one("SELECT 1 FROM agency_leaves WHERE creator=? AND status='해제 신청'", u.id), '이미 소속 해제를 신청했습니다.')
-      run('INSERT INTO agency_leaves(creator,agency,reason) VALUES(?,?,?)', u.id, u.agency, maybe.parse(b.reason).slice(0, 300))
+      const why = maybe.parse(b.reason).slice(0, 300)
+      run('INSERT INTO agency_leaves(creator,agency,reason) VALUES(?,?,?)', u.id, u.agency, why)
       log('leaveRequest', u.agency)
+      const leaveVars = { 셀러: u.name, 소속사: partyName(u.agency), 메모: why ? '사유: ' + why : '' }
+      notifyAdmins('leave_request', { ...leaveVars, 메모: (why ? '사유: ' + why + ' ' : '') + '소속 계약 메뉴에서 승인 여부를 정해 주세요.' })
+      notify(u.agency, 'leave_request', leaveVars)
       return { ok: true }
     }
     case 'leaveCancel': {
@@ -569,6 +591,7 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
       if (approve) releaseAgency(r.creator, '소속 해제 승인')
       run('UPDATE agency_leaves SET status=?,reply=?,decided=CURRENT_TIMESTAMP,by=? WHERE id=?', approve ? '승인' : '반려', reply, u.id, r.id)
       log('leaveDecide', r.id)
+      tell([r.creator, r.agency], 'leave_result', { 셀러: name(r.creator)?.name, 소속사: partyName(r.agency), 결과: approve ? '승인 · 소속 해제 완료' : '반려', 메모: reply })
       return { ok: true }
     }
     case 'agencyRelease': {
@@ -576,7 +599,9 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
       check(admin)
       const c = one("SELECT id,agency FROM users WHERE id=? AND role='creator'", id.parse(b.creator))
       valid(c?.agency, '소속이 있는 크리에이터를 선택해 주세요.')
-      releaseAgency(c.id, maybe.parse(b.reason).slice(0, 200) || '관리자 소속 해제')
+      const why = maybe.parse(b.reason).slice(0, 200) || '관리자 소속 해제'
+      releaseAgency(c.id, why)
+      tell([c.id, c.agency], 'leave_result', { 셀러: name(c.id)?.name, 소속사: partyName(c.agency), 결과: '최고 관리자 직접 해제', 메모: why })
       run("UPDATE agency_leaves SET status='승인',reply='관리자 직접 해제',decided=CURRENT_TIMESTAMP,by=? WHERE creator=? AND status='해제 신청'", u.id, c.id)
       log('agencyRelease', c.id)
       return { ok: true }

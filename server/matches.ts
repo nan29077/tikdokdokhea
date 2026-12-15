@@ -3,6 +3,7 @@ import type { Row } from '../web/src/catalog.ts'
 import { check, change } from './commerce.ts'
 import { db, one, rows, run } from './db.ts'
 import { creatorFields, recommend } from './growth.ts'
+import { notify } from './notify.ts'
 
 // 제휴 요청은 관리자 검토와 셀러의 실제 제안 수락을 분리한다.
 db.exec(`CREATE TABLE IF NOT EXISTS match_requests(
@@ -103,5 +104,12 @@ export function matchChange(u: Row, action: string, b: Row): Row | undefined {
     change(u, 'offer', { id: r.product, creator: r.creator, format: '영상+LIVE', sample_rule: '무료 샘플' })
   }
   run('UPDATE match_requests SET status=?,reply=?,reviewed=CURRENT_TIMESTAMP WHERE id=?', status, reply, r.id)
+  if (action === 'matchReview')
+    notify(r.owner, 'match_result', {
+      상품: one('SELECT name FROM products WHERE id=?', r.product)?.name,
+      셀러: one('SELECT name FROM users WHERE id=?', r.creator)?.name,
+      결과: status === '제안 완료' ? '승인(크리에이터에게 제안 발송)' : '반려',
+      메모: reply,
+    })
   return { ok: true }
 }

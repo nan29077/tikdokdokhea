@@ -339,7 +339,15 @@ export function taxChange(u: Row, action: string, b: Row): Row | undefined {
         if (owed) {
           const due = one("SELECT due FROM statements WHERE month=? AND uid=?", month, d.uid)!.due
           notify(d.uid, 'repay_request', { 월: month, 금액: amounts.net.toLocaleString('ko-KR') + '원', 기한: dueText(due) })
-        } else notify(d.uid, 'statement', { 월: month, 구분: d.direction === '청구' ? '청구 금액(부가세 포함)' : '지급 예정액', 금액: d.net.toLocaleString('ko-KR') + '원' })
+        } else {
+          // 브랜드 명세서가 마이너스면 이미 환불한 금액을 줄이는 수정세금계산서 기록이므로 '청구'라고 쓰지 않습니다.
+          const minus = d.direction === '청구' && d.net < 0
+          notify(d.uid, 'statement', {
+            월: month,
+            구분: d.direction === '청구' ? (minus ? '확정 뒤 환불로 줄어든 금액(부가세 포함, 환불 완료분 · 추가 결제 없음)' : '청구 금액(부가세 포함)') : '지급 예정액',
+            금액: Math.abs(d.net).toLocaleString('ko-KR') + '원',
+          })
+        }
         done++
       }
       return { ok: true, done }
@@ -360,9 +368,10 @@ export function taxChange(u: Row, action: string, b: Row): Row | undefined {
       valid(s.direction === '지급' && s.status === '확정', '확정된 지급 명세서만 지급 완료로 바꿀 수 있습니다.')
       // 지급 직전에 확정 뒤 생긴 환불·반품을 먼저 뺍니다.
       const deducted = deductCarry(s.uid)
-      const after = one('SELECT net FROM statements WHERE id=?', s.id)!
+      const after = one('SELECT gross,net FROM statements WHERE id=?', s.id)!
       run("UPDATE statements SET status='지급 완료',paid=CURRENT_TIMESTAMP,memo=? WHERE id=?", text(200).parse(b.memo), s.id)
-      notify(s.uid, 'paid', { 월: s.month, 금액: Number(after.net).toLocaleString('ko-KR') + '원' })
+      const cut = s.gross - after.gross
+      notify(s.uid, 'paid', { 월: s.month, 금액: Number(after.net).toLocaleString('ko-KR') + '원' + (cut > 0 ? `(확정 뒤 환불·반품 ${cut.toLocaleString('ko-KR')}원 차감)` : '') })
       return { ok: true, deducted }
     }
     case 'statementDeposit': {

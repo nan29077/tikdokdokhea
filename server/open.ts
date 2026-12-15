@@ -89,7 +89,7 @@ export function openData(u: Row) {
       return o
     })
   const apps = rows(
-    `SELECT a.*,p.name,p.brand,c.name person,c.agency,t.handle,t.followers,o.approval,o.min_followers,r.name requester
+    `SELECT a.*,p.name,p.brand,c.name person,c.agency,t.handle,t.followers,t.followers_checked,o.approval,o.min_followers,r.name requester
      FROM open_applications a JOIN products p ON p.id=a.product JOIN users c ON c.id=a.creator LEFT JOIN users r ON r.id=a.by
      LEFT JOIN tiktok_accounts t ON t.uid=a.creator LEFT JOIN open_offers o ON o.product=a.product
      WHERE ${admin ? '1' : brand ? 'p.brand=?' : `a.creator IN (${team.map(() => '?').join(',') || 'NULL'})`}
@@ -211,16 +211,18 @@ export function openChange(u: Row, action: string, b: Row): Row | undefined {
       check(one("SELECT 1 FROM users WHERE id=? AND role='creator' AND left_at IS NULL", who) && manages(who))
       valid(!one('SELECT 1 FROM campaigns WHERE product=? AND creator=?', product, who), '이미 이 상품으로 제휴 중입니다.')
       valid(!one("SELECT 1 FROM open_applications WHERE product=? AND creator=? AND status='대기'", product, who), '이미 신청해서 결과를 기다리고 있어요.')
-      const person = one('SELECT u.name,t.followers FROM users u LEFT JOIN tiktok_accounts t ON t.uid=u.id WHERE u.id=?', who)!
+      const person = one('SELECT u.name,t.followers,t.followers_checked FROM users u LEFT JOIN tiktok_accounts t ON t.uid=u.id WHERE u.id=?', who)!
       const note = maybe.parse(b.note)
-      const meets = !o.min_followers || (person.followers ?? -1) >= o.min_followers
+      // 직접 입력해 아직 확인하지 않은 팔로워 수로는 자동 승인하지 않고 브랜드 검토로 넘깁니다.
+      const unchecked = !!o.min_followers && person.followers != null && !person.followers_checked
+      const meets = !o.min_followers || (!unchecked && (person.followers ?? -1) >= o.min_followers)
       if (o.approval === '자동 승인' && meets) {
         const cid = makeCampaign(o, who)
         run("INSERT INTO open_applications(product,creator,by,note,status,reply,campaign,decided) VALUES(?,?,?,?,'승인','자동 승인',?,CURRENT_TIMESTAMP)", product, who, u.id, note, cid)
         notifyMany([who, agencyOf(who), u.id === who ? null : u.id], 'open_result', { 상품: o.name, 결과: '승인', 메모: '바로 제휴가 시작되었습니다. 제휴 제안·브리프 메뉴에서 샘플과 브리프를 확인하세요.' })
         return { ok: true, approved: true, campaign: cid }
       }
-      const reason = o.approval === '자동 승인' ? `팔로워 기준(${Number(o.min_followers).toLocaleString('ko-KR')}명) 확인 필요` : ''
+      const reason = o.approval === '자동 승인' ? `팔로워 기준(${Number(o.min_followers).toLocaleString('ko-KR')}명) 확인 필요${unchecked ? ' · 직접 입력한 팔로워 수(관리자 확인 전)' : ''}` : ''
       run("INSERT INTO open_applications(product,creator,by,note,reply) VALUES(?,?,?,?,?)", product, who, u.id, note, reason)
       notify(o.brand, 'open_apply', { 셀러: person.name, 상품: o.name })
       return { ok: true, approved: false }

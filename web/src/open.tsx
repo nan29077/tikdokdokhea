@@ -68,7 +68,7 @@ export function OpenDeals({ u, data, action, List }: Kit) {
               <Badge s={a.status} />
               <span>
                 {a.handle ? '@' + a.handle + ' · ' : ''}
-                {a.followers != null ? '팔로워 ' + num(a.followers) : '팔로워 미입력'} · {a.created?.slice(0, 10)}
+                {a.followers != null ? '팔로워 ' + num(a.followers) + (a.followers_checked === 0 ? ' (직접 입력)' : '') : '팔로워 미입력'} · {a.created?.slice(0, 10)}
               </span>
             </>
           )}

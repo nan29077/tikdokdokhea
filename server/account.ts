@@ -268,6 +268,15 @@ export function accounts(app: Express) {
     check(u && u.role !== 'admin', '최고 관리자 계정은 탈퇴할 수 없습니다.', 400)
     if (u.password) valid(verifyPassword(String(req.body.password || ''), u.password), '비밀번호가 맞지 않습니다.')
     else valid(req.body.confirm === '탈퇴', '확인 문구로 "탈퇴"를 입력해 주세요.')
+    // 정리되지 않은 돈 거래가 남아 있으면 탈퇴 전에 마무리하게 합니다(탈퇴하면 알림과 대시보드에 들어올 수 없음).
+    valid(
+      !one("SELECT 1 FROM statements WHERE uid=? AND direction='입금' AND status IN ('입금 요청','입금 확인 중')", u.id),
+      '아직 처리되지 않은 환수 입금 요청이 있어 탈퇴할 수 없습니다. 세금·정산 명세서에서 입금을 마친 뒤 탈퇴해 주세요.',
+    )
+    valid(
+      u.role !== 'brand' || !one("SELECT 1 FROM charges WHERE brand=? AND status IN ('결제 대기','입금 확인 중')", u.id),
+      '결제 대기·입금 확인 중인 고정비 청구가 있어 탈퇴할 수 없습니다. 고정비 청구·결제에서 정리한 뒤 탈퇴해 주세요.',
+    )
     transaction(() => {
       run(
         "UPDATE users SET name='탈퇴한 회원',email=NULL,password=NULL,bio='',custom=NULL,visible=0,code=NULL,agreed=NULL,agency=NULL,role='left',left_at=CURRENT_TIMESTAMP WHERE id=?",

@@ -89,6 +89,7 @@ export function adminTasks(data: Row, showroom: number): WorkItem[] {
       count: (data.matches || []).filter((x: Row) => x.status === '검토 대기').length,
     },
     { key: 'links', label: 'CAP 소속 계약 승인', count: links.filter((x) => x.status === '승인 대기').length },
+    { key: 'links', label: '소속 해제 신청', count: (data.leaves || []).filter((x: Row) => x.status === '해제 신청').length },
     { key: 'products', label: '상품 검토', count: products.filter((x) => x.status === '검토').length },
     { key: 'tap', label: 'TAP 상품 심사', count: tapProducts.filter((x) => x.status === '심사').length },
     { key: 'tapOffers', label: 'TAP 제휴 · Shop 확인·검수', count: checks(true) },
@@ -107,6 +108,13 @@ export function adminTasks(data: Row, showroom: number): WorkItem[] {
     { key: 'open', label: '오픈 제휴 신청 검토', count: (data.openApps || []).filter((x: Row) => x.status === '대기').length },
     { key: 'adcodes', label: '광고 코드 확인', count: (data.adCodes || []).filter((x: Row) => x.eligible && x.status === '제출').length },
     { key: 'tax', label: '지급 대기 정산 명세서', count: (data.statements || []).filter((x: Row) => !x.draft && x.direction === '지급' && x.status === '확정').length },
+    {
+      key: 'tax',
+      label: '환수 입금 확인·기한 지남',
+      count: (data.statements || []).filter(
+        (x: Row) => x.direction === '입금' && (x.status === '입금 확인 중' || (x.status === '입금 요청' && x.due && x.due.replace(' ', 'T') + 'Z' < new Date().toISOString())),
+      ).length,
+    },
     { key: 'orders', view: '주문', label: '발송 처리', count: items.filter((x) => x.status === '주문').length },
     {
       key: 'orders',

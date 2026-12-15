@@ -145,7 +145,9 @@ test('방송 변경은 결제 대기 청구만 옮기고 취소된 청구를 되
   assert.equal(charge(), undefined)
   act(admin, 'live', { ...plan, id })
   const first = charge()!
-  act(brand, 'chargeCancel', { id: first.id, reason: '브랜드 취소' })
+  // 당일 방송은 브랜드가 결제 전에 취소할 수 없고(취소 수수료 구간), 관리자는 취소할 수 있다.
+  assert.throws(() => act(brand, 'chargeCancel', { id: first.id, reason: '브랜드 취소' }), /결제 전에 취소할 수 없습니다/)
+  act(admin, 'chargeCancel', { id: first.id, reason: '브랜드 취소' })
   act(admin, 'live', { ...plan, id, title: '제목 수정' })
   assert.equal(charge()?.status, '취소')
   assert.equal(charge()?.id, first.id)

@@ -9,6 +9,7 @@ import { column, db, demo, one, rows, run, transaction } from './db.ts'
 import { check } from './commerce.ts'
 import type { Row } from '../web/src/catalog.ts'
 import { activePg, agencyOf, fee as feeOf, pgs, refundLabels, refundRules, type Pg } from './fees.ts'
+import { notify, notifyMany } from './notify.ts'
 
 export const pricings = ['커미션형', '고정비+커미션형', '고정비형'] as const
 export const cancelReasons = ['브랜드 취소', '크리에이터 노쇼', '크리에이터 사정 취소', '운영 사정 취소'] as const
@@ -38,6 +39,14 @@ export const VAT_RATE = 10
 export const vatOf = (amount: number) => Math.round((amount * VAT_RATE) / 100)
 /** 브랜드가 내는 금액(고정비 + 부가세) */
 export const chargeTotal = (g: Row) => Number(g.amount) + Number(g.vat || 0)
+/** 고정비 청구·환불을 상대편에게 알립니다. 청구는 브랜드에게, 결제 뒤 취소·환불은 브랜드와 크리에이터·관리 소속사에게 갑니다. */
+function chargeNotice(charge: number, kind: 'charge_request' | 'charge_refund', 결과 = '', skip?: number) {
+  const g = one('SELECT g.*,c.creator,c.tap,p.name FROM charges g JOIN campaigns c ON c.id=g.campaign JOIN products p ON p.id=c.product WHERE g.id=?', charge)
+  if (!g) return
+  if (kind === 'charge_request') return notify(g.brand, kind, { 상품: g.name, 금액: chargeTotal(g).toLocaleString('ko-KR') + '원' })
+  const 금액 = g.refund ? `환불 금액 ${Number(g.refund).toLocaleString('ko-KR')}원(부가세 포함)` : ''
+  notifyMany([g.brand, ...(g.refund ? [g.creator, g.mgmt_agency] : [])].filter((x) => x !== skip), kind, { 상품: g.name, 결과, 금액 })
+}
 /** 환불액(결제 금액 기준) 중 고정비 몫 */
 export const refundSupply = (g: Row) => (g.refund ? Math.round((g.refund * g.amount) / chargeTotal(g)) : 0)
 
@@ -73,6 +82,7 @@ export function liveCharge(live: number) {
   if (one('SELECT 1 FROM charges WHERE live=?', live)) return
   const cid = run('INSERT INTO charges(campaign,live,brand,amount,vat,order_id) VALUES(?,?,?,?,?,?)', l.campaign, l.id, l.brand, l.fixed_fee, vatOf(l.fixed_fee), orderId())
   stampCharge(cid)
+  chargeNotice(cid, 'charge_request')
 }
 /** 고정비 청구에 그때의 중개 수수료율과 관리 수수료율(소속 계약 LIVE 비율 우선)을 기록합니다. */
 export function stampCharge(charge: number) {
@@ -117,7 +127,8 @@ export function billingData(u: Row) {
     const platform = Math.round((net * rate) / 100)
     // 소속 에이전시 몫은 TikTok똑해 중개 수수료를 뺀 금액에 관리 수수료율을 곱합니다.
     const agencyShare = g.mgmt_rate ? Math.round(((net - platform) * g.mgmt_rate) / 100) : 0
-    const paid = ['결제 완료', '부분 환불'].includes(g.status)
+    // 환불 대기도 환불액이 정해져 있어 정산 명세서와 같은 기준으로 지급 몫을 보여 줍니다.
+    const paid = ['결제 완료', '부분 환불', '환불 대기'].includes(g.status)
     const row: Row = {
       ...g,
       vat: g.vat || 0,
@@ -184,7 +195,7 @@ export function billingChange(u: Row, action: string, b: Row): Row | undefined {
   const actions = ['productPricing', 'chargeCreate', 'chargeTransfer', 'chargeConfirm', 'chargeCancel', 'chargeRefunded', 'creatorPaid', 'demoCardPay']
   if (!actions.includes(action)) return undefined
   const charge = () => {
-    const g = one('SELECT g.*,l.at liveAt FROM charges g LEFT JOIN lives l ON l.id=g.live WHERE g.id=?', id.parse(b.id))
+    const g = one('SELECT g.*,l.at liveAt,l.status liveStatus FROM charges g LEFT JOIN lives l ON l.id=g.live WHERE g.id=?', id.parse(b.id))
     check(g && (admin || (brand && g.brand === u.id)))
     return g
   }
@@ -206,6 +217,7 @@ export function billingChange(u: Row, action: string, b: Row): Row | undefined {
       valid(amount > 0, '금액을 입력해 주세요.')
       const cid = run('INSERT INTO charges(campaign,brand,amount,vat,order_id,memo) VALUES(?,?,?,?,?,?)', c.id, c.brand, amount, vatOf(amount), orderId(), maybe.parse(b.memo))
       stampCharge(cid)
+      chargeNotice(cid, 'charge_request')
       return { ok: true }
     }
     case 'chargeTransfer': {
@@ -237,7 +249,14 @@ export function billingChange(u: Row, action: string, b: Row): Row | undefined {
       valid(admin || reason === '브랜드 취소', '브랜드는 직접 취소만 신청할 수 있습니다. 노쇼는 문의해 주세요.')
       valid(!['취소', '환불 완료', '부분 환불', '환불 대기'].includes(g.status), '이미 취소되었거나 환불 중인 청구입니다.')
       if (['결제 대기', '입금 확인 중'].includes(g.status)) {
+        // 결제 전이라도 브랜드가 취소 수수료 구간(방송 임박·방송 후)에 취소하면 청구가 사라지지 않게 합니다.
+        // 방송과 무관한 청구(관리자 직접 청구)도 브랜드가 지울 수 없습니다.
+        if (!admin) {
+          valid(g.live, '방송과 무관한 청구는 TikTok똑해 상담팀에 취소를 요청해 주세요.')
+          valid(!['방송 중', '종료'].includes(g.liveStatus) && refundRate(reason, g.liveAt) >= 100, '방송이 임박했거나 끝난 청구는 결제 전에 취소할 수 없습니다. 결제한 뒤 환불 규칙에 따라 취소하거나 상담팀에 문의해 주세요.')
+        }
         run("UPDATE charges SET status='취소',refund_reason=? WHERE id=?", reason, g.id)
+        chargeNotice(g.id, 'charge_refund', '취소(' + reason + ')', u.id)
         return { ok: true, refund: 0 }
       }
       const refund = Math.round((chargeTotal(g) * refundRate(reason, g.liveAt)) / 100)
@@ -248,6 +267,7 @@ export function billingChange(u: Row, action: string, b: Row): Row | undefined {
       // 카드 결제는 아래 /api/pay/cancel 라우트에서 카드사 취소 후 반영합니다. 여기서는 계좌 이체 환불을 대기로 둡니다.
       valid(!g.payment_key, '카드 결제는 카드 취소 버튼으로 환불합니다.')
       run("UPDATE charges SET status='환불 대기',refund=?,refund_reason=? WHERE id=?", refund, reason, g.id)
+      chargeNotice(g.id, 'charge_refund', '취소 · 환불 대기(' + reason + ')', u.id)
       return { ok: true, refund }
     }
     case 'chargeRefunded': {
@@ -255,6 +275,7 @@ export function billingChange(u: Row, action: string, b: Row): Row | undefined {
       const g = charge()
       valid(g.status === '환불 대기', '환불 대기 중인 청구가 아닙니다.')
       run('UPDATE charges SET status=?,refunded_at=CURRENT_TIMESTAMP WHERE id=?', g.refund >= chargeTotal(g) ? '환불 완료' : '부분 환불', g.id)
+      chargeNotice(g.id, 'charge_refund', g.refund >= chargeTotal(g) ? '환불 완료' : '부분 환불 완료', u.id)
       return { ok: true }
     }
     case 'creatorPaid': {
@@ -322,9 +343,10 @@ export function billing(app: Express, current: (req: any) => Row | undefined, or
     const refund = Math.round((chargeTotal(g) * refundRate(reason, g.liveAt)) / 100)
     valid(refund > 0, '환불 규칙상 환불 금액이 없습니다.')
     await pgCall(g.pg || 'toss', 'cancel', { paymentKey: g.payment_key, reason, amount: refund < chargeTotal(g) ? refund : 0 })
-    transaction(() =>
-      run('UPDATE charges SET status=?,refund=?,refund_reason=?,refunded_at=CURRENT_TIMESTAMP WHERE id=?', refund >= chargeTotal(g) ? '환불 완료' : '부분 환불', refund, reason, g.id),
-    )
+    transaction(() => {
+      run('UPDATE charges SET status=?,refund=?,refund_reason=?,refunded_at=CURRENT_TIMESTAMP WHERE id=?', refund >= chargeTotal(g) ? '환불 완료' : '부분 환불', refund, reason, g.id)
+      chargeNotice(g.id, 'charge_refund', (refund >= chargeTotal(g) ? '카드 환불 완료' : '카드 부분 환불') + '(' + reason + ')', u.id)
+    })
     res.json({ ok: true, refund })
   })
 }

@@ -285,7 +285,7 @@ export function Creators({ u, data, action, List }: Kit) {
         details={(a) => (
           <>
             <p>
-              팔로워 {a.followers != null ? Number(a.followers).toLocaleString('ko-KR') : '미입력'} · 쇼케이스 {a.showcase ? '있음' : '없음'} · 앱 승인{' '}
+              팔로워 {a.followers != null ? Number(a.followers).toLocaleString('ko-KR') + (a.followers_checked ? '' : ' (직접 입력 · 관리자 확인 전)') : '미입력'} · 쇼케이스 {a.showcase ? '있음' : '없음'} · 앱 승인{' '}
               {a.authorized ? '완료' : '전'} · 갱신 {a.updated}
             </p>
             {a.handle && (
@@ -297,7 +297,7 @@ export function Creators({ u, data, action, List }: Kit) {
             )}
             <div className="rowActions">
               {action('제휴 자격 기록', 'affiliate', { uid: a.uid, followers: a.followers ?? '', showcase: !!a.showcase, affiliate: a.affiliate, authorized: !!a.authorized }, [
-                ['followers', '팔로워 수 (선택)', 'number'],
+                ['followers', admin ? '팔로워 수 (선택, 저장하면 확인한 값으로 기록)' : '팔로워 수 (선택, 관리자 확인 전에는 자동 승인에 쓰지 않아요)', 'number'],
                 ['showcase', '쇼케이스 있음', 'checkbox'],
                 ...(admin
                   ? ([

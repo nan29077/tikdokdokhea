@@ -53,14 +53,14 @@ V1 헤더와 모바일 메뉴에는 공간 둘러보기를 표시하지 않습�
 | server/index.ts | Express, Vite 연결, 입력 검증, 업로드 재인코딩, 요청 출처 검사 |
 | server/auth.ts | OAuth state·콜백, 계정 연결과 철회, 서버 세션. server/admin.ts는 최초 관리자 지정 |
 | server/account.ts, web/src/account.tsx | 일반 회원가입(계정 먼저, 약관 동의, 중복 확인), 비밀번호 변경·재설정 링크, 에이전시 직접 등록과 계정 전달(/welcome), 탈퇴, 링크 복사·카카오톡 공유 |
-| server/partner.ts, web/src/partner.tsx | TSP·TAP 1단계: 샵 위임·계약, 지정 제휴 조건, TAP 캠페인(승인 시 campaigns로 연결), 제휴 자격, 샘플 단계, 주문 CSV 업로드 |
+| server/partner.ts, web/src/partner.tsx | 크리에이터·에이전시가 직접 고친 팔로워 수는 tiktok_accounts.followers_checked=0이 되어 관리자가 기록하기 전까지 오픈 제휴·샘플 자동 승인에 쓰지 않음. TSP·TAP 1단계: 샵 위임·계약, 지정 제휴 조건, TAP 캠페인(승인 시 campaigns로 연결), 제휴 자격, 샘플 단계, 주문 CSV 업로드 |
 | server/cap.ts, web/src/cap.tsx | CAP·MCN 소속 계약과 소속 해제(agency_leaves: 크리에이터 신청→관리자 승인, 관리자 직접 해제, 계약 해지·만료 시 linkClosed로 자동 해제)· 1단계: TikTok똑해 직속·MCN 공통 소속 계약(요청→크리에이터 동의→MCN은 관리자 승인), 수수료 변경·연장(크리에이터 동의), 만료 알림, TikTok 쪽 상태, 주문별 관리 수수료율 기록(items.link·mgmt_rate·channel)과 월별 정산, CAP 정산 CSV, 영입 리드, 위반 기록. 기간·기한 숫자는 CAP 상수 |
 | server/growth.ts, web/src/growth.tsx, web/src/ranking.tsx | 성장 기능: 소속 성과 보드, 관리 수수료 수령 확인·이의 제기, 일괄 소속 요청·연장, 상품별 추천 크리에이터, 샘플 자동 승인 규칙(sample_rules), 정산 이상 알림, 순위·챌린지(메인 TOP 10은 금액 없이 publicRanking), 메시지 템플릿(복사·카카오톡 공유), 콘텐츠 브리프·검수 |
 | server/billing.ts | 정산 방식(커미션형/고정비+커미션형/고정비형, products·campaigns.pricing·fixed_fee), 방송별 고정비 청구(charges, 생성 시 중개·관리 수수료율 고정), 계좌 이체·카드 결제(결제사별 pgCall: 토스 구현, CJ PG는 규격 적용 전), /api/pay/card·/pay/success·/api/pay/cancel |
 | server/fees.ts, web/src/fees.tsx | 수수료 관리: 종류(feeKinds)별 관리자 일괄 기본값 + 브랜드·에이전시·셀러 개별 지정, 에이전시는 소속 셀러 관리 수수료 일괄·개별. feeFor 적용 순서: 관리자→셀러, 에이전시→셀러, 에이전시 일괄, 관리자→에이전시, 관리자→브랜드, 관리자 일괄, 기본값. 환불 규칙·카드 결제사 선택(fee_settings). 주문(items.platform_rate·mgmt_agency·mgmt_rate)과 청구에 당시 비율 기록 |
 | server/open.ts, web/src/open.tsx | 오픈 제휴(open_offers·open_applications, 승인 시 campaigns.origin='오픈 제휴'로 수락된 제휴 생성)와 광고 코드(ad_codes: 요청→제출→사용 중/반려/종료, 만료 3일 전 알림) |
 | server/tax.ts, web/src/tax.tsx | 사업자·지급 정보(tax_profiles), 월별 정산 명세서(statements, 확정 시 금액·수취인 정보 고정), 3.3% 원천징수, 부가세 별도 10%(TAX 상수, 고정비 청구는 charges.vat로 고정비+부가세 결제), 홈택스·원천징수 CSV. 확정 뒤 생긴 환불·반품·수수료 확정은 지난 명세서를 바꾸지 않고 지난달·이번 달 중 아직 확정하지 않은 명세서에 '지난 정산 조정' 줄(lines.adjust)로 한 번만 넣음. 돌려받을 금액은 미지급 확정 명세서(지급 완료 직전 포함, deductCarry) → 다음 명세서 순으로 차감하고, 남으면 direction='입금' 환수 입금 요청(개인은 원천징수 뗀 실수령액, 사업자는 부가세 포함. 기한 REPAY_DAYS=1일, 지나면 관리자 알림, 입금자명 → 관리자 입금 확인). 홈택스 자료는 줄어든 조정을 환불일 작성의 마이너스 수정세금계산서 줄로 따로 만듦 |
-| server/notify.ts, web/src/notices.tsx | 알림함(notices), 알림 종류별 문구(notice_templates, 관리자 수정), 알림톡 수신 동의(notice_prefs)와 발송 자리(deliverKakao, 대행사 키 필요). 다른 모듈은 notify()로 알림을 남김 |
+| server/notify.ts, web/src/notices.tsx | 알림함(notices), 알림 종류별 문구(notice_templates, 관리자 수정), 알림톡 수신 동의(notice_prefs)와 발송 자리(deliverKakao, 대행사 키 필요). 다른 모듈은 notify()로 알림을 남김. 제휴 단위 상대편 알림은 campaignNotice(크리에이터·소속사/브랜드, 처리한 본인 제외). 소속 계약·해제, 고정비 청구·환불, 샘플·콘텐츠, 제휴 수락, 제휴 요청 결과도 알림 |
 | server/db.ts | SQLite 스키마와 최초 시연 데이터. WAL 및 트랜잭션 |
 | server/commerce.ts | 공개 데이터와 역할별 조회 분리, 승인·거래·게시 동작 |
 | tests | DB 시나리오, 운영 모드 격리, 브라우저 회귀 검사 |

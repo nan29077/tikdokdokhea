@@ -126,7 +126,7 @@ function StatementBody({ s, admin, action, setup }: { s: Row; admin: boolean; ac
         </tbody>
       </table>
       <div className="feeTotals">
-        <span>{s.direction === '청구' ? '고정비 공급가액' : '지급 대상 금액 (부가세 별도)'} {won(s.gross)}</span>
+        <span>{s.direction === '청구' ? (s.gross < 0 ? '줄어든 공급가액' : '고정비 공급가액') : '지급 대상 금액 (부가세 별도)'} {won(s.gross)}</span>
         {business ? (
           <>
             <span>공급가액 {won(s.supply)}</span>
@@ -139,12 +139,14 @@ function StatementBody({ s, admin, action, setup }: { s: Row; admin: boolean; ac
           </>
         )}
         <span>
-          <strong>{s.direction === '청구' ? '합계(부가세 포함) ' + won(s.net) : '실지급액 ' + won(s.net)}</strong>
+          <strong>{s.direction === '청구' ? (s.net < 0 ? '감액 합계(부가세 포함) ' : '합계(부가세 포함) ') + won(s.net) : '실지급액 ' + won(s.net)}</strong>
         </span>
         {s.reference > 0 && <span>TikTok 직접 지급(참고) {won(s.reference)}</span>}
       </div>
       <p>
-        {s.direction === '청구'
+        {s.direction === '청구' && s.gross < 0
+          ? '지난달에 확정한 고정비가 확정 뒤 환불로 줄어든 내역입니다. 환불은 이미 처리되었고 추가로 결제할 금액은 없어요. TikTok똑해가 환불일 기준 마이너스(-) 수정세금계산서를 발행합니다.'
+          : s.direction === '청구'
           ? '결제 완료된 고정비(환불 차감)가 공급가액이고, 결제 때 받은 부가세와 함께 TikTok똑해가 세금계산서를 발행합니다.'
           : business
             ? '사업자 수취인은 원천징수 없이 지급 대상 금액에 부가세를 더해 지급하고, 수취인이 TikTok똑해에 세금계산서를 발행합니다.'
@@ -313,7 +315,7 @@ export function Tax({ u, data, action, List, notify }: Kit) {
                 <strong>{admin ? s.name : s.month}</strong>
                 <span>{s.direction === '입금' ? '환수 입금 요청' : admin ? `${s.direction === '청구' ? '브랜드 청구' : s.role === 'agency' ? '에이전시 지급' : '크리에이터 지급'}` : s.direction === '청구' ? '세금계산서 발행 내역' : '정산 명세서'}</span>
                 <Badge s={s.status} />
-                <span>{s.direction === '입금' ? (s.draft ? '입금 요청 예정 ' : '입금 요청 ') + won(s.net) + (s.due && s.status === '입금 요청' ? ' · 기한 ' + kstTime(s.due) : '') : s.direction === '청구' ? '청구 ' + won(s.net) : '실지급 ' + won(s.net)}{s.gross === 0 && s.reference ? ' · 참고 금액만 있음' : ''}</span>
+                <span>{s.direction === '입금' ? (s.draft ? '입금 요청 예정 ' : '입금 요청 ') + won(s.net) + (s.due && s.status === '입금 요청' ? ' · 기한 ' + kstTime(s.due) : '') : s.direction === '청구' ? (s.net < 0 ? '환불 감액 ' : '청구 ') + won(s.net) : '실지급 ' + won(s.net)}{s.gross === 0 && s.reference ? ' · 참고 금액만 있음' : ''}</span>
               </>
             )}
             details={(s) => <StatementBody s={s} admin={admin} action={action} setup={setup} />}

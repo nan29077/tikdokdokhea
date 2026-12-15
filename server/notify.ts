@@ -22,6 +22,15 @@ export const noticeKinds = [
   ['repay_request', '환수 입금 요청', '{월} 정산 환수 금액 입금 요청', '{이름}님, 정산 확정 뒤 생긴 환불·반품으로 {금액}을 돌려받아야 하는데 차감할 다음 지급액이 없어 입금을 요청드립니다. {기한}까지 입금하고 정산 명세서에서 입금자명을 남겨 주세요.', 'tax'],
   ['repay_sent', '환수 입금 알림', '{셀러}님이 환수 금액을 입금했어요', '{셀러}님이 {월} 환수 금액 {금액}을 입금했다고 알렸습니다. 세금·정산 명세서에서 입금을 확인해 주세요.', 'tax'],
   ['repay_overdue', '환수 입금 기한 지남', '{셀러}님 환수 입금 기한이 지났어요', '{셀러}님의 {월} 환수 금액 {금액} 입금 기한({기한})이 지났습니다. 입금 여부를 확인해 주세요.', 'tax'],
+  ['link_change', '소속 계약 변경 요청', '{소속사} 소속 계약 {내용} 요청', '{이름}님, {소속사}에서 소속 계약 {내용}을 요청했습니다. 소속 계약 메뉴에서 동의 여부를 정해 주세요.', 'links'],
+  ['link_result', '소속 계약 진행 결과', '{셀러}님 소속 계약 {결과}', '{셀러}님과 {소속사}의 소속 계약: {결과}. {메모}', 'links'],
+  ['leave_request', '소속 해제 신청', '{셀러}님이 소속 해제를 신청했어요', '{셀러}님이 {소속사} 소속 해제를 신청했습니다. {메모}', 'links'],
+  ['leave_result', '소속 해제 결과', '소속 해제 {결과}', '{셀러}님의 {소속사} 소속 해제: {결과}. {메모}', 'links'],
+  ['charge_request', '고정비 청구', '{상품} 방송 고정비가 청구되었어요', '{이름}님, {상품} 방송 고정비 {금액}(부가세 포함)이 청구되었습니다. 고정비 청구·결제 메뉴에서 결제해 주세요.', 'billing'],
+  ['charge_refund', '고정비 취소·환불', '{상품} 고정비 {결과}', '{상품} 고정비 청구가 {결과} 처리되었습니다. {금액}', 'billing'],
+  ['sample_update', '샘플·콘텐츠 진행', '{상품} {결과}', '{상품} 제휴의 샘플·콘텐츠 진행: {결과}. {메모}', 'training'],
+  ['offer_accepted', '제휴 제안 수락', '{셀러}님이 {상품} 제휴를 수락했어요', '{셀러}님이 {상품} 지정 제휴 제안을 수락했습니다.', 'offers'],
+  ['match_result', '제휴 요청 검토 결과', '{상품} 제휴 요청 {결과}', '{셀러}님과의 {상품} 제휴 요청이 {결과} 처리되었습니다. {메모}', 'matches'],
   ['tax_profile', '사업자 정보 확인 요청', '세금계산서 발행 정보를 확인해 주세요', '{이름}님, 정산과 세금계산서 발행을 위해 사업자·지급 정보를 입력해 주세요. 알림을 누르면 입력 화면으로 이동해요.', 'tax'],
 ] as const
 export type NoticeKind = (typeof noticeKinds)[number][0]
@@ -85,6 +94,16 @@ export function notify(uid: number | null | undefined, kind: NoticeKind, vars: R
 /** 같은 알림을 여러 명에게 보냅니다. */
 export function notifyMany(uids: (number | null | undefined)[], kind: NoticeKind, vars: Row = {}, dedupe?: string) {
   for (const uid of new Set(uids.filter(Boolean))) notify(uid, kind, vars, dedupe)
+}
+/**
+ * 제휴(campaigns) 단위 진행 알림: 크리에이터와 소속 에이전시, 브랜드(TAP 제휴는 제외) 중 받을 쪽을 골라 보냅니다.
+ * skip은 처리한 본인(본인에게는 알리지 않음)입니다.
+ */
+export function campaignNotice(campaign: number, to: ('creator' | 'brand')[], kind: NoticeKind, vars: Row, skip?: number) {
+  const c = one('SELECT c.creator,c.tap,p.brand,p.name,u.name person,u.agency FROM campaigns c JOIN products p ON p.id=c.product JOIN users u ON u.id=c.creator WHERE c.id=?', campaign)
+  if (!c) return
+  const uids = [...(to.includes('creator') ? [c.creator, c.agency] : []), ...(to.includes('brand') && !c.tap ? [c.brand] : [])]
+  notifyMany(uids.filter((x) => x !== skip), kind, { 상품: c.name, 셀러: c.person, ...vars })
 }
 /** 모든 최고 관리자에게 보냅니다. */
 export const notifyAdmins = (kind: NoticeKind, vars: Row = {}, dedupe?: string) =>

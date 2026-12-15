@@ -9,6 +9,7 @@ import { check } from './commerce.ts'
 import { normalizeHandle } from './tiktok.ts'
 import { channelOf, importCap, stampItem } from './cap.ts'
 import { afterSample } from './growth.ts'
+import { campaignNotice } from './notify.ts'
 import { pricings, pricingOf } from './billing.ts'
 import type { Row } from '../web/src/catalog.ts'
 
@@ -34,6 +35,8 @@ transaction(() => {
   column('tiktok_accounts', 'affiliate', "TEXT DEFAULT '확인 전'")
   column('tiktok_accounts', 'showcase', 'INTEGER DEFAULT 0')
   column('tiktok_accounts', 'followers', 'INTEGER')
+  // 크리에이터·에이전시가 직접 고친 팔로워 수는 최고 관리자가 확인하기 전까지 자동 승인(오픈 제휴·샘플)에 쓰지 않습니다.
+  column('tiktok_accounts', 'followers_checked', 'INTEGER DEFAULT 1')
   column('tiktok_accounts', 'authorized', 'INTEGER DEFAULT 0')
   db.exec(`CREATE TABLE IF NOT EXISTS contracts(id INTEGER PRIMARY KEY,brand INTEGER REFERENCES users,title TEXT,scope TEXT,fee_type TEXT,fee REAL,starts TEXT,ends TEXT,status TEXT DEFAULT '협의',memo TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS tap_campaigns(id INTEGER PRIMARY KEY,name TEXT,starts TEXT,ends TEXT,share REAL,status TEXT DEFAULT '모집',memo TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP);
@@ -157,7 +160,7 @@ export function partnerData(u: Row) {
     accounts:
       admin || agency || creator
         ? rows(
-            `SELECT t.uid,t.handle,t.verified,t.affiliate,t.showcase,t.followers,t.authorized,t.updated,u.name,u.agency,
+            `SELECT t.uid,t.handle,t.verified,t.affiliate,t.showcase,t.followers,t.followers_checked,t.authorized,t.updated,u.name,u.agency,
               EXISTS(SELECT 1 FROM identities i WHERE i.uid=t.uid AND i.provider='tiktok') linked
              FROM tiktok_accounts t JOIN users u ON u.id=t.uid WHERE ${admin ? "u.role<>'left'" : 't.uid IN (' + mine + ')'} ORDER BY u.name`,
             ...(admin ? [] : [u.id]),
@@ -274,7 +277,9 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
       const c = one('SELECT c.*,p.brand FROM campaigns c JOIN products p ON p.id=c.product WHERE c.id=?', id.parse(b.campaign))
       check(c && u.role === 'brand' && c.brand === u.id && !c.tap)
       valid(c.accepted && c.sample === '승인' && c.sample_rule !== '샘플 없음' && campaignStatus(c) !== '종료', '승인된 샘플만 발송할 수 있습니다.')
-      run("UPDATE campaigns SET sample='발송',tracking=? WHERE id=?", z.string().trim().min(1).max(100).parse(b.tracking), c.id)
+      const tracking = z.string().trim().min(1).max(100).parse(b.tracking)
+      run("UPDATE campaigns SET sample='발송',tracking=? WHERE id=?", tracking, c.id)
+      campaignNotice(c.id, ['creator'], 'sample_update', { 결과: '샘플 발송', 메모: '송장 ' + tracking + ' · 받으면 샘플·교육·리허설 메뉴에서 수령 확인을 눌러 주세요.' })
       return { ok: true }
     }
     case 'sample': {
@@ -303,6 +308,14 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
         c.id,
       )
       afterSample(c.id, next)
+      // 다음 단계를 맡은 쪽에 알립니다.
+      const now = one('SELECT sample,sample_note FROM campaigns WHERE id=?', c.id)!
+      if (now.sample === '승인' && (admin || next === '신청')) {
+        campaignNotice(c.id, ['brand'], 'sample_update', { 결과: '샘플 승인 · 발송 필요', 메모: '샘플·교육·리허설 메뉴에서 송장 번호를 입력해 주세요.' }, u.id)
+        campaignNotice(c.id, ['creator'], 'sample_update', { 결과: '샘플 승인', 메모: now.sample_note === '자동 승인' ? '자동 승인 기준을 충족했어요.' : '' }, u.id)
+      } else if (next === '반려') campaignNotice(c.id, ['creator'], 'sample_update', { 결과: '샘플 반려', 메모: maybe.parse(b.reason) }, u.id)
+      else if (next === '발송' && admin) campaignNotice(c.id, ['creator'], 'sample_update', { 결과: '샘플 발송', 메모: maybe.parse(b.tracking) }, u.id)
+      else if (next === '콘텐츠 제출') campaignNotice(c.id, ['brand'], 'sample_update', { 결과: '콘텐츠 제출 · 검수 필요', 메모: content }, u.id)
       return { ok: true }
     }
     case 'tapCampaign': {
@@ -382,9 +395,13 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
       const a = one('SELECT * FROM tiktok_accounts WHERE uid=?', uid)
       valid(a?.handle, '먼저 틱톡 아이디를 등록해 주세요.')
       const followers = z.union([z.literal(''), z.coerce.number().int().min(0).max(1e9)]).default('').parse(b.followers)
+      const count = followers === '' ? null : followers
+      // 관리자가 기록하면 확인된 값, 본인·소속사가 바꾸면 관리자 확인 전 값이 됩니다.
+      const checked = admin ? 1 : count === a.followers ? (a.followers_checked ?? 1) : 0
       run(
-        'UPDATE tiktok_accounts SET followers=?,showcase=?,affiliate=?,authorized=?,updated=CURRENT_TIMESTAMP WHERE uid=?',
-        followers === '' ? null : followers,
+        'UPDATE tiktok_accounts SET followers=?,followers_checked=?,showcase=?,affiliate=?,authorized=?,updated=CURRENT_TIMESTAMP WHERE uid=?',
+        count,
+        checked,
         b.showcase ? 1 : 0,
         admin ? z.enum(['확인 전', '자격 있음', '자격 없음']).parse(b.affiliate) : a.affiliate,
         admin ? (b.authorized ? 1 : 0) : a.authorized,
