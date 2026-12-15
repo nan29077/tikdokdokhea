@@ -48,7 +48,8 @@ export function offerOpen(o: Row | undefined) {
 const agencyOf = (creator: number) => one('SELECT agency FROM users WHERE id=?', creator)?.agency as number | undefined
 
 function makeCampaign(o: Row, creator: number) {
-  valid(!one('SELECT 1 FROM campaigns WHERE product=? AND creator=?', o.product, creator), '이미 이 상품으로 제휴 중인 크리에이터입니다.')
+  const before = one('SELECT closed FROM campaigns WHERE product=? AND creator=?', o.product, creator)
+  valid(!before, before?.closed ? '이 상품으로 이미 제휴했다가 종료된 크리에이터입니다. 다시 진행하려면 최고 관리자에게 문의해 주세요.' : '이미 이 상품으로 제휴 중인 크리에이터입니다.')
   return run(
     `INSERT INTO campaigns(product,creator,accepted,rate,starts,ends,format,sample_rule,pricing,fixed_fee,origin)
      SELECT ?,?,1,?,?,?,?,?,pricing,fixed_fee,'오픈 제휴' FROM products WHERE id=?`,
@@ -114,7 +115,14 @@ function adData(u: Row) {
   const admin = u.role === 'admin',
     brand = u.role === 'brand',
     agency = u.role === 'agency'
-  const scope = admin ? '1' : brand ? 'p.brand=? AND c.tap IS NULL' : agency ? 'c.creator IN (SELECT id FROM users WHERE agency=?)' : 'c.creator=?'
+  // 에이전시는 오픈 제휴·코드 제출과 같은 범위(소속 등록 + 소속 계약 연결)의 크리에이터를 봅니다.
+  const scope = admin
+    ? '1'
+    : brand
+      ? 'p.brand=? AND c.tap IS NULL'
+      : agency
+        ? "c.creator IN (SELECT id FROM users WHERE role='creator' AND left_at IS NULL AND (agency=?1 OR id IN (SELECT creator FROM agency_links WHERE agency=?1 AND status='연결')))"
+        : 'c.creator=?'
   const codes = rows(
     `SELECT a.*,c.creator,c.product,c.tap,(${adEligible}) eligible,p.name productName,p.brand,b.name brandName,u.name creatorName,r.name requester
      FROM ad_codes a JOIN campaigns c ON c.id=a.campaign JOIN products p ON p.id=c.product JOIN users b ON b.id=p.brand JOIN users u ON u.id=c.creator LEFT JOIN users r ON r.id=a.by
@@ -209,7 +217,7 @@ export function openChange(u: Row, action: string, b: Row): Row | undefined {
       if (o.approval === '자동 승인' && meets) {
         const cid = makeCampaign(o, who)
         run("INSERT INTO open_applications(product,creator,by,note,status,reply,campaign,decided) VALUES(?,?,?,?,'승인','자동 승인',?,CURRENT_TIMESTAMP)", product, who, u.id, note, cid)
-        notifyMany([who, agencyOf(who), u.id === who ? null : u.id], 'open_result', { 상품: o.name, 결과: '승인', 메모: '바로 제휴가 시작되었습니다. 지정 제휴 메뉴에서 샘플과 브리프를 확인하세요.' })
+        notifyMany([who, agencyOf(who), u.id === who ? null : u.id], 'open_result', { 상품: o.name, 결과: '승인', 메모: '바로 제휴가 시작되었습니다. 제휴 제안·브리프 메뉴에서 샘플과 브리프를 확인하세요.' })
         return { ok: true, approved: true, campaign: cid }
       }
       const reason = o.approval === '자동 승인' ? `팔로워 기준(${Number(o.min_followers).toLocaleString('ko-KR')}명) 확인 필요` : ''
@@ -235,7 +243,7 @@ export function openChange(u: Row, action: string, b: Row): Row | undefined {
       if (ok) {
         const o = one('SELECT * FROM open_offers WHERE product=?', a.product)
         valid(o && offerOpen(o), '모집 기간과 상품 승인 상태, 재고를 확인해 주세요.')
-        valid(one("SELECT 1 FROM users WHERE id=? AND role='creator'", a.creator), '현재 활동하는 크리에이터가 아닙니다.')
+        valid(one("SELECT 1 FROM users WHERE id=? AND role='creator' AND left_at IS NULL", a.creator), '현재 활동하는 크리에이터가 아닙니다.')
         cid = makeCampaign(o, a.creator)
       }
       run('UPDATE open_applications SET status=?,reply=?,campaign=?,decided=CURRENT_TIMESTAMP WHERE id=?', ok ? '승인' : '거절', reply, cid, a.id)

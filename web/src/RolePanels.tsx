@@ -3,7 +3,7 @@ import { chargeSummary, koreanDay, type WorkItem } from './adminStats'
 import type { Row } from './catalog'
 import { money } from './shared'
 
-export function partnerTasks(data: Row, role: string): WorkItem[] {
+export function partnerTasks(data: Row, role: string, inAgency = false): WorkItem[] {
   const { campaigns, invites, links, handovers, charges, fees, tapProducts, skus, violations, lives, linkChanges } =
     data as Record<string, Row[]>
   const open = campaigns.filter((c) => c.stage !== '종료')
@@ -30,7 +30,8 @@ export function partnerTasks(data: Row, role: string): WorkItem[] {
     add('adcodes', '광고 코드 요청', (data.adCodes || []).filter((x: Row) => x.eligible && ['요청', '반려'].includes(x.status)).length)
     if (role === 'creator') {
       add('offers', '수락 전 제휴 제안', open.filter((c) => !c.accepted).length)
-      add('offers', '에이전시 초대', count(invites, '초대'))
+      // 이미 소속이 있으면 초대 수락 버튼이 보이지 않으므로 할 일에서도 뺍니다.
+      if (!inAgency) add('offers', '에이전시 초대', count(invites, '초대'))
       add('links', '소속·조건 변경 동의', count(links, '요청') + count(linkChanges, '대기'))
     } else {
       add('fees', '정산 이상 알림', data.anomalies.length)

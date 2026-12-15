@@ -520,7 +520,7 @@ export function change(u: Row, action: string, b: Row) {
         one(
           "SELECT 1 FROM products p JOIN current_skus s ON s.product=p.id WHERE p.status='승인' AND p.id=?",
           key(),
-        ) && one("SELECT 1 FROM users WHERE role='creator' AND id=?", id.parse(b.creator)),
+        ) && one("SELECT 1 FROM users WHERE role='creator' AND left_at IS NULL AND id=?", id.parse(b.creator)),
         '승인 및 SKU 설정 후 제안해 주세요.',
         400,
       )

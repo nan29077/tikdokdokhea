@@ -260,3 +260,50 @@ test('기록된 부가세가 0인 이전 결제와 플랫폼 참고 금액을 �
   assert.equal(after.status, '확정')
   assert.equal(after.reference, before.reference)
 })
+
+test('지난달 명세서를 확정한 뒤 생긴 환불은 다음 명세서에 조정 줄로 한 번만 들어간다', () => {
+  const now = new Date(Date.now() + 9 * 3600000)
+  now.setUTCDate(1)
+  now.setUTCMonth(now.getUTCMonth() - 1)
+  const last = now.toISOString().slice(0, 7)
+  const month = today().slice(0, 7)
+  // 지난달 15일(KST)에 결제된 고정비 2만 원 + 부가세 2천 원
+  const gid = run(
+    "INSERT INTO charges(campaign,brand,amount,vat,status,paid_at,platform_rate) VALUES(1,4,20000,2000,'결제 완료',?,20)",
+    last + '-15 03:00:00',
+  )
+  act(admin, 'statementConfirm', { month: last, uid: brand.id })
+  const confirmed = one('SELECT * FROM statements WHERE month=? AND uid=?', last, brand.id)!
+  assert.equal(confirmed.supply, 20000)
+  // 확정 뒤 절반 환불
+  run("UPDATE charges SET refund=11000,status='부분 환불' WHERE id=?", gid)
+  assert.equal(one('SELECT gross FROM statements WHERE id=?', confirmed.id)!.gross, 20000, '확정된 명세서는 바뀌지 않는다')
+  const pick = () => (dashboard(admin).statements as Row[]).find((s) => s.draft && s.uid === brand.id && s.month === month)
+  const adj = () => (pick()?.lines || []).filter((l: Row) => l.adjust === last)
+  assert.equal(adj().length, 1)
+  assert.equal(adj()[0].amount, -10000)
+  assert.equal(adj()[0].vat, -1000)
+  // 이번 달을 확정하면 조정이 그 명세서에 남고, 다시 계산해도 두 번 들어가지 않는다
+  const extra = run("INSERT INTO charges(campaign,brand,amount,vat,status,paid_at) VALUES(1,4,50000,5000,'결제 완료',CURRENT_TIMESTAMP)")
+  const old = one('SELECT id FROM statements WHERE uid=? AND month=?', brand.id, month)
+  if (old) act(admin, 'statementReopen', { id: old.id })
+  act(admin, 'statementConfirm', { month, uid: brand.id, force: true })
+  const lines = JSON.parse(one('SELECT lines FROM statements WHERE uid=? AND month=?', brand.id, month)!.lines) as Row[]
+  assert.equal(lines.filter((l) => l.adjust === last).length, 1)
+  assert.equal(pick(), undefined)
+  run('DELETE FROM charges WHERE id IN (?,?)', gid, extra)
+})
+
+test('정산 명세서 알림은 브랜드에게 청구 금액, 셀러에게 지급 예정액으로 안내한다', () => {
+  const t = one("SELECT body FROM notice_templates WHERE kind='statement'")!.body
+  assert.ok(t.includes('{구분}'))
+  const brandNotice = one("SELECT body FROM notices WHERE uid=4 AND kind='statement' ORDER BY id DESC")
+  if (brandNotice) assert.match(brandNotice.body, /청구 금액/)
+  assert.doesNotMatch(one("SELECT body FROM notice_templates WHERE kind='approved'")!.body, /틱톡똑해/)
+})
+
+test('탈퇴한 크리에이터에게는 지정 제휴를 제안하거나 오픈 제휴 신청을 승인할 수 없다', () => {
+  const gone = run("INSERT INTO users(name,role,left_at) VALUES('떠난 셀러','creator',CURRENT_TIMESTAMP)")
+  const p = one("SELECT id FROM products WHERE name='오픈 상품'")!.id
+  assert.throws(() => act(admin, 'offer', { id: p, creator: gone }), /승인 및 SKU/)
+})

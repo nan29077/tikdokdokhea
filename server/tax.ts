@@ -49,11 +49,12 @@ export function taxSplit(gross: number, p?: Row | null, direction: '지급' | '�
   return { gross, supply: gross, vat: 0, income_tax: income, local_tax: local, net: gross - income - local }
 }
 
-const PAID = "g.status IN ('결제 완료','부분 환불')"
+// 환불 대기는 환불액이 정해졌으므로 환불분을 빼고 계산합니다(결제 완료 후 명세서에서 빠졌다가 다시 생기지 않게).
+const PAID = "g.status IN ('결제 완료','부분 환불','환불 대기')"
 const PM = "substr(datetime(g.paid_at,'+9 hours'),1,7)"
 const KM = "substr(datetime(o.created,'+9 hours'),1,7)"
 /** 한 달의 정산 명세서 초안(확정 전 계산값). uid를 주면 그 계정만 계산합니다. */
-export function draftStatements(month: string, uid?: number): Row[] {
+export function draftStatements(month: string, uid?: number, carry = true): Row[] {
   const out: Record<number, Row> = {}
   const add = (who: number, direction: '지급' | '청구', line: Row) => {
     const s = (out[who] ||= { month, uid: who, direction, lines: [], gross: 0, reference: 0, billedVat: 0 })
@@ -97,12 +98,44 @@ export function draftStatements(month: string, uid?: number): Row[] {
     const agency = i.mgmt_agency && one("SELECT id FROM users WHERE id=? AND role='agency'", i.mgmt_agency)
     if (agency && mgmt) add(i.mgmt_agency, '지급', { label: '별도 계약 관리 수수료', detail: what, amount: mgmt })
   }
+  // 확정한 뒤에 생긴 환불·반품·늦게 확정된 수수료는 지난 명세서를 바꾸지 않고 이번 달 명세서에 조정 줄로 넣습니다.
+  if (carry && month >= kstMonth(-1))
+    for (const a of carried(uid).filter((a) => a.target === month)) add(a.uid, a.direction, { label: '지난 정산 조정', detail: `${a.month} 확정 후 변동(환불·반품·수수료 확정)`, amount: a.amount, vat: a.vat, adjust: a.month })
   return Object.values(out)
     .filter((s) => !uid || s.uid === uid)
     .map((s) => {
       const p = one('SELECT * FROM tax_profiles WHERE uid=?', s.uid)
       return { ...s, ...taxSplit(s.gross, p, s.direction, s.billedVat) } as Row
     })
+}
+
+const confirmedFor = (uid: number, month: string) => !!one('SELECT 1 FROM statements WHERE uid=? AND month=?', uid, month)
+/** 확정된 지난 명세서와 지금 다시 계산한 금액의 차이(이미 다른 명세서로 넘긴 조정은 뺌). */
+function carried(uid?: number) {
+  const done = rows(`SELECT * FROM statements WHERE month<? ${uid ? 'AND uid=?' : ''}`, kstMonth(), ...(uid ? [uid] : []))
+  const recalc: Record<string, Row[]> = {}
+  const moved: Record<string, { amount: number; vat: number }> = {}
+  for (const s of rows(`SELECT uid,lines FROM statements ${uid ? 'WHERE uid=?' : ''}`, ...(uid ? [uid] : [])))
+    for (const l of JSON.parse(s.lines || '[]') as Row[])
+      if (l.adjust) {
+        const m = (moved[s.uid + '|' + l.adjust] ||= { amount: 0, vat: 0 })
+        m.amount += l.amount
+        m.vat += l.vat || 0
+      }
+  const out: Row[] = []
+  for (const s of done) {
+    const now = (recalc[s.month] ||= draftStatements(s.month, undefined, false)).find((d) => d.uid === s.uid)
+    // 확정 금액에는 그 달에 넘겨받은 조정 줄도 들어 있으므로 다시 계산한 값과 비교할 때 뺍니다.
+    const own = (JSON.parse(s.lines || '[]') as Row[]).filter((l) => !l.adjust && !l.reference).reduce((a, l) => a + l.amount, 0)
+    const ownVat = s.direction === '청구' ? s.vat - (JSON.parse(s.lines || '[]') as Row[]).filter((l) => l.adjust).reduce((a, l) => a + (l.vat || 0), 0) : 0
+    const m = moved[s.uid + '|' + s.month] || { amount: 0, vat: 0 }
+    const amount = (now?.gross || 0) - own - m.amount
+    const vat = s.direction === '청구' ? (now?.billedVat || 0) - ownVat - m.vat : 0
+    // 지난달과 이번 달 중 아직 확정하지 않은 가장 이른 달 명세서에 넣습니다.
+    const target = [kstMonth(-1), kstMonth()].find((m) => m > s.month && !confirmedFor(s.uid, m)) ?? kstMonth(1)
+    if (amount || vat) out.push({ uid: s.uid, direction: s.direction, month: s.month, amount, vat, target })
+  }
+  return out
 }
 
 const profileFields = (p?: Row) =>
@@ -216,7 +249,7 @@ export function taxChange(u: Row, action: string, b: Row): Row | undefined {
           month, d.uid, d.direction, d.gross, d.supply, d.vat, d.income_tax, d.local_tax, d.net,
           JSON.stringify(d.lines), JSON.stringify(p ? { ...profileFields(p), birth: p.birth, bank: p.bank, account: p.account, holder: p.holder } : null),
         )
-        notify(d.uid, 'statement', { 월: month, 금액: d.net.toLocaleString('ko-KR') + '원' })
+        notify(d.uid, 'statement', { 월: month, 구분: d.direction === '청구' ? '청구 금액(부가세 포함)' : '지급 예정액', 금액: d.net.toLocaleString('ko-KR') + '원' })
         done++
       }
       return { ok: true, done }

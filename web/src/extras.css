@@ -159,3 +159,22 @@
     overflow-wrap: anywhere;
   }
 }
+
+/* 대시보드의 탭·월 선택 버튼: 고른 항목이 보이도록 강조합니다(공개 페이지 .roomOptions 스타일과 분리). */
+.dash .area .roomOptions {
+  display: flex;
+  margin-top: 0;
+}
+.dash .area .roomOptions button[aria-pressed='true'] {
+  background: #6446ae;
+  border-color: #6446ae;
+  color: #fff;
+}
+.dash .area .boardTools {
+  align-items: center;
+}
+/* 설명·버튼 바로 뒤에 오는 소제목이 붙어 보이지 않게 띄웁니다. */
+.dash .area :is(.hint, .rowActions) + h3 {
+  margin-top: 22px;
+}
+.dash .area .hint + .boardTools { margin-top: 14px; }

@@ -25,7 +25,7 @@ export function OpenDeals({ u, data, action, List }: Kit) {
   const products: Row[] = (data.products || []).filter((p: Row) => p.status === '승인' && stocked.has(p.id) && (admin || p.brand === u.id))
   const available = new Set(offers.filter((o) => o.open).map((o) => o.product))
   const statusOf = (o: Row) => {
-    if (!manager) return o.taken?.includes(u.id) ? '제휴 중' : '모집 중'
+    if (!manager) return o.taken?.includes(u.id) ? '제휴 중' : creator && apps.some((a) => a.product === o.product && a.creator === u.id && a.status === '대기') ? '대기' : '모집 중'
     if (o.status === '마감') return '마감'
     if (o.starts > today()) return '모집 예정'
     if (o.ends && o.ends < today()) return '기간 종료'
@@ -49,12 +49,12 @@ export function OpenDeals({ u, data, action, List }: Kit) {
         {manager
           ? '상품을 공개 수수료율로 열어 두면 크리에이터와 소속 에이전시가 자유롭게 신청합니다. 자동 승인이면 기준을 넘는 신청은 바로 제휴가 시작되고, 검토 후 승인이면 여기서 승인합니다. 승인된 제휴는 지정 제휴 메뉴에서 샘플·브리프·Shop 확인을 이어서 진행해요.'
           : agency
-            ? '브랜드가 공개한 오픈 제휴입니다. 소속 크리에이터를 골라 대신 신청할 수 있어요. 승인되면 지정 제휴 메뉴에 나타납니다.'
-            : '브랜드가 공개한 수수료율로 누구나 신청할 수 있는 제휴입니다. 승인되면 지정 제휴 메뉴에서 샘플과 브리프를 확인하세요.'}
+            ? '브랜드가 공개한 오픈 제휴입니다. 소속 크리에이터를 골라 대신 신청할 수 있어요. 승인되면 제휴 제안·브리프 메뉴에 나타납니다.'
+            : '브랜드가 공개한 수수료율로 누구나 신청할 수 있는 제휴입니다. 승인되면 제휴 제안·브리프 메뉴에서 샘플과 브리프를 확인하세요.'}
       </p>
       {manager && (
         <>
-          {products.length ? action('오픈 제휴 열기', 'openOffer', {}, offerFields()) : <p className="hint">승인되고 재고가 있는 상품이 있어야 오픈 제휴를 열 수 있어요.</p>}
+          {products.length ? <div className="rowActions">{action('오픈 제휴 열기', 'openOffer', {}, offerFields())}</div> : <p className="hint">승인되고 재고가 있는 상품이 있어야 오픈 제휴를 열 수 있어요.</p>}
           <h3>신청 내역{waiting.length > 0 ? ` · 기다리는 신청 ${waiting.length}건` : ''}</h3>
         </>
       )}

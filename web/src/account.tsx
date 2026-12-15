@@ -289,6 +289,7 @@ export function Welcome({ d }: { d: PublicData }) {
     [done, finish] = useState(false),
     [busy, wait] = useState(false)
   useEffect(() => {
+    if (!t) return setError('계정 전달 링크가 올바르지 않아요. 에이전시에게 새 링크를 받아 주세요.')
     fetch('/api/handover?token=' + encodeURIComponent(t))
       .then(async (r) => (r.ok ? set(await r.json()) : setError((await r.json()).error)))
       .catch(() => setError('잠시 후 다시 시도해 주세요.'))

@@ -755,7 +755,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
   // Brand and creator profiles leave the showroom after an edit until the administrator republishes them.
   const allPending = admin ? people.filter((x) => ['brand', 'creator'].includes(x.role) && !x.visible) : []
   const pending = focus ? allPending.filter(x=>x.id===focus.id) : allPending
-  const tasks = admin ? adminTasks(snapshot!, allPending.length) : partnerTasks(data,role)
+  const tasks = admin ? adminTasks(snapshot!, allPending.length) : partnerTasks(data, role, !!u.agency)
   const sum = (k: string) => items.reduce((s, x) => s + (x[k] || 0), 0)
   const sales = items.reduce(
     (s, x) => s + (['취소', '반품'].includes(x.status) ? 0 : x.price * x.qty),

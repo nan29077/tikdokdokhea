@@ -8,7 +8,7 @@ import type { Row } from '../web/src/catalog.ts'
 
 /** 알림 종류: [키, 이름, 기본 제목, 기본 본문, 이동할 메뉴] */
 export const noticeKinds = [
-  ['approved', '파트너 가입 승인', '파트너 가입이 승인되었어요', '{이름}님, 틱톡똑해 파트너 가입이 승인되었습니다. 대시보드에서 업무를 시작해 보세요.', 'home'],
+  ['approved', '파트너 가입 승인', '파트너 가입이 승인되었어요', '{이름}님, TikTok똑해 파트너 가입이 승인되었습니다. 대시보드에서 업무를 시작해 보세요.', 'home'],
   ['offer', '지정 제휴 제안', '{상품} 제휴 제안이 도착했어요', '{이름}님께 {상품} 지정 제휴 제안이 도착했습니다. 조건을 확인하고 수락해 주세요.', 'offers'],
   ['link_request', '소속 계약 요청', '{소속사} 소속 계약 요청', '{이름}님, {소속사}에서 소속 계약을 요청했습니다. 7일 안에 소속 계약 메뉴에서 확인해 주세요.', 'links'],
   ['open_apply', '오픈 제휴 신청 접수', '{셀러}님이 {상품} 오픈 제휴를 신청했어요', '{셀러}님이 {상품} 오픈 제휴를 신청했습니다. 오픈 제휴 메뉴에서 승인 여부를 정해 주세요.', 'open'],
@@ -17,9 +17,9 @@ export const noticeKinds = [
   ['ad_submit', '광고 코드 제출', '{셀러}님이 광고 코드를 보냈어요', '{셀러}님이 {상품} 광고 승인 코드를 제출했습니다. 코드 만료일 {만료일}.', 'adcodes'],
   ['ad_result', '광고 코드 확인 결과', '{상품} 광고 코드 {결과}', '{브랜드}에서 {상품} 광고 코드를 {결과} 처리했습니다. {메모}', 'adcodes'],
   ['ad_expiring', '광고 코드 만료 임박', '{상품} 광고 코드가 곧 만료돼요', '{상품} 광고 승인 코드가 {만료일}에 만료됩니다. 광고를 이어 가려면 새 코드를 요청하거나 제출해 주세요.', 'adcodes'],
-  ['statement', '정산 명세서 확정', '{월} 정산 명세서가 확정되었어요', '{이름}님의 {월} 정산 명세서가 확정되었습니다. 지급 예정액 {금액}. 세금·정산 명세서 메뉴에서 확인해 주세요.', 'tax'],
+  ['statement', '정산 명세서 확정', '{월} 정산 명세서가 확정되었어요', '{이름}님의 {월} 정산 명세서가 확정되었습니다. {구분} {금액}. 알림을 누르면 명세서를 볼 수 있어요.', 'tax'],
   ['paid', '정산 지급 완료', '{월} 정산금이 지급되었어요', '{이름}님께 {월} 정산금 {금액}을 지급했습니다.', 'tax'],
-  ['tax_profile', '사업자 정보 확인 요청', '세금계산서 발행 정보를 확인해 주세요', '{이름}님, 정산과 세금계산서 발행을 위해 세금·정산 명세서 메뉴에서 사업자·지급 정보를 입력해 주세요.', 'tax'],
+  ['tax_profile', '사업자 정보 확인 요청', '세금계산서 발행 정보를 확인해 주세요', '{이름}님, 정산과 세금계산서 발행을 위해 사업자·지급 정보를 입력해 주세요. 알림을 누르면 입력 화면으로 이동해요.', 'tax'],
 ] as const
 export type NoticeKind = (typeof noticeKinds)[number][0]
 const kindKeys = noticeKinds.map((k) => k[0]) as [NoticeKind, ...NoticeKind[]]
@@ -33,6 +33,13 @@ CREATE TABLE IF NOT EXISTS notice_prefs(uid INTEGER PRIMARY KEY REFERENCES users
   column('notices', 'cleared', 'INTEGER DEFAULT 0')
   for (const [kind, , title, body] of noticeKinds)
     run('INSERT OR IGNORE INTO notice_templates(kind,title,body) VALUES(?,?,?)', kind, title, body)
+  // 예전 기본 문구를 그대로 쓰는 DB만 새 기본 문구로 바꿉니다. 관리자가 고친 문구는 그대로 둡니다.
+  for (const [kind, oldBody] of [
+    ['approved', '{이름}님, 틱톡똑해 파트너 가입이 승인되었습니다. 대시보드에서 업무를 시작해 보세요.'],
+    ['statement', '{이름}님의 {월} 정산 명세서가 확정되었습니다. 지급 예정액 {금액}. 세금·정산 명세서 메뉴에서 확인해 주세요.'],
+    ['tax_profile', '{이름}님, 정산과 세금계산서 발행을 위해 세금·정산 명세서 메뉴에서 사업자·지급 정보를 입력해 주세요.'],
+  ] as const)
+    run('UPDATE notice_templates SET body=? WHERE kind=? AND body=?', noticeKinds.find((k) => k[0] === kind)![3], kind, oldBody)
 })
 
 const alimtalk = {
@@ -173,7 +180,7 @@ export function noticeChange(u: Row, action: string, b: Row): Row | undefined {
     case 'noticeTest': {
       if (u.role !== 'admin') throw Object.assign(new Error('접근 권한이 없습니다.'), { code: 403 })
       const kind = z.enum(kindKeys).parse(b.kind)
-      notify(u.id, kind, { 상품: '샘플 상품', 브랜드: '샘플 브랜드', 셀러: '샘플 셀러', 소속사: '샘플 소속사', 결과: '승인', 기간: 30, 만료일: '2027-01-31', 월: '2027-01', 금액: '100,000원', 메모: '' })
+      notify(u.id, kind, { 상품: '샘플 상품', 브랜드: '샘플 브랜드', 셀러: '샘플 셀러', 소속사: '샘플 소속사', 결과: '승인', 기간: 30, 만료일: '2027-01-31', 월: '2027-01', 금액: '100,000원', 구분: '지급 예정액', 메모: '' })
       return { ok: true }
     }
   }
