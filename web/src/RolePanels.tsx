@@ -27,6 +27,7 @@ export function partnerTasks(data: Row, role: string, inAgency = false): WorkIte
     add('open', '오픈 제휴 신청 검토', count(data.openApps || [], '대기'))
     add('adcodes', '제출된 광고 코드 확인', (data.adCodes || []).filter((x: Row) => x.eligible && x.status === '제출').length)
   } else {
+    add('tax', '환수 금액 입금 요청', (data.statements || []).filter((x: Row) => x.direction === '입금' && x.status === '입금 요청').length)
     add('adcodes', '광고 코드 요청', (data.adCodes || []).filter((x: Row) => x.eligible && ['요청', '반려'].includes(x.status)).length)
     if (role === 'creator') {
       add('offers', '수락 전 제휴 제안', open.filter((c) => !c.accepted).length)

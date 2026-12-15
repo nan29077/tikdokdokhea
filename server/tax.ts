@@ -9,11 +9,11 @@
 //  - 브랜드: 결제 완료된 고정비(환불 차감)가 공급가액이고, 청구 때 받은 부가세가 세액입니다. TikTok똑해가 세금계산서를 발행합니다.
 // 자동 전자 발행은 발행 대행사 키(TAX_INVOICE_API_KEY)가 있어야 하며, 지금은 '발행 완료'를 승인번호와 함께 직접 기록합니다.
 import { z } from 'zod'
-import { db, one, rows, run } from './db.ts'
+import { column, db, one, rows, run } from './db.ts'
 import { check } from './commerce.ts'
 import { fee as feeOf } from './fees.ts'
 import { refundSupply } from './billing.ts'
-import { notify } from './notify.ts'
+import { notify, notifyAdmins } from './notify.ts'
 import type { Row } from '../web/src/catalog.ts'
 
 export const TAX = { income: 3, local: 10, industry: '940306', vat: 10 } as const
@@ -23,6 +23,10 @@ export const invoiceReady = () => !!process.env.TAX_INVOICE_API_KEY
 
 db.exec(`CREATE TABLE IF NOT EXISTS tax_profiles(uid INTEGER PRIMARY KEY REFERENCES users,kind TEXT DEFAULT '개인',name TEXT DEFAULT '',biz_no TEXT DEFAULT '',rep TEXT DEFAULT '',birth TEXT DEFAULT '',address TEXT DEFAULT '',biz_type TEXT DEFAULT '',biz_item TEXT DEFAULT '',email TEXT DEFAULT '',vat TEXT DEFAULT '일반과세',bank TEXT DEFAULT '',account TEXT DEFAULT '',holder TEXT DEFAULT '',verified INTEGER DEFAULT 0,updated TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS statements(id INTEGER PRIMARY KEY,month TEXT NOT NULL,uid INTEGER NOT NULL REFERENCES users,direction TEXT NOT NULL,gross INTEGER,supply INTEGER,vat INTEGER,income_tax INTEGER,local_tax INTEGER,net INTEGER,lines TEXT,profile TEXT,status TEXT DEFAULT '확정',invoice TEXT DEFAULT '',invoice_no TEXT DEFAULT '',memo TEXT DEFAULT '',confirmed TEXT DEFAULT CURRENT_TIMESTAMP,paid TEXT,UNIQUE(month,uid));`)
+// 환수 입금 요청(direction='입금'): 확정 뒤 환불로 돌려받을 금액이 다음 지급액보다 크면 남은 금액을 입금 요청합니다(사용자 결정 2026-12-15: 기한 1일).
+column('statements', 'due', 'TEXT')
+column('statements', 'depositor', "TEXT DEFAULT ''")
+export const REPAY_DAYS = 1
 
 function valid(test: unknown, msg = '입력값을 확인해 주세요.'): asserts test {
   check(test, msg, 400)
@@ -100,15 +104,36 @@ export function draftStatements(month: string, uid?: number, carry = true): Row[
   }
   // 확정한 뒤에 생긴 환불·반품·늦게 확정된 수수료는 지난 명세서를 바꾸지 않고 이번 달 명세서에 조정 줄로 넣습니다.
   if (carry && month >= kstMonth(-1))
-    for (const a of carried(uid).filter((a) => a.target === month)) add(a.uid, a.direction, { label: '지난 정산 조정', detail: `${a.month} 확정 후 변동(환불·반품·수수료 확정)`, amount: a.amount, vat: a.vat, adjust: a.month })
+    for (const a of carried(uid).filter((a) => a.target === month))
+      add(a.uid, a.direction, { label: '지난 정산 조정', detail: `${a.month} 확정 후 변동(환불·반품·수수료 확정)`, amount: a.amount, vat: a.vat, adjust: a.month, when: a.when })
   return Object.values(out)
     .filter((s) => !uid || s.uid === uid)
     .map((s) => {
       const p = one('SELECT * FROM tax_profiles WHERE uid=?', s.uid)
+      // 지급할 금액보다 돌려받을 금액이 크면 확정할 때 환수 입금 요청이 됩니다.
+      if (s.direction === '지급' && s.gross < 0) return { ...s, direction: '입금', ...owedSplit(s.gross, p) } as Row
       return { ...s, ...taxSplit(s.gross, p, s.direction, s.billedVat) } as Row
     })
 }
 
+const kstDay = (t?: string | null) => (t ? new Date(new Date(t.replace(' ', 'T') + 'Z').getTime() + 9 * 3600000).toISOString().slice(0, 10) : '')
+/** 조정이 생긴 날(수정세금계산서 작성일): 그 달 거래의 마지막 환불·반품 기록일, 없으면 오늘. */
+function changedOn(uid: number, month: string, direction: string) {
+  const charge = one(
+    `SELECT max(g.refunded_at) t FROM charges g JOIN campaigns c ON c.id=g.campaign WHERE g.refund>0 AND ${PM}=?1
+     AND ${direction === '청구' ? 'g.brand=?2' : '(c.creator=?2 OR g.mgmt_agency=?2)'}`,
+    month,
+    uid,
+  )?.t
+  const item = direction === '청구' ? null : one(
+    `SELECT max(l.created) t FROM settlement_log l JOIN items i ON i.id=l.item JOIN orders o ON o.id=i.oid JOIN campaigns c ON c.id=i.campaign
+     WHERE l.amount<0 AND ${KM}=?1 AND (c.creator=?2 OR i.mgmt_agency=?2)`,
+    month,
+    uid,
+  )?.t
+  const last = [kstDay(charge), kstDay(item)].sort().pop()
+  return last || new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)
+}
 const confirmedFor = (uid: number, month: string) => !!one('SELECT 1 FROM statements WHERE uid=? AND month=?', uid, month)
 /** 확정된 지난 명세서와 지금 다시 계산한 금액의 차이(이미 다른 명세서로 넘긴 조정은 뺌). */
 function carried(uid?: number) {
@@ -133,9 +158,46 @@ function carried(uid?: number) {
     const vat = s.direction === '청구' ? (now?.billedVat || 0) - ownVat - m.vat : 0
     // 지난달과 이번 달 중 아직 확정하지 않은 가장 이른 달 명세서에 넣습니다.
     const target = [kstMonth(-1), kstMonth()].find((m) => m > s.month && !confirmedFor(s.uid, m)) ?? kstMonth(1)
-    if (amount || vat) out.push({ uid: s.uid, direction: s.direction, month: s.month, amount, vat, target })
+    if (amount || vat)
+      out.push({ uid: s.uid, direction: s.direction === '청구' ? '청구' : '지급', month: s.month, amount, vat, target, when: changedOn(s.uid, s.month, s.direction) })
   }
   return out
+}
+
+/** 환수 입금 요청 금액: 개인은 돌려받을 금액 그대로, 사업자는 부가세까지 돌려받습니다(원천징수 상계는 세무사 확인 전이라 하지 않음). */
+function owedSplit(gross: number, p?: Row | null) {
+  const amount = -gross
+  const vat = isBusiness(p) && p?.vat !== '면세' ? Math.round((amount * TAX.vat) / 100) : 0
+  return { gross, supply: gross, vat: -vat, income_tax: 0, local_tax: 0, net: amount + vat }
+}
+/**
+ * 확정 뒤 줄어든 지급액(환불·반품)을 아직 지급하지 않은 확정 명세서에서 먼저 뺍니다(사용자 결정 2026-12-15).
+ * 세금계산서를 이미 받은 명세서는 금액을 바꾸지 않습니다. 남은 금액은 다음 명세서에서 빼고, 그래도 남으면 입금 요청이 됩니다.
+ */
+export function deductCarry(uid?: number) {
+  let total = 0
+  for (const c of carried(uid).filter((c) => c.direction === '지급' && c.amount < 0)) {
+    let left = -c.amount
+    for (const t of rows("SELECT * FROM statements WHERE uid=? AND direction='지급' AND status='확정' AND invoice='' AND gross>0 ORDER BY month,id", c.uid)) {
+      if (!left) break
+      const x = Math.min(left, t.gross)
+      const lines = [...(JSON.parse(t.lines || '[]') as Row[]), { label: '지난 정산 조정(차감)', detail: `${c.month} 확정 후 환불·반품 차감`, amount: -x, vat: 0, adjust: c.month, when: c.when }]
+      const split = taxSplit(t.gross - x, JSON.parse(t.profile || 'null'), '지급')
+      run(
+        'UPDATE statements SET gross=?,supply=?,vat=?,income_tax=?,local_tax=?,net=?,lines=? WHERE id=?',
+        split.gross, split.supply, split.vat, split.income_tax, split.local_tax, split.net, JSON.stringify(lines), t.id,
+      )
+      left -= x
+      total += x
+    }
+  }
+  return total
+}
+const dueText = (t: string) => new Date(new Date(t.replace(' ', 'T') + 'Z').getTime() + 9 * 3600000).toISOString().slice(0, 16).replace('T', ' ')
+/** 기한이 지난 입금 요청을 최고 관리자에게 한 번 알립니다. */
+function overdueRepay() {
+  for (const s of rows("SELECT s.*,u.name FROM statements s JOIN users u ON u.id=s.uid WHERE s.direction='입금' AND s.status='입금 요청' AND s.due<datetime('now')"))
+    notifyAdmins('repay_overdue', { 셀러: s.name, 월: s.month, 금액: Number(s.net).toLocaleString('ko-KR') + '원', 기한: dueText(s.due) }, 'repay-overdue-' + s.id)
 }
 
 const profileFields = (p?: Row) =>
@@ -149,6 +211,7 @@ function parseStatement(s: Row): Row {
 export function taxData(u: Row) {
   const admin = u.role === 'admin'
   if (!['admin', 'brand', 'agency', 'creator'].includes(u.role)) return { taxProfile: null, statements: [] }
+  overdueRepay()
   const mine = one('SELECT * FROM tax_profiles WHERE uid=?', u.id) || null
   const confirmed = rows(
     `SELECT s.*,u.name,u.role FROM statements s JOIN users u ON u.id=s.uid WHERE ${admin ? '1' : 's.uid=?'} ORDER BY s.month DESC,s.id DESC`,
@@ -174,6 +237,12 @@ export function taxData(u: Row) {
       invoiceReady: invoiceReady(),
       // TikTok똑해(공급자) 정보 = 최고 관리자 계정의 사업자 정보
       company: profileFields(one("SELECT t.* FROM tax_profiles t JOIN users u ON u.id=t.uid WHERE u.role='admin' AND t.kind<>'개인' ORDER BY t.updated DESC LIMIT 1")),
+      // 환수 입금 요청을 받은 사람에게 보여 줄 입금 계좌(관리자 사업자 정보의 계좌)
+      repayAccount: (() => {
+        const a = one("SELECT t.name,t.bank,t.account,t.holder FROM tax_profiles t JOIN users u ON u.id=t.uid WHERE u.role='admin' AND t.account<>'' ORDER BY (t.kind<>'개인') DESC,t.updated DESC LIMIT 1")
+        return a ? { bank: a.bank, account: a.account, holder: a.holder || a.name } : null
+      })(),
+      repayDays: REPAY_DAYS,
     },
     taxProfiles: admin ? rows("SELECT t.*,u.name userName,u.role FROM tax_profiles t JOIN users u ON u.id=t.uid ORDER BY t.updated DESC") : [],
   }
@@ -238,18 +307,29 @@ export function taxChange(u: Row, action: string, b: Row): Row | undefined {
       const month = monthOf.parse(b.month)
       valid(month <= kstMonth(), '미래의 명세서는 확정할 수 없습니다.')
       valid(month < kstMonth() || b.force === true, '이번 달은 아직 끝나지 않았어요. 그래도 확정하려면 다시 눌러 주세요.')
-      const targets = draftStatements(month, b.uid ? id.parse(b.uid) : undefined).filter((d) => d.gross > 0)
+      const only = b.uid ? id.parse(b.uid) : undefined
+      // 1) 돌려받을 금액은 아직 지급하지 않은 확정 명세서에서 먼저 뺍니다.
+      deductCarry(only)
+      // 2) 남은 조정은 이 달 명세서에 들어가 지급액에서 빠지고, 지급액보다 크면 3) 남는 금액을 입금 요청합니다.
+      const targets = draftStatements(month, only).filter((d) => d.gross > 0 || (d.gross < 0 && d.lines.some((l: Row) => l.adjust)))
       valid(targets.length, '확정할 정산 금액이 없습니다.')
       let done = 0
       for (const d of targets) {
         if (one('SELECT 1 FROM statements WHERE month=? AND uid=?', month, d.uid)) continue
         const p = one('SELECT * FROM tax_profiles WHERE uid=?', d.uid)
+        const owed = d.direction === '입금'
+        const amounts = d
         run(
-          'INSERT INTO statements(month,uid,direction,gross,supply,vat,income_tax,local_tax,net,lines,profile) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-          month, d.uid, d.direction, d.gross, d.supply, d.vat, d.income_tax, d.local_tax, d.net,
+          `INSERT INTO statements(month,uid,direction,gross,supply,vat,income_tax,local_tax,net,lines,profile,status,due)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,${owed ? `datetime('now','+${REPAY_DAYS} days')` : 'NULL'})`,
+          month, d.uid, d.direction, amounts.gross, amounts.supply, amounts.vat, amounts.income_tax, amounts.local_tax, amounts.net,
           JSON.stringify(d.lines), JSON.stringify(p ? { ...profileFields(p), birth: p.birth, bank: p.bank, account: p.account, holder: p.holder } : null),
+          owed ? '입금 요청' : '확정',
         )
-        notify(d.uid, 'statement', { 월: month, 구분: d.direction === '청구' ? '청구 금액(부가세 포함)' : '지급 예정액', 금액: d.net.toLocaleString('ko-KR') + '원' })
+        if (owed) {
+          const due = one("SELECT due FROM statements WHERE month=? AND uid=?", month, d.uid)!.due
+          notify(d.uid, 'repay_request', { 월: month, 금액: amounts.net.toLocaleString('ko-KR') + '원', 기한: dueText(due) })
+        } else notify(d.uid, 'statement', { 월: month, 구분: d.direction === '청구' ? '청구 금액(부가세 포함)' : '지급 예정액', 금액: d.net.toLocaleString('ko-KR') + '원' })
         done++
       }
       return { ok: true, done }
@@ -258,7 +338,8 @@ export function taxChange(u: Row, action: string, b: Row): Row | undefined {
       check(admin)
       const s = one('SELECT * FROM statements WHERE id=?', id.parse(b.id))
       check(s)
-      valid(s.status === '확정' && !s.invoice, '지급했거나 세금계산서를 발행한 명세서는 되돌릴 수 없습니다.')
+      valid(['확정', '입금 요청'].includes(s.status) && !s.invoice, '지급·입금이 끝났거나 세금계산서를 발행한 명세서는 되돌릴 수 없습니다.')
+      // 되돌리면 이 명세서로 넘긴 조정·차감도 함께 풀리고, 다음 확정 때 다시 계산됩니다.
       run('DELETE FROM statements WHERE id=?', s.id)
       return { ok: true }
     }
@@ -267,8 +348,28 @@ export function taxChange(u: Row, action: string, b: Row): Row | undefined {
       const s = one('SELECT * FROM statements WHERE id=?', id.parse(b.id))
       check(s)
       valid(s.direction === '지급' && s.status === '확정', '확정된 지급 명세서만 지급 완료로 바꿀 수 있습니다.')
+      // 지급 직전에 확정 뒤 생긴 환불·반품을 먼저 뺍니다.
+      const deducted = deductCarry(s.uid)
+      const after = one('SELECT net FROM statements WHERE id=?', s.id)!
       run("UPDATE statements SET status='지급 완료',paid=CURRENT_TIMESTAMP,memo=? WHERE id=?", text(200).parse(b.memo), s.id)
-      notify(s.uid, 'paid', { 월: s.month, 금액: Number(s.net).toLocaleString('ko-KR') + '원' })
+      notify(s.uid, 'paid', { 월: s.month, 금액: Number(after.net).toLocaleString('ko-KR') + '원' })
+      return { ok: true, deducted }
+    }
+    case 'statementDeposit': {
+      // 입금 요청을 받은 사람(또는 관리자 대신)이 입금 후 입금자명을 남깁니다.
+      const s = one('SELECT * FROM statements WHERE id=?', id.parse(b.id))
+      check(s && (admin || s.uid === u.id))
+      valid(s.direction === '입금' && s.status === '입금 요청', '입금을 기다리는 요청이 아닙니다.')
+      run("UPDATE statements SET status='입금 확인 중',depositor=? WHERE id=?", z.string().trim().min(1, '입금자명을 입력해 주세요.').max(40).parse(b.depositor), s.id)
+      notifyAdmins('repay_sent', { 셀러: one('SELECT name FROM users WHERE id=?', s.uid)?.name, 월: s.month, 금액: Number(s.net).toLocaleString('ko-KR') + '원' })
+      return { ok: true }
+    }
+    case 'statementReceived': {
+      check(admin)
+      const s = one('SELECT * FROM statements WHERE id=?', id.parse(b.id))
+      check(s)
+      valid(s.direction === '입금' && ['입금 요청', '입금 확인 중'].includes(s.status), '입금 확인할 수 있는 요청이 아닙니다.')
+      run("UPDATE statements SET status='입금 완료',paid=CURRENT_TIMESTAMP,memo=? WHERE id=?", text(200).parse(b.memo), s.id)
       return { ok: true }
     }
     case 'statementInvoice': {

@@ -283,6 +283,7 @@ test('지난달 명세서를 확정한 뒤 생긴 환불은 다음 명세서에 
   assert.equal(adj().length, 1)
   assert.equal(adj()[0].amount, -10000)
   assert.equal(adj()[0].vat, -1000)
+  assert.match(adj()[0].when, /^\d{4}-\d\d-\d\d$/, '수정세금계산서 작성일로 쓸 날짜')
   // 이번 달을 확정하면 조정이 그 명세서에 남고, 다시 계산해도 두 번 들어가지 않는다
   const extra = run("INSERT INTO charges(campaign,brand,amount,vat,status,paid_at) VALUES(1,4,50000,5000,'결제 완료',CURRENT_TIMESTAMP)")
   const old = one('SELECT id FROM statements WHERE uid=? AND month=?', brand.id, month)
@@ -306,4 +307,58 @@ test('탈퇴한 크리에이터에게는 지정 제휴를 제안하거나 오픈
   const gone = run("INSERT INTO users(name,role,left_at) VALUES('떠난 셀러','creator',CURRENT_TIMESTAMP)")
   const p = one("SELECT id FROM products WHERE name='오픈 상품'")!.id
   assert.throws(() => act(admin, 'offer', { id: p, creator: gone }), /승인 및 SKU/)
+})
+
+test('확정 뒤 환불은 미지급 명세서에서 먼저 빼고, 모자라면 1일 기한 입금 요청을 만든다', () => {
+  const ago = (n: number) => {
+    const d = new Date(Date.now() + 9 * 3600000)
+    d.setUTCDate(1)
+    d.setUTCMonth(d.getUTCMonth() - n)
+    return d.toISOString().slice(0, 7)
+  }
+  const [m2, m1, m0] = [ago(2), ago(1), ago(0)]
+  const uid = run("INSERT INTO users(name,role) VALUES('환수 셀러','creator')")
+  const product = one('SELECT id FROM products ORDER BY id LIMIT 1')!.id
+  const camp = run('INSERT INTO campaigns(product,creator,accepted) VALUES(?,?,1)', product, uid)
+  const pay = (month: string, amount: number) =>
+    run("INSERT INTO charges(campaign,brand,amount,vat,status,paid_at,platform_rate) VALUES(?,4,?,?,'결제 완료',?,20)", camp, amount, amount / 10, month + '-15 03:00:00')
+  const a = pay(m2, 100000)
+  pay(m1, 50000)
+  act(admin, 'statementConfirm', { month: m2, uid })
+  const s2 = one('SELECT * FROM statements WHERE uid=? AND month=?', uid, m2)!
+  assert.equal(s2.gross, 80000)
+  act(admin, 'statementPaid', { id: s2.id })
+  act(admin, 'statementConfirm', { month: m1, uid })
+  const s1 = one('SELECT * FROM statements WHERE uid=? AND month=?', uid, m1)!
+  assert.equal(s1.gross, 40000)
+  // 지급이 끝난 두 달 전 결제가 전액 환불됨 → 크리에이터 몫 8만 원을 돌려받아야 함
+  run("UPDATE charges SET refund=110000,status='환불 완료',refunded_at=CURRENT_TIMESTAMP WHERE id=?", a)
+  const r = act(admin, 'statementPaid', { id: s1.id }) as Row
+  assert.equal(r.deducted, 40000, '아직 지급하지 않은 지난달 명세서에서 먼저 뺀다')
+  const after = one('SELECT * FROM statements WHERE id=?', s1.id)!
+  assert.equal(after.gross, 0)
+  assert.equal(after.net, 0)
+  // 남은 4만 원은 이번 달 지급액이 없으므로 확정할 때 입금 요청이 된다
+  act(admin, 'statementConfirm', { month: m0, uid, force: true })
+  const owe = one('SELECT * FROM statements WHERE uid=? AND month=?', uid, m0)!
+  assert.equal(owe.direction, '입금')
+  assert.equal(owe.status, '입금 요청')
+  assert.equal(owe.net, 40000)
+  assert.ok(one("SELECT 1 FROM statements WHERE id=? AND due BETWEEN datetime('now','+23 hours') AND datetime('now','+25 hours')", owe.id), '기한은 1일')
+  assert.ok(one("SELECT 1 FROM notices WHERE uid=? AND kind='repay_request'", uid))
+  // 다시 계산해도 같은 환수가 두 번 생기지 않는다
+  assert.equal((dashboard(admin).statements as Row[]).some((s) => s.draft && s.uid === uid), false)
+  // 기한이 지나면 관리자에게 한 번 알린다
+  run("UPDATE statements SET due=datetime('now','-1 hours') WHERE id=?", owe.id)
+  dashboard(admin)
+  dashboard(admin)
+  assert.equal(one("SELECT count(*) n FROM notices WHERE uid=1 AND kind='repay_overdue'")!.n, 1)
+  // 입금 → 관리자 확인
+  const who = one('SELECT * FROM users WHERE id=?', uid)!
+  assert.throws(() => act(harin, 'statementDeposit', { id: owe.id, depositor: '환수' }), /권한/)
+  act(who, 'statementDeposit', { id: owe.id, depositor: '환수셀러' })
+  assert.equal(one('SELECT status FROM statements WHERE id=?', owe.id)!.status, '입금 확인 중')
+  act(admin, 'statementReceived', { id: owe.id })
+  assert.equal(one('SELECT status FROM statements WHERE id=?', owe.id)!.status, '입금 완료')
+  assert.throws(() => act(admin, 'statementReopen', { id: owe.id }), /되돌릴 수 없/)
 })
