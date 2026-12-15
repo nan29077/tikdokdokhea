@@ -69,7 +69,7 @@ const breaks = [
   '한눈에',
   '세 수업',
   '만나는 시간',
-  '셀러브릭스',
+  'TikTok똑해',
 ]
 export function PageTitle({ index }: { index: number }) {
   const title = floors[index][3],

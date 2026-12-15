@@ -99,10 +99,10 @@ function StatementBody({ s, admin, action }: { s: Row; admin: boolean; action: K
       </div>
       <p>
         {s.direction === '청구'
-          ? '결제 완료된 고정비(환불 차감)가 공급가액이고, 결제 때 받은 부가세와 함께 셀러브릭스가 세금계산서를 발행합니다.'
+          ? '결제 완료된 고정비(환불 차감)가 공급가액이고, 결제 때 받은 부가세와 함께 TikTok똑해가 세금계산서를 발행합니다.'
           : business
-            ? '사업자 수취인은 원천징수 없이 지급 대상 금액에 부가세를 더해 지급하고, 수취인이 셀러브릭스에 세금계산서를 발행합니다.'
-            : '개인 수취인은 사업소득 3%와 지방소득세 0.3%를 떼고 지급하며, 셀러브릭스가 원천징수 신고를 합니다.'}
+            ? '사업자 수취인은 원천징수 없이 지급 대상 금액에 부가세를 더해 지급하고, 수취인이 TikTok똑해에 세금계산서를 발행합니다.'
+            : '개인 수취인은 사업소득 3%와 지방소득세 0.3%를 떼고 지급하며, TikTok똑해가 원천징수 신고를 합니다.'}
         {s.invoice ? ` · 세금계산서 ${s.invoice} (${s.invoice_no})` : ''}
         {s.paid ? ` · 지급 ${databaseDay(s.paid)}` : ''}
         {s.memo ? ' · ' + s.memo : ''}
@@ -146,7 +146,7 @@ export function Tax({ u, data, action, List, notify }: Kit) {
   }
   const exports = [
     {
-      title: '브랜드 세금계산서 (셀러브릭스 발행)',
+      title: '브랜드 세금계산서 (TikTok똑해 발행)',
       note: '결제 완료된 고정비. 홈택스 전자세금계산서 일괄 발행 양식의 주요 항목 순서로 정리했어요.',
       rows: confirmed.filter((s) => s.direction === '청구'),
       file: `홈택스_발행_${month}.csv`,
@@ -154,7 +154,7 @@ export function Tax({ u, data, action, List, notify }: Kit) {
     },
     {
       title: '사업자 수취인 세금계산서 (받을 목록)',
-      note: '사업자 크리에이터·에이전시가 셀러브릭스에 발행할 내역. 역발행 요청에도 씁니다.',
+      note: '사업자 크리에이터·에이전시가 TikTok똑해에 발행할 내역. 역발행 요청에도 씁니다.',
       rows: confirmed.filter((s) => s.direction === '지급' && s.profile && s.profile.kind !== '개인'),
       file: `세금계산서_수취_${month}.csv`,
       make: (r: Row[]) => hometax(r, false),
@@ -175,8 +175,8 @@ export function Tax({ u, data, action, List, notify }: Kit) {
     <>
       <p className="hint">
         {admin
-          ? '셀러브릭스가 지급·청구하는 금액을 월별 명세서로 만듭니다. 확정하면 금액이 고정되고 수취인에게 알림이 가요. 개인은 3.3% 원천징수, 사업자는 세금계산서로 처리합니다.'
-          : '셀러브릭스가 지급하는 정산금(고정비 방송 정산, 별도 계약 커미션' + (u.role === 'agency' ? ', 관리 수수료' : '') + ')과 세금 내역입니다. TikTok이 직접 지급하는 커미션은 참고로만 표시해요.'}
+          ? 'TikTok똑해가 지급·청구하는 금액을 월별 명세서로 만듭니다. 확정하면 금액이 고정되고 수취인에게 알림이 가요. 개인은 3.3% 원천징수, 사업자는 세금계산서로 처리합니다.'
+          : 'TikTok똑해가 지급하는 정산금(고정비 방송 정산, 별도 계약 커미션' + (u.role === 'agency' ? ', 관리 수수료' : '') + ')과 세금 내역입니다. TikTok이 직접 지급하는 커미션은 참고로만 표시해요.'}
         {u.role === 'brand' && ' 브랜드는 결제한 고정비에 대한 세금계산서 내역을 봅니다.'}
       </p>
       {admin && (
@@ -203,7 +203,7 @@ export function Tax({ u, data, action, List, notify }: Kit) {
       {(!admin || tab === 'profiles') && <ProfileCard p={data.taxProfile} action={action} />}
       {admin && tab === 'profiles' && (
         <>
-          {!company && <p className="hint">셀러브릭스(공급자) 사업자 정보가 없습니다. 위에서 구분을 법인 또는 개인사업자로 입력하면 홈택스 자료의 공급자 칸에 들어가요.</p>}
+          {!company && <p className="hint">TikTok똑해(공급자) 사업자 정보가 없습니다. 위에서 구분을 법인 또는 개인사업자로 입력하면 홈택스 자료의 공급자 칸에 들어가요.</p>}
           <List
             data={(data.taxProfiles || []).filter((p: Row) => p.uid !== u.id).map((p: Row) => ({ ...p, id: p.uid, status: p.verified ? '확인' : '확인 전' }))}
             render={(p) => (

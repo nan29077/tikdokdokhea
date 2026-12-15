@@ -138,6 +138,12 @@ header nav a:hover,
   width: 78.5%;
   height: auto;
 }
+header:has(+ .slides, + .tower) .logo {
+  width: 168px;
+}
+header:has(+ .slides, + .tower) .links {
+  font-size: max(12px, 1em - 1px);
+}
 .stage .logo,
 .loginArt .logo {
   color: white;

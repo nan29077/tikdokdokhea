@@ -62,7 +62,7 @@ export function Shops({ u, data, action, List, userOptions }: Kit) {
         <div className="sectionHead">
           <div>
             <h3>샵 위임 (TikTok Shop Partner)</h3>
-            <p>브랜드가 Seller Center에서 승인 링크로 셀러브릭스에 샵 운영을 위임합니다. 메인 계정만 승인할 수 있고 최대 1년이며, 만료 15일 전부터 알려 드립니다.</p>
+            <p>브랜드가 Seller Center에서 승인 링크로 TikTok똑해에 샵 운영을 위임합니다. 메인 계정만 승인할 수 있고 최대 1년이며, 만료 15일 전부터 알려 드립니다.</p>
           </div>
           {admin &&
             action('위임 상점 등록', 'shop', {}, [
@@ -168,7 +168,7 @@ export function Tap({ u, data, action, List, userOptions }: Kit) {
     <>
       <p className="hint">
         {admin
-          ? <>TAP 캠페인은 셀러브릭스가 여러 브랜드와 크리에이터를 연결하고 수수료 일부를 받는 파트너 캠페인입니다. 승인된 상품과 참여 크리에이터는 <a href="#tapOffers">TAP 연결 제휴</a>에서 관리합니다.</>
+          ? <>TAP 캠페인은 TikTok똑해가 여러 브랜드와 크리에이터를 연결하고 수수료 일부를 받는 파트너 캠페인입니다. 승인된 상품과 참여 크리에이터는 <a href="#tapOffers">TAP 연결 제휴</a>에서 관리합니다.</>
           : brand
             ? '모집 중인 캠페인에 승인된 내 상품을 총수수료율과 함께 등록하세요. 최고 관리자가 심사합니다. 파트너 캠페인에서는 상품별 성과만 공개됩니다.'
             : agency

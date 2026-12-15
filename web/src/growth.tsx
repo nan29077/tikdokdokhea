@@ -263,7 +263,7 @@ export function Billing({ u, data, action, List, notify }: Kit) {
           ? '고정비가 있는 제휴(고정비+커미션형, 고정비형)는 방송이 편성되면 청구서가 생깁니다. 고정비는 부가세 별도이며 고정비에 부가세 10%를 더해 결제합니다. 계좌 이체 후 입금자명을 남기거나 카드로 결제하세요.'
           : admin
             ? '방송 편성 시 자동으로 생긴 고정비 청구입니다. 계좌 이체는 입금 확인, 카드는 결제 즉시 완료됩니다. 중개 수수료와 소속사 관리 수수료를 뺀 금액을 크리에이터에게 지급하고 기록하세요. 비율은 수수료 관리에서 정하고, 청구가 생길 때의 비율로 고정됩니다.'
-            : '고정비 방송의 결제 상태와 받을 금액입니다. 셀러브릭스 중개 수수료와 소속사 관리 수수료를 뺀 금액이 크리에이터에게 지급됩니다.'}{' '}
+            : '고정비 방송의 결제 상태와 받을 금액입니다. TikTok똑해 중개 수수료와 소속사 관리 수수료를 뺀 금액이 크리에이터에게 지급됩니다.'}{' '}
         {!admin && <>현재 중개 수수료 {info?.platformShare}%.</>} {info?.pg ? `카드 결제: ${info.pg}.` : ''}
       </p>
       <details className="partnerEdit">
@@ -280,7 +280,7 @@ export function Billing({ u, data, action, List, notify }: Kit) {
         <span>환불 완료 {money(summary.refunded)}</span>
         {summary.refundPending > 0 && <span>환불 대기 {money(summary.refundPending)}</span>}
         <span>실결제액 (부가세 포함) {money(summary.net)}</span>
-        {!brand && <span>셀러브릭스 {money(charges.reduce((s, g) => s + (['결제 완료', '부분 환불'].includes(g.status) ? g.platform : 0), 0))}</span>}
+        {!brand && <span>TikTok똑해 {money(charges.reduce((s, g) => s + (['결제 완료', '부분 환불'].includes(g.status) ? g.platform : 0), 0))}</span>}
         {!brand && <span>소속사 몫 {money(total('agencyShare'))}</span>}
         {!brand && <span>크리에이터 몫 {money(total('creatorShare'))}</span>}
       </div>

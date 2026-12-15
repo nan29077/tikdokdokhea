@@ -1,12 +1,12 @@
 // 세금·정산 명세서: 사업자·지급 정보, 월별 정산 명세서(확정 시 금액 고정), 크리에이터 3.3% 원천징수 계산,
 // 홈택스 일괄 발행용·원천징수 신고용 자료(화면에서 CSV로 내려받기).
 // 금액 기준(기본값, 운영자가 바꿀 수 있게 상수로 둠):
-//  - 셀러브릭스가 지급하는 돈만 명세서에 넣습니다: 결제 완료된 고정비 방송의 크리에이터·에이전시 몫, '별도 계약'으로 확정된 커미션.
+//  - TikTok똑해가 지급하는 돈만 명세서에 넣습니다: 결제 완료된 고정비 방송의 크리에이터·에이전시 몫, '별도 계약'으로 확정된 커미션.
 //    TikTok이 직접 지급하는 커미션(플랫폼 지급)은 참고로만 보여 줍니다.
 //  - 개인(사업자 아님) 수취인: 사업소득 3%(10원 미만 버림) + 지방소득세 = 소득세의 10%(10원 미만 버림). 업종코드 940306(1인 미디어 창작자).
 //  - 금액은 모두 부가세 별도입니다(사용자 결정 2026-12-14: 1만 원이면 부가세 1천 원 추가).
-//  - 사업자 수취인: 원천징수 없음. 지급 대상 금액이 공급가액이고 부가세 10%를 더해 지급합니다(면세사업자는 세액 0). 사업자가 셀러브릭스에 세금계산서를 발행합니다.
-//  - 브랜드: 결제 완료된 고정비(환불 차감)가 공급가액이고, 청구 때 받은 부가세가 세액입니다. 셀러브릭스가 세금계산서를 발행합니다.
+//  - 사업자 수취인: 원천징수 없음. 지급 대상 금액이 공급가액이고 부가세 10%를 더해 지급합니다(면세사업자는 세액 0). 사업자가 TikTok똑해에 세금계산서를 발행합니다.
+//  - 브랜드: 결제 완료된 고정비(환불 차감)가 공급가액이고, 청구 때 받은 부가세가 세액입니다. TikTok똑해가 세금계산서를 발행합니다.
 // 자동 전자 발행은 발행 대행사 키(TAX_INVOICE_API_KEY)가 있어야 하며, 지금은 '발행 완료'를 승인번호와 함께 직접 기록합니다.
 import { z } from 'zod'
 import { db, one, rows, run } from './db.ts'
@@ -139,7 +139,7 @@ export function taxData(u: Row) {
     taxSetup: {
       rates: TAX,
       invoiceReady: invoiceReady(),
-      // 셀러브릭스(공급자) 정보 = 최고 관리자 계정의 사업자 정보
+      // TikTok똑해(공급자) 정보 = 최고 관리자 계정의 사업자 정보
       company: profileFields(one("SELECT t.* FROM tax_profiles t JOIN users u ON u.id=t.uid WHERE u.role='admin' AND t.kind<>'개인' ORDER BY t.updated DESC LIMIT 1")),
     },
     taxProfiles: admin ? rows("SELECT t.*,u.name userName,u.role FROM tax_profiles t JOIN users u ON u.id=t.uid ORDER BY t.updated DESC") : [],
@@ -245,7 +245,7 @@ export function taxChange(u: Row, action: string, b: Row): Row | undefined {
       const kind = JSON.parse(s.profile || 'null')?.kind
       valid(s.direction === '청구' || (kind && kind !== '개인'), '개인 수취인은 세금계산서 대신 원천징수 신고 대상입니다.')
       const no = text(40).parse(b.invoice_no)
-      // 브랜드 청구분은 셀러브릭스가 발행하고, 사업자 지급분은 상대가 발행한 세금계산서를 받습니다.
+      // 브랜드 청구분은 TikTok똑해가 발행하고, 사업자 지급분은 상대가 발행한 세금계산서를 받습니다.
       run('UPDATE statements SET invoice=?,invoice_no=? WHERE id=?', no ? (s.direction === '청구' ? '발행 완료' : '수취 완료') : '', no, s.id)
       return { ok: true }
     }

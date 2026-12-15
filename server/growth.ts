@@ -28,11 +28,14 @@ CREATE TABLE IF NOT EXISTS briefs(campaign INTEGER PRIMARY KEY REFERENCES campai
   run('INSERT OR IGNORE INTO sample_rules(product,enabled,min_followers,no_violation_days,need_content) VALUES(0,1,1000,90,0)')
   if (!one('SELECT 1 FROM msg_templates WHERE owner IS NULL'))
     for (const [kind, title, body] of [
-      ['영입', '첫 영입 제안', '안녕하세요 {이름}님, 틱톡 라이브커머스 파트너 셀러브릭스입니다. {이름}님의 콘텐츠를 인상 깊게 봤어요. 상품·샘플 공급부터 방송 준비, 정산까지 함께하는 소속 크리에이터로 모시고 싶습니다. 아래 링크에서 간단히 신청해 주세요.\n{링크}'],
+      ['영입', '첫 영입 제안', '안녕하세요 {이름}님, 틱톡 라이브커머스 파트너 TikTok똑해입니다. {이름}님의 콘텐츠를 인상 깊게 봤어요. 상품·샘플 공급부터 방송 준비, 정산까지 함께하는 소속 크리에이터로 모시고 싶습니다. 아래 링크에서 간단히 신청해 주세요.\n{링크}'],
       ['계약 요청', '소속 계약 안내', '{이름}님, {소속사} 소속 계약 요청을 보냈어요. 계약 기간 {기간}, 관리 수수료 {수수료율}입니다. 7일 안에 대시보드의 소속 계약 메뉴에서 확인 후 수락해 주세요.\n{링크}'],
       ['제휴 제안', '지정 제휴 제안', '{이름}님께 {상품} 지정 제휴를 제안드려요. 수수료율 {수수료율}, 콘텐츠 형식 {형식}입니다. 대시보드 지정 제휴 메뉴에서 브리프를 확인하고 수락해 주세요.\n{링크}'],
     ])
       run('INSERT INTO msg_templates(owner,kind,title,body) VALUES(NULL,?,?,?)', kind, title, body)
+  // 예전 운영사 이름으로 저장된 기본 템플릿도 서비스 이름 'TikTok똑해'로 바꿉니다.
+  run("UPDATE msg_templates SET body=REPLACE(body,'셀러브릭스','TikTok똑해') WHERE owner IS NULL AND body LIKE '%셀러브릭스%'")
+  run("UPDATE msg_templates SET body=REPLACE(body,'파트너 똑해입니다','파트너 TikTok똑해입니다') WHERE owner IS NULL AND instr(body,'파트너 똑해입니다')>0")
 })
 
 function valid(test: unknown, msg = '입력값을 확인해 주세요.'): asserts test {

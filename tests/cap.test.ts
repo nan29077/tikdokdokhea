@@ -48,14 +48,14 @@ test('MCN 계약: 첫 연결은 최대 2개월, 크리에이터 동의 후 최�
   assert.throws(() => act(other, 'linkTiktok', { id: l.id, tiktok: '해제' }), /권한/)
 })
 
-test('셀러브릭스 직속 계약은 크리에이터 수락으로 바로 연결되고, MCN 소속 크리에이터는 직속으로 요청할 수 없다', () => {
+test('TikTok똑해 직속 계약은 크리에이터 수락으로 바로 연결되고, MCN 소속 크리에이터는 직속으로 요청할 수 없다', () => {
   assert.throws(() => act(admin, 'linkRequest', { creator: 3, expires: addDays(today(), 30), fee: 10 }), /MCN/)
   act(admin, 'linkRequest', { creator: 5, expires: addDays(today(), 20), fee: 15 })
   const l = link(5)
   act(yunseul, 'linkRespond', { id: l.id, accept: true, agree: true })
   assert.equal(link(5).status, '연결')
   assert.equal(user(5).agency, null, '직속 계약은 MCN 소속을 바꾸지 않습니다')
-  assert.equal(dashboard(admin).links.find((x: Row) => x.id === l.id)!.party, '셀러브릭스 직속')
+  assert.equal(dashboard(admin).links.find((x: Row) => x.id === l.id)!.party, 'TikTok똑해 직속')
 })
 
 test('수수료 변경은 크리에이터 동의로 반영되고 지난 주문은 당시 수수료율을 유지한다', () => {

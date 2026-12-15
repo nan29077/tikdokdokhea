@@ -115,7 +115,7 @@ export function billingData(u: Row) {
     const net = g.amount - refundSupply(g)
     const rate = g.platform_rate ?? feeOf('fixed_platform', { brand: g.brand, creator: g.creator })
     const platform = Math.round((net * rate) / 100)
-    // 소속 에이전시 몫은 셀러브릭스 중개 수수료를 뺀 금액에 관리 수수료율을 곱합니다.
+    // 소속 에이전시 몫은 TikTok똑해 중개 수수료를 뺀 금액에 관리 수수료율을 곱합니다.
     const agencyShare = g.mgmt_rate ? Math.round(((net - platform) * g.mgmt_rate) / 100) : 0
     const paid = ['결제 완료', '부분 환불'].includes(g.status)
     const row: Row = {
@@ -126,7 +126,7 @@ export function billingData(u: Row) {
       platform,
       platformRate: rate,
       agencyShare: paid ? agencyShare : 0,
-      agencyName: g.mgmtRole === 'admin' ? '셀러브릭스 직속' : g.mgmtName || '',
+      agencyName: g.mgmtRole === 'admin' ? 'TikTok똑해 직속' : g.mgmtName || '',
       creatorShare: paid ? net - platform - agencyShare : 0,
     }
     // 크리에이터·에이전시에게는 결제 키와 입금자 정보를 보내지 않습니다.

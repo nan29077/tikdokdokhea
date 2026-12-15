@@ -41,7 +41,7 @@ export const menuCards = [
   [
     '사람과 상품을',
     '잇는 라이브',
-    '셀러브릭스가 브랜드와 크리에이터를 연결하고 방송부터 판매 이후까지 함께합니다.',
+    'TikTok똑해가 브랜드와 크리에이터를 연결하고 방송부터 판매 이후까지 함께합니다.',
   ],
 ] as const
 export const studioCard = [

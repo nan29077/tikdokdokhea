@@ -34,7 +34,7 @@ export const interiors = [
   '뷰티 부티크',
   '라이브 클래스',
   '온에어 스튜디오',
-  '셀러브릭스 라운지',
+  'TikTok똑해 라운지',
 ]
 // The open terrace and window seats show the weather outside the themed building.
 function roomTheme(t: number, i: number) {
@@ -89,8 +89,8 @@ const exercises = [
     '상점 운영 방식에 따라 준비할 자료와 역할이 달라집니다.',
     [
       '위탁 판매',
-      '셀러브릭스 상점에서 판매',
-      '상품 링크와 공급 수량, 공급 조건을 알려 주세요. 판매가 설정부터 주문·출고와 고객 응대, 반품까지 셀러브릭스가 담당합니다.',
+      'TikTok똑해 상점에서 판매',
+      '상품 링크와 공급 수량, 공급 조건을 알려 주세요. 판매가 설정부터 주문·출고와 고객 응대, 반품까지 TikTok똑해가 담당합니다.',
     ],
     [
       '자체 상점',

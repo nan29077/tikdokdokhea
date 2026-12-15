@@ -1,5 +1,5 @@
 // CAP·MCN 소속 계약 화면: 소속 계약, 영입 리드, 위반 기록, 관리 수수료 정산(+CAP 정산 리포트 CSV).
-// 셀러브릭스 직속과 각 MCN이 같은 화면을 쓰고, 보이는 범위는 서버에서 역할별로 제한합니다.
+// TikTok똑해 직속과 각 MCN이 같은 화면을 쓰고, 보이는 범위는 서버에서 역할별로 제한합니다.
 import { useState } from 'react'
 import { Download, FileSpreadsheet } from 'lucide-react'
 import { api, Modal, money } from './shared'
@@ -107,7 +107,7 @@ export function Links(kit: Kit) {
     changes: Row[] = data.linkChanges,
     candidates: Row[] = data.linkCandidates
   const requestFields = (preset: Row = {}): Field[] => [
-    ...(admin ? ([['agency', '계약 주체', data.focus?.role==='agency' ? userOptions('agency') : [[u.id, '셀러브릭스 직속'], ...userOptions('agency')], preset.agency ?? (data.focus?.role==='agency' ? data.focus.id : data.focus?.agency || u.id)]] as Field[]) : []),
+    ...(admin ? ([['agency', '계약 주체', data.focus?.role==='agency' ? userOptions('agency') : [[u.id, 'TikTok똑해 직속'], ...userOptions('agency')], preset.agency ?? (data.focus?.role==='agency' ? data.focus.id : data.focus?.agency || u.id)]] as Field[]) : []),
     [
       'creator',
       '크리에이터',
@@ -124,7 +124,7 @@ export function Links(kit: Kit) {
     <>
       <p className="hint">
         {creator
-          ? '소속사(셀러브릭스 직속 또는 MCN)와 맺는 소속 계약입니다. 수락하면 계약 기간 동안 내 판매 성과가 소속사와 공유되고, 내 TikTok Shop 커미션 중 관리 수수료율만큼이 소속사 몫으로 계산됩니다. 요청은 7일 안에 응답해 주세요.'
+          ? '소속사(TikTok똑해 직속 또는 MCN)와 맺는 소속 계약입니다. 수락하면 계약 기간 동안 내 판매 성과가 소속사와 공유되고, 내 TikTok Shop 커미션 중 관리 수수료율만큼이 소속사 몫으로 계산됩니다. 요청은 7일 안에 응답해 주세요.'
           : 'TikTok Creator Agency Partner(CAP) 방식의 소속 계약입니다. 요청 → 크리에이터 동의 → ' +
             (admin ? 'MCN 계약은 최고 관리자 승인' : '최고 관리자 승인') +
             ' → 연결 순서입니다. 첫 연결은 최대 2개월, 재연결·연장은 최대 1년이고 만료 30일 전부터 알려 드립니다. TikTok Partner Center(Creator Management → Manage partnerships → Add new creator)에서도 같은 조건으로 요청을 보낸 뒤 TikTok 상태를 기록하세요.'}
@@ -290,7 +290,7 @@ export function Leads({ u, data, action, List }: Kit) {
             <span>
               {d.followers != null ? '팔로워 ' + Number(d.followers).toLocaleString('ko-KR') : '팔로워 미입력'}
               {d.joined ? ' · 가입함' : ''}
-              {admin && ' · ' + (d.ownerRole === 'admin' ? '셀러브릭스 직속' : d.ownerName)}
+              {admin && ' · ' + (d.ownerRole === 'admin' ? 'TikTok똑해 직속' : d.ownerName)}
             </span>
           </>
         )}
@@ -588,7 +588,7 @@ function BulkLinks({ u, data, refresh, notify, mode, close }: Kit & { mode: 'req
         </div>
         {mode === 'request' && admin && !data.focus && (
           <label>
-            계약 주체 (비우면 셀러브릭스 직속, MCN 번호 입력)
+            계약 주체 (비우면 TikTok똑해 직속, MCN 번호 입력)
             <input value={form.agency || ''} onChange={(e) => set({ ...form, agency: e.target.value })} placeholder="예: 2" />
           </label>
         )}

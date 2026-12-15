@@ -776,7 +776,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
       return acc
     }, {}),
   )
-  // 커미션 공제: 주문 시점에 기록된 셀러브릭스 중개 수수료율과 소속사 관리 수수료율로 계산합니다.
+  // 커미션 공제: 주문 시점에 기록된 TikTok똑해 중개 수수료율과 소속사 관리 수수료율로 계산합니다.
   const live = items.filter((x) => !['취소', '반품'].includes(x.status))
   const cut = (k: string) => live.reduce((s, x) => s + Math.round(((x.actual ?? x.estimate ?? 0) * (x[k] || 0)) / 100), 0)
   const deduction = brand ? null : { platform: cut('platform_rate'), mgmt: cut('mgmt_rate'), base: live.reduce((s, x) => s + (x.actual ?? x.estimate ?? 0), 0) }
@@ -1372,7 +1372,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
             </p>
             {deduction && (deduction.platform > 0 || deduction.mgmt > 0) && (
               <div className="feeTotals">
-                <span>셀러브릭스 중개 수수료 {money(deduction.platform)}</span>
+                <span>TikTok똑해 중개 수수료 {money(deduction.platform)}</span>
                 <span>소속사 관리 수수료 {money(deduction.mgmt)}</span>
                 {u.role === 'creator' && <span>공제 후 예상 {money(deduction.base - deduction.platform - deduction.mgmt)}</span>}
               </div>

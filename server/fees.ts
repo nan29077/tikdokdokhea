@@ -16,7 +16,7 @@ export const feeKinds: Record<string, Kind> = {
     max: 100,
     agency: false,
     targets: ['brand', 'agency', 'creator'],
-    help: '고정비 방송 결제액 중 셀러브릭스 몫. 청구가 생길 때의 비율로 고정됩니다.',
+    help: '고정비 방송 결제액 중 TikTok똑해 몫. 청구가 생길 때의 비율로 고정됩니다.',
   },
   commission_platform: {
     label: '커미션 중개 수수료',
@@ -25,7 +25,7 @@ export const feeKinds: Record<string, Kind> = {
     max: 100,
     agency: false,
     targets: ['brand', 'agency', 'creator'],
-    help: '셀러 판매 커미션 중 셀러브릭스 몫. 주문이 들어올 때의 비율로 기록됩니다.',
+    help: '셀러 판매 커미션 중 TikTok똑해 몫. 주문이 들어올 때의 비율로 기록됩니다.',
   },
   mgmt_fee: {
     label: '관리 수수료',
@@ -105,7 +105,7 @@ export const refundLabels = () => {
     `브랜드 취소 방송 ${a.days - 1 > b.days ? `${a.days - 1}~${b.days}` : b.days}일 전: ${pct(b.refund)}`,
     `브랜드 취소 방송 ${c.days ? c.days + '일 전' : '당일'}: ${pct(c.refund)}`,
     `크리에이터 노쇼·크리에이터 사정 취소: ${pct(r.creatorNoShow)}`,
-    `셀러브릭스 사정 취소: ${pct(r.operatorCancel)}`,
+    `TikTok똑해 사정 취소: ${pct(r.operatorCancel)}`,
   ]
 }
 /** 카드 결제에 쓸 결제사. 관리자가 고른 결제사가 준비되지 않았으면 준비된 다른 결제사를 씁니다. */

@@ -169,6 +169,9 @@
   .logo {
     width: clamp(128px, 40vw, 162px);
   }
+  header:has(+ .slides, + .tower) .logo {
+    width: clamp(112px, 35vw, 142px);
+  }
   .links {
     gap: 12px;
   }

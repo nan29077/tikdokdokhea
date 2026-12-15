@@ -71,7 +71,7 @@ export function Conversation({
         {messages.map((m) => (
           <div key={m.id} className={!!m.staff === admin ? 'mine' : ''}>
             <small>
-              {m.staff ? '셀러브릭스 상담팀' : admin ? '문의자' : '나'} ·{' '}
+              {m.staff ? 'TikTok똑해 상담팀' : admin ? '문의자' : '나'} ·{' '}
               {new Date(m.created.replace(' ', 'T') + 'Z').toLocaleString('ko-KR', {
                 month: 'numeric',
                 day: 'numeric',

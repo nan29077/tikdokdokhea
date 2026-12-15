@@ -3,7 +3,7 @@
 // - 소속사가 크리에이터 아이디·연결 기간·관리 수수료율(크리에이터 커미션의 %)로 연결을 요청하고, 크리에이터가 7일 안에 수락합니다.
 // - 첫 연결은 최대 2개월, 재연결·연장은 최대 1년. 만료 30·15·1일 전 알림. 수수료 변경은 크리에이터 동의가 있어야 반영됩니다.
 // - LIVE 매출에만 적용하는 별도 수수료율을 둘 수 있습니다.
-// 셀러브릭스 직속(계약 주체가 최고 관리자 계정)과 각 MCN·에이전시가 같은 구조를 씁니다.
+// TikTok똑해 직속(계약 주체가 최고 관리자 계정)과 각 MCN·에이전시가 같은 구조를 씁니다.
 // TikTok의 연결 요청은 API로 보낼 수 없어 Partner Center에서 직접 보내고, 여기에는 TikTok 쪽 상태만 기록합니다.
 // 한국 조건이 발표되면 CAP 상수만 바꾸면 됩니다.
 import { z } from 'zod'
@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS violations(id INTEGER PRIMARY KEY,creator INTEGER REF
   column('items', 'channel', "TEXT DEFAULT ''")
   column('items', 'link', 'INTEGER')
   column('items', 'mgmt_rate', 'REAL')
-  // 관리 수수료를 받는 소속사(소속 계약 또는 소속 등록 에이전시)와 셀러브릭스 커미션 중개 수수료율
+  // 관리 수수료를 받는 소속사(소속 계약 또는 소속 등록 에이전시)와 TikTok똑해 커미션 중개 수수료율
   column('items', 'mgmt_agency', 'INTEGER')
   column('items', 'platform_rate', 'REAL')
   run('UPDATE items SET mgmt_agency=(SELECT agency FROM agency_links WHERE id=items.link) WHERE link IS NOT NULL AND mgmt_agency IS NULL')
@@ -140,7 +140,7 @@ export function capData(u: Row) {
      FROM agency_links l JOIN users a ON a.id=l.agency JOIN users c ON c.id=l.creator LEFT JOIN tiktok_accounts t ON t.uid=l.creator
      WHERE ${scope} ORDER BY CASE l.status WHEN '요청' THEN 0 WHEN '승인 대기' THEN 1 WHEN '연결' THEN 2 ELSE 3 END,l.id DESC`,
     ...args,
-  ).map((l): Row => ({ ...l, party: l.agencyRole === 'admin' ? '셀러브릭스 직속' : l.agencyName, left: l.status === '연결' ? days(today(), l.expires) : null }))
+  ).map((l): Row => ({ ...l, party: l.agencyRole === 'admin' ? 'TikTok똑해 직속' : l.agencyName, left: l.status === '연결' ? days(today(), l.expires) : null }))
   const linkChanges = rows(
     `SELECT g.*,l.creator,l.agency FROM agency_link_changes g JOIN agency_links l ON l.id=g.link WHERE ${scope} ORDER BY g.id DESC`,
     ...args,
@@ -212,7 +212,7 @@ function feeData(u: Row) {
       month: x.month,
       agency: x.agency,
       creator: x.creator,
-      party: x.agencyRole === 'admin' ? '셀러브릭스 직속' : x.agencyName,
+      party: x.agencyRole === 'admin' ? 'TikTok똑해 직속' : x.agencyName,
       creatorName: x.creatorName,
       count: 0,
       base: 0,
@@ -337,7 +337,7 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
         today(),
       )
       log('linkRequest', lid)
-      notify(target.id, 'link_request', { 소속사: one('SELECT role,name FROM users WHERE id=?', owner)?.role === 'admin' ? '셀러브릭스' : one('SELECT name FROM users WHERE id=?', owner)?.name })
+      notify(target.id, 'link_request', { 소속사: one('SELECT role,name FROM users WHERE id=?', owner)?.role === 'admin' ? 'TikTok똑해' : one('SELECT name FROM users WHERE id=?', owner)?.name })
       return { ok: true, id: lid }
     }
     case 'linkRespond': {

@@ -84,9 +84,9 @@ for (const { id } of rows("SELECT id FROM users WHERE role='agency' AND code IS 
 if (!one('SELECT id FROM revisions'))
   transaction(() => {
     run('INSERT INTO revisions(settings,draft) VALUES(?,0)', JSON.stringify(initial))
-    run("INSERT INTO shops(name,external) VALUES('셀러브릭스',?)", demo ? 'DEMO-KR' : null)
+    run("INSERT INTO shops(name,external) VALUES('TikTok똑해',?)", demo ? 'DEMO-KR' : null)
     if (!demo) return
-    account('셀러브릭스', 'admin')
+    account('TikTok똑해', 'admin')
     account('브릭스 MCN', 'agency')
     account('하린', 'creator')
     account('로지랩', 'brand')
@@ -127,6 +127,17 @@ if (demo && !one("SELECT name FROM sqlite_master WHERE name='demo_directory_v1'"
     }
   })
 }
+// 예전 운영사 이름 '셀러브릭스'(또는 잠시 쓴 '똑해')로 저장된 관리자·상점 이름과 게시 설정(약관 문구)을 'TikTok똑해'로 바꿉니다.
+transaction(() => {
+  run("UPDATE users SET name='TikTok똑해' WHERE role='admin' AND name IN ('셀러브릭스','똑해')")
+  run("UPDATE shops SET name='TikTok똑해' WHERE name IN ('셀러브릭스','똑해')")
+  run("UPDATE revisions SET settings=REPLACE(settings,'셀러브릭스','TikTok똑해') WHERE settings LIKE '%셀러브릭스%'")
+  for (const [from, to] of [
+    ['운영사  똑해', '운영사  TikTok똑해'],
+    ['반품은 똑해가', '반품은 TikTok똑해가'],
+  ])
+    run('UPDATE revisions SET settings=REPLACE(settings,?,?) WHERE instr(settings,?)>0', from, to, from)
+})
 export function config(draft = 0) {
   const saved = one(
     'SELECT id,settings FROM revisions WHERE draft=? ORDER BY id DESC LIMIT 1',

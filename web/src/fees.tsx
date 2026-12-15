@@ -160,7 +160,7 @@ export function FeeSettings({ u, data, action, List }: Kit) {
               ['refund2', '2구간 환불 비율 %', 'number', refund.brandCancel[1].refund],
               ['refund3', '그 이후(당일) 환불 비율 %', 'number', refund.brandCancel[2].refund],
               ['creatorNoShow', '크리에이터 노쇼·사정 취소 환불 비율 %', 'number', refund.creatorNoShow],
-              ['operatorCancel', '셀러브릭스 사정 취소 환불 비율 %', 'number', refund.operatorCancel],
+              ['operatorCancel', 'TikTok똑해 사정 취소 환불 비율 %', 'number', refund.operatorCancel],
             ])}
           </div>
           <ul>

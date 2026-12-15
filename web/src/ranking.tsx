@@ -12,7 +12,7 @@ export function PublicRanking({ d }: { d: PublicData }) {
   const list = r[tab]
   return (
     <div className="publicRanking">
-      <p>{monthLabel(r.month)} 셀러브릭스 크리에이터 TOP 10</p>
+      <p>{monthLabel(r.month)} TikTok똑해 크리에이터 TOP 10</p>
       <div className="roomOptions">
         {(
           [
