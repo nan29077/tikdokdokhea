@@ -88,6 +88,7 @@ function StatementBody({ s, admin, action, setup }: { s: Row; admin: boolean; ac
         <div className="feeTotals">
           <span>돌려받을 금액 {won(-s.gross)}</span>
           {s.vat ? <span>부가세 {won(-s.vat)}</span> : null}
+          {s.income_tax ? <span>이미 뗀 원천세 {won(-(s.income_tax + s.local_tax))} 제외</span> : null}
           <span>
             <strong>입금 요청액 {won(s.net)}</strong>
           </span>
@@ -95,7 +96,7 @@ function StatementBody({ s, admin, action, setup }: { s: Row; admin: boolean; ac
         </div>
         <p>
           {s.draft ? '확정 전 계산입니다. ' : ''}정산을 확정한 뒤 환불·반품이 생겨 이미 지급한 금액을 돌려받아야 하는데, 차감할 다음 지급액이 없어 입금을 요청합니다.
-          {business ? ' 사업자는 줄어든 금액만큼 마이너스(-) 수정세금계산서를 TikTok똑해에 발행해 주세요.' : ''}
+          {business ? ' 사업자는 줄어든 금액만큼 마이너스(-) 수정세금계산서를 TikTok똑해에 발행해 주세요.' : ' 지급할 때 뗀 원천세(3.3%)를 빼고 실제로 받은 금액만 요청합니다.'}
           {account ? ` 입금 계좌: ${account.bank} ${account.account} (${account.holder}).` : ' 입금 계좌는 TikTok똑해 상담팀에 문의해 주세요.'}
           {s.depositor ? ` · 입금자명 ${s.depositor}` : ''}
           {s.paid ? ` · 입금 확인 ${databaseDay(s.paid)}` : ''}

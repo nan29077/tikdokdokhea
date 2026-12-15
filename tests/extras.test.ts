@@ -338,12 +338,15 @@ test('확정 뒤 환불은 미지급 명세서에서 먼저 빼고, 모자라면
   const after = one('SELECT * FROM statements WHERE id=?', s1.id)!
   assert.equal(after.gross, 0)
   assert.equal(after.net, 0)
+  // 다음 지급에서 빼는 경우도 실수령 기준과 같다: 원래 받을 38,680원에서 지급한 몫(80,000 - 2,640 = 77,360) 중 38,680원을 상계
   // 남은 4만 원은 이번 달 지급액이 없으므로 확정할 때 입금 요청이 된다
   act(admin, 'statementConfirm', { month: m0, uid, force: true })
   const owe = one('SELECT * FROM statements WHERE uid=? AND month=?', uid, m0)!
   assert.equal(owe.direction, '입금')
   assert.equal(owe.status, '입금 요청')
-  assert.equal(owe.net, 40000)
+  // 개인은 3.3%를 떼고 받았으므로 실수령액만 요청한다: 40,000 - 1,200 - 120
+  assert.equal(owe.net, 38680)
+  assert.equal(owe.income_tax + owe.local_tax, -1320)
   assert.ok(one("SELECT 1 FROM statements WHERE id=? AND due BETWEEN datetime('now','+23 hours') AND datetime('now','+25 hours')", owe.id), '기한은 1일')
   assert.ok(one("SELECT 1 FROM notices WHERE uid=? AND kind='repay_request'", uid))
   // 다시 계산해도 같은 환수가 두 번 생기지 않는다

@@ -164,10 +164,20 @@ function carried(uid?: number) {
   return out
 }
 
-/** 환수 입금 요청 금액: 개인은 돌려받을 금액 그대로, 사업자는 부가세까지 돌려받습니다(원천징수 상계는 세무사 확인 전이라 하지 않음). */
+/**
+ * 환수 입금 요청 금액(사용자 결정 2026-12-15): 실제로 받은 금액만 돌려받습니다.
+ *  - 개인: 원천징수(3.3%)를 떼고 지급했으므로 그 금액을 뺀 실수령액만 요청합니다(예: 10,000원 → 9,670원).
+ *    이미 신고한 원천세 차액(income_tax·local_tax에 음수로 기록)은 원천세 신고에서 조정하며, 처리 방법은 세무사 확인이 필요합니다.
+ *  - 사업자: 부가세를 더해 지급했으므로 부가세까지 돌려받습니다.
+ */
 function owedSplit(gross: number, p?: Row | null) {
   const amount = -gross
-  const vat = isBusiness(p) && p?.vat !== '면세' ? Math.round((amount * TAX.vat) / 100) : 0
+  if (!isBusiness(p)) {
+    const income = floor10((amount * TAX.income) / 100)
+    const local = floor10((income * TAX.local) / 100)
+    return { gross, supply: gross, vat: 0, income_tax: -income, local_tax: -local, net: amount - income - local }
+  }
+  const vat = p?.vat !== '면세' ? Math.round((amount * TAX.vat) / 100) : 0
   return { gross, supply: gross, vat: -vat, income_tax: 0, local_tax: 0, net: amount + vat }
 }
 /**
