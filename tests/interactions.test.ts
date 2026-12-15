@@ -124,3 +124,54 @@ test('확정 뒤 환불로 줄어든 브랜드 명세서는 청구가 아니라 
   assert.doesNotMatch(n, /청구 금액/)
   assert.doesNotMatch(n, / -\d/)
 })
+
+test('기한 안에 입금하지 않은 환수 금액은 다음 정산금을 지급할 때 자동으로 뺀다', () => {
+  const ago = (n: number) => {
+    const d = new Date(Date.now() + 9 * 3600000)
+    d.setUTCDate(1)
+    d.setUTCMonth(d.getUTCMonth() - n)
+    return d.toISOString().slice(0, 7)
+  }
+  const uid = run("INSERT INTO users(name,role) VALUES('상계 셀러','creator')")
+  const who = user(uid)
+  const product = one('SELECT id FROM products ORDER BY id LIMIT 1')!.id
+  const camp = run('INSERT INTO campaigns(product,creator,accepted) VALUES(?,?,1)', product, uid)
+  const pay = (month: string, amount: number) =>
+    run("INSERT INTO charges(campaign,brand,amount,vat,status,paid_at,platform_rate) VALUES(?,4,?,?,'결제 완료',?,20)", camp, amount, amount / 10, month + '-15 03:00:00')
+  const a = pay(ago(2), 100000)
+  act(admin, 'statementConfirm', { month: ago(2), uid })
+  act(admin, 'statementPaid', { id: one('SELECT id FROM statements WHERE uid=? AND month=?', uid, ago(2))!.id })
+  run("UPDATE charges SET refund=110000,status='환불 완료',refunded_at=CURRENT_TIMESTAMP WHERE id=?", a)
+  act(admin, 'statementConfirm', { month: ago(1), uid })
+  const owe = one("SELECT * FROM statements WHERE uid=? AND direction='입금'", uid)!
+  assert.equal(owe.net, 77360, '개인은 실수령액(80,000 - 3.3%)을 요청')
+  // 기한 전에는 상계하지 않는다
+  pay(ago(0), 50000)
+  act(admin, 'statementConfirm', { month: ago(0), uid, force: true })
+  const s0 = one("SELECT * FROM statements WHERE uid=? AND month=? AND direction='지급'", uid, ago(0))!
+  assert.equal(s0.net, 38680)
+  assert.equal((dashboard(who).statements as Row[]).find((x) => x.id === s0.id)!.pendingOffset, 0)
+  // 기한이 지나면 지급 완료 때 정산금에서 뺀다(정산금보다 크면 남은 금액은 계속 입금 요청)
+  run("UPDATE statements SET due=datetime('now','-1 hours') WHERE id=?", owe.id)
+  assert.equal((dashboard(admin).statements as Row[]).find((x) => x.id === s0.id)!.pendingOffset, 77360)
+  const r = act(admin, 'statementPaid', { id: s0.id }) as Row
+  assert.equal(r.offset, 38680)
+  const paid = one('SELECT * FROM statements WHERE id=?', s0.id)!
+  assert.equal(paid.net, 0)
+  assert.equal(paid.gross, 40000, '공급가액·원천세는 그대로')
+  assert.equal(paid.income_tax, 1200)
+  const rest = one('SELECT * FROM statements WHERE id=?', owe.id)!
+  assert.equal(rest.net, 38680)
+  assert.equal(rest.status, '입금 요청')
+  assert.match(last(uid, 'paid')!.body, /환수 금액 38,680원 상계/)
+  assert.throws(() => act(admin, 'statementReopen', { id: owe.id }), /되돌릴 수 없습니다/)
+  // 다시 계산해도 상계 줄 때문에 조정이 새로 생기지 않는다
+  assert.equal((dashboard(admin).statements as Row[]).some((x) => x.draft && x.uid === uid && x.gross), false)
+  // 남은 금액도 다음 지급 때 모두 상계되면 입금 완료
+  const n = run("INSERT INTO statements(month,uid,direction,gross,supply,vat,income_tax,local_tax,net,lines,status) VALUES('2099-01',?,'지급',50000,50000,0,1500,150,48350,'[]','확정')", uid)
+  act(admin, 'statementPaid', { id: n })
+  assert.equal(one('SELECT net FROM statements WHERE id=?', n)!.net, 48350 - 38680)
+  const done = one('SELECT * FROM statements WHERE id=?', owe.id)!
+  assert.equal(done.status, '입금 완료')
+  assert.equal(done.net, 0)
+})

@@ -65,6 +65,7 @@ function ProfileCard({ p, action, base = {} }: { p: Row | null; action: Kit['act
   )
 }
 
+const offsetDone = (s: Row) => (s.lines || []).some((l: Row) => l.offset)
 const kstTime = (t?: string) => (t ? new Date(new Date(t.replace(' ', 'T') + 'Z').getTime() + 9 * 3600000).toISOString().slice(0, 16).replace('T', ' ') : '')
 
 function StatementBody({ s, admin, action, setup }: { s: Row; admin: boolean; action: Kit['action']; setup: Row }) {
@@ -89,13 +90,18 @@ function StatementBody({ s, admin, action, setup }: { s: Row; admin: boolean; ac
           <span>돌려받을 금액 {won(-s.gross)}</span>
           {s.vat ? <span>부가세 {won(-s.vat)}</span> : null}
           {s.income_tax ? <span>이미 뗀 원천세 {won(-(s.income_tax + s.local_tax))} 제외</span> : null}
+          {(s.lines || []).some((l: Row) => l.offset) && <span>정산금에서 상계 {won((s.lines || []).filter((l: Row) => l.offset).reduce((a: number, l: Row) => a + l.amount, 0))}</span>}
           <span>
-            <strong>입금 요청액 {won(s.net)}</strong>
+            <strong>
+              {s.status === '입금 완료'
+                ? offsetDone(s) && !s.net ? '정산금 상계로 완료' : '입금 완료 ' + won(s.net)
+                : (offsetDone(s) ? '남은 입금 요청액 ' : '입금 요청액 ') + won(s.net)}
+            </strong>
           </span>
           {s.due && <span>입금 기한 {kstTime(s.due)}</span>}
         </div>
         <p>
-          {s.draft ? '확정 전 계산입니다. ' : ''}정산을 확정한 뒤 환불·반품이 생겨 이미 지급한 금액을 돌려받아야 하는데, 차감할 다음 지급액이 없어 입금을 요청합니다.
+          {s.draft ? '확정 전 계산입니다. ' : ''}정산을 확정한 뒤 환불·반품이 생겨 이미 지급한 금액을 돌려받아야 하는데, 차감할 다음 지급액이 없어 입금을 요청합니다. 기한까지 입금하지 않으면 다음 정산금을 지급할 때 자동으로 뺍니다.
           {business ? ' 사업자는 줄어든 금액만큼 마이너스(-) 수정세금계산서를 TikTok똑해에 발행해 주세요.' : ' 지급할 때 뗀 원천세(3.3%)를 빼고 실제로 받은 금액만 요청합니다.'}
           {account ? ` 입금 계좌: ${account.bank} ${account.account} (${account.holder}).` : ' 입금 계좌는 TikTok똑해 상담팀에 문의해 주세요.'}
           {s.depositor ? ` · 입금자명 ${s.depositor}` : ''}
@@ -142,6 +148,8 @@ function StatementBody({ s, admin, action, setup }: { s: Row; admin: boolean; ac
           <strong>{s.direction === '청구' ? (s.net < 0 ? '감액 합계(부가세 포함) ' : '합계(부가세 포함) ') + won(s.net) : '실지급액 ' + won(s.net)}</strong>
         </span>
         {s.reference > 0 && <span>TikTok 직접 지급(참고) {won(s.reference)}</span>}
+        {(s.lines || []).some((l: Row) => l.offset) && <span>환수 상계 {won((s.lines || []).filter((l: Row) => l.offset).reduce((a: number, l: Row) => a + l.amount, 0))}</span>}
+        {s.pendingOffset > 0 && <span>지급할 때 기한 지난 환수 {won(Math.min(s.pendingOffset, s.net))} 상계 예정</span>}
       </div>
       <p>
         {s.direction === '청구' && s.gross < 0
@@ -192,7 +200,7 @@ export function Tax({ u, data, action, List, notify }: Kit) {
       const lines: Row[] = s.lines || []
       const vatOf = (amount: number, l?: Row) =>
         s.direction === '청구' ? (l ? l.vat || 0 : 0) : s.profile?.vat === '면세' ? 0 : Math.round(amount / 10)
-      const own = lines.filter((l) => !l.adjust && !l.reference)
+      const own = lines.filter((l) => !l.adjust && !l.reference && !l.offset)
       const supply = own.reduce((a, l) => a + l.amount, 0)
       const vat = s.direction === '청구' ? own.reduce((a, l) => a + (l.vat || 0), 0) : vatOf(supply)
       const item = issue ? `라이브 방송 고정비 (${s.month})` : `크리에이터 정산 (${s.month})`

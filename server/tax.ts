@@ -151,7 +151,8 @@ function carried(uid?: number) {
   for (const s of done) {
     const now = (recalc[s.month] ||= draftStatements(s.month, undefined, false)).find((d) => d.uid === s.uid)
     // 확정 금액에는 그 달에 넘겨받은 조정 줄도 들어 있으므로 다시 계산한 값과 비교할 때 뺍니다.
-    const own = (JSON.parse(s.lines || '[]') as Row[]).filter((l) => !l.adjust && !l.reference).reduce((a, l) => a + l.amount, 0)
+    // 환수 상계 줄(offset)은 공급가액이 아니라 지급할 현금에서 뺀 것이므로 비교에서 제외합니다.
+    const own = (JSON.parse(s.lines || '[]') as Row[]).filter((l) => !l.adjust && !l.reference && !l.offset).reduce((a, l) => a + l.amount, 0)
     const ownVat = s.direction === '청구' ? s.vat - (JSON.parse(s.lines || '[]') as Row[]).filter((l) => l.adjust).reduce((a, l) => a + (l.vat || 0), 0) : 0
     const m = moved[s.uid + '|' + s.month] || { amount: 0, vat: 0 }
     const amount = (now?.gross || 0) - own - m.amount
@@ -203,6 +204,33 @@ export function deductCarry(uid?: number) {
   }
   return total
 }
+/** 기한이 지났는데 아직 입금하지 않은 환수 입금 요청(오래된 것부터). */
+const overdueRepays = (uid: number) =>
+  rows("SELECT * FROM statements WHERE uid=? AND direction='입금' AND status='입금 요청' AND due<datetime('now') AND net>0 ORDER BY month,id", uid)
+/**
+ * 기한 안에 입금하지 않은 환수 금액은 다음 정산금을 지급할 때 자동으로 뺍니다(사용자 결정 2026-12-15).
+ * 실제로 주고받는 현금끼리 상계하므로 두 명세서의 공급가액·원천세는 그대로 두고 net(실지급액·입금 요청액)만 줄입니다.
+ */
+function offsetRepay(payout: Row) {
+  let left = Number(payout.net)
+  let total = 0
+  const lines = JSON.parse(payout.lines || '[]') as Row[]
+  for (const r of overdueRepays(payout.uid)) {
+    if (left <= 0) break
+    const x = Math.min(left, Number(r.net))
+    lines.push({ label: '환수 금액 상계', detail: `${r.month} 환수 입금 요청(기한 지남)에서 차감`, amount: -x, offset: r.id })
+    const rl = [...(JSON.parse(r.lines || '[]') as Row[]), { label: '정산금에서 상계', detail: `${payout.month} 정산금 지급 때 차감`, amount: x, offset: payout.id }]
+    const done = x >= Number(r.net)
+    run(
+      `UPDATE statements SET net=net-?,lines=?,status=?,paid=CASE WHEN ? THEN CURRENT_TIMESTAMP ELSE paid END,memo=trim(memo||' '||?) WHERE id=?`,
+      x, JSON.stringify(rl), done ? '입금 완료' : '입금 요청', done ? 1 : 0, `${payout.month} 정산금에서 ${x.toLocaleString('ko-KR')}원 상계`, r.id,
+    )
+    left -= x
+    total += x
+  }
+  if (total) run('UPDATE statements SET net=?,lines=? WHERE id=?', left, JSON.stringify(lines), payout.id)
+  return total
+}
 const dueText = (t: string) => new Date(new Date(t.replace(' ', 'T') + 'Z').getTime() + 9 * 3600000).toISOString().slice(0, 16).replace('T', ' ')
 /** 기한이 지난 입금 요청을 최고 관리자에게 한 번 알립니다. */
 function overdueRepay() {
@@ -226,7 +254,10 @@ export function taxData(u: Row) {
   const confirmed = rows(
     `SELECT s.*,u.name,u.role FROM statements s JOIN users u ON u.id=s.uid WHERE ${admin ? '1' : 's.uid=?'} ORDER BY s.month DESC,s.id DESC`,
     ...(admin ? [] : [u.id]),
-  ).map(parseStatement)
+  )
+    .map(parseStatement)
+    // 지급 완료 때 상계될 기한 지난 환수 금액을 미리 보여 줍니다.
+    .map((s) => (s.direction === '지급' && s.status === '확정' ? { ...s, pendingOffset: overdueRepays(s.uid).reduce((a, r) => a + Number(r.net), 0) } : s))
   const months = [...new Set([kstMonth(), kstMonth(-1), kstMonth(-2), ...confirmed.map((s) => s.month as string)])].sort().reverse()
   // 확정 전 금액도 미리 보여 줍니다.
   const drafts = months
@@ -357,6 +388,7 @@ export function taxChange(u: Row, action: string, b: Row): Row | undefined {
       const s = one('SELECT * FROM statements WHERE id=?', id.parse(b.id))
       check(s)
       valid(['확정', '입금 요청'].includes(s.status) && !s.invoice, '지급·입금이 끝났거나 세금계산서를 발행한 명세서는 되돌릴 수 없습니다.')
+      valid(!(JSON.parse(s.lines || '[]') as Row[]).some((l) => l.offset), '정산금에서 일부 상계한 환수 요청은 되돌릴 수 없습니다. 남은 금액은 입금 확인으로 정리해 주세요.')
       // 되돌리면 이 명세서로 넘긴 조정·차감도 함께 풀리고, 다음 확정 때 다시 계산됩니다.
       run('DELETE FROM statements WHERE id=?', s.id)
       return { ok: true }
@@ -368,11 +400,14 @@ export function taxChange(u: Row, action: string, b: Row): Row | undefined {
       valid(s.direction === '지급' && s.status === '확정', '확정된 지급 명세서만 지급 완료로 바꿀 수 있습니다.')
       // 지급 직전에 확정 뒤 생긴 환불·반품을 먼저 뺍니다.
       const deducted = deductCarry(s.uid)
+      // 기한 지난 환수 입금 요청이 있으면 이번 지급액에서 먼저 뺍니다.
+      const offset = offsetRepay(one('SELECT * FROM statements WHERE id=?', s.id)!)
       const after = one('SELECT gross,net FROM statements WHERE id=?', s.id)!
       run("UPDATE statements SET status='지급 완료',paid=CURRENT_TIMESTAMP,memo=? WHERE id=?", text(200).parse(b.memo), s.id)
       const cut = s.gross - after.gross
-      notify(s.uid, 'paid', { 월: s.month, 금액: Number(after.net).toLocaleString('ko-KR') + '원' + (cut > 0 ? `(확정 뒤 환불·반품 ${cut.toLocaleString('ko-KR')}원 차감)` : '') })
-      return { ok: true, deducted }
+      const notes = [cut > 0 ? `확정 뒤 환불·반품 ${cut.toLocaleString('ko-KR')}원 차감` : '', offset ? `기한 지난 환수 금액 ${offset.toLocaleString('ko-KR')}원 상계` : ''].filter(Boolean)
+      notify(s.uid, 'paid', { 월: s.month, 금액: Number(after.net).toLocaleString('ko-KR') + '원' + (notes.length ? `(${notes.join(', ')})` : '') })
+      return { ok: true, deducted, offset }
     }
     case 'statementDeposit': {
       // 입금 요청을 받은 사람(또는 관리자 대신)이 입금 후 입금자명을 남깁니다.
