@@ -170,6 +170,24 @@ export const phoneLayouts = [
   [2, 64, 4, 22, 30, 38, 46, 54, 62, 70, 84],
   [1, 63, 10, 21, 30, 38, 47, 55, 63, 71, 84],
 ]
+// Widths left and right of each portrait crop in the 1672 × 941 originals (themes 1–15).
+export const streetMargins = [
+  [409, 408],
+  [395, 395],
+  [455, 465],
+  [418, 418],
+  [432, 441],
+  [451, 450],
+  [437, 436],
+  [483, 483],
+  [483, 483],
+  [488, 487],
+  [478, 479],
+  [488, 487],
+  [464, 465],
+  [446, 446],
+  [464, 465],
+]
 export const panorama = (theme: number) => panoramas[theme - 16]
 
 // Both the main illustration and the floor guide use the same measured wall positions.

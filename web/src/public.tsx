@@ -37,7 +37,8 @@ import {
 } from './subpages'
 import { Inside } from './spaces'
 import { Live, type OpenPanel } from './Player'
-import { panorama, phoneLayouts, walls } from './panoramas'
+import { panorama, phoneLayouts, streetMargins, walls } from './panoramas'
+import { StreetArt } from './StreetArt'
 import { pageHref, pages, studioStyle } from './studio'
 export { Live }
 type Props = { d: PublicData; open: OpenPanel }
@@ -310,48 +311,47 @@ function Actions({ open }: { open: Props['open'] }) {
     </div>
   )
 }
-function Facade({ src, name }: { src: string; name: string }) {
-  return (
-    <div className="facade">
-      <div className="scenery west">
-        <img src={src} alt="" />
-      </div>
-      <div className="scenery east">
-        <img src={src} alt="" />
-      </div>
-      <div className="sky">
-        <img src={src} alt="" />
-      </div>
-      <img
-        className="land"
-        src={src}
-        alt={name}
-        onLoad={({ currentTarget: img }) => {
-          if (img.naturalHeight)
-            img
-              .closest<HTMLElement>('.scene')
-              ?.style.setProperty('--art-aspect', String(img.naturalWidth / img.naturalHeight))
-        }}
-      />
-    </div>
-  )
-}
-const portraitScreen = '(max-width:760px), (max-width:1100px) and (aspect-ratio < 11/10)'
-export function Tower({ d, open }: Props) {
-  const [focus, hover] = useState(-1)
-  const [narrow, resize] = useState(() => matchMedia(portraitScreen).matches)
+function useScreen(query: string) {
+  const [matches, setMatches] = useState(() => matchMedia(query).matches)
   useEffect(() => {
-    const media = matchMedia(portraitScreen)
-    const change = () => resize(media.matches)
+    const media = matchMedia(query)
+    const change = () => setMatches(media.matches)
+    change()
     media.addEventListener('change', change)
     return () => media.removeEventListener('change', change)
-  }, [])
+  }, [query])
+  return matches
+}
+
+export function Tower({ d, open }: Props) {
+  const [focus, hover] = useState(-1)
+  const narrow = useScreen('(max-width:760px), (max-width:1100px) and (aspect-ratio < 11/10)')
+  const landscape = useScreen('(min-width:540px) and (min-aspect-ratio:9/10)')
   const c = d.config,
     t = c.theme,
     art = panorama(t),
     [left, right] = walls(t),
-    [phoneLeft, phoneRight, ...mobileLevels] = phoneLayouts[t - 16] || [0, 100],
-    pos = narrow && art ? mobileLevels : c.positions[t - 1] || art.levels
+    wide = narrow && landscape && !c.mobile,
+    [phoneLeft, phoneRight, ...mobileLevels] = wide ? [left, right] : phoneLayouts[t - 16] || [0, 100],
+    pos = narrow && !wide && art ? mobileLevels : c.positions[t - 1] || art.levels,
+    building = '/img/t' + t + '.webp',
+    // These two eight-storey cutaways have an extra or missing row in the
+    // scenery. Use their original streets up to the columns on either side.
+    column = t === 10 ? { pc: '31.2%', phone: '4.6%' } : t === 14 ? { pc: '28.4%', phone: '3%' } : null,
+    street = column ? '/img/t' + t + '-street.webp' : building,
+    portrait = c.mobile || '/img/t' + t + '-m.webp',
+    margins = streetMargins[t - 1],
+    name = themes[t - 1][0],
+    // Keep projecting eaves, lamps and planters with the fixed facade.
+    trim = art ? 0.016 : 0.026
+  const rooms = column && (wide || !c.building) && (
+    <img
+      className={wide ? 'portrait' : 'land'}
+      src={building}
+      alt=""
+      style={{ clipPath: 'inset(0 ' + column.pc + ')' }}
+    />
+  )
   return (
     <main
       className={'tower ' + (art ? 'panorama' : t > 12 ? 'animated' : '')}
@@ -364,22 +364,47 @@ export function Tower({ d, open }: Props) {
         } as CSSProperties
       }
     >
-      <div className="scene" key={t}>
-        {narrow ? (
-          <div
-            className={c.mobile ? 'mobileBack custom' : 'mobileBack'}
-            aria-hidden
-            style={{ '--street': 'url("/img/t' + t + '.webp")' } as CSSProperties}
-          />
+      <div className={wide ? 'scene wideStreet' : 'scene'} key={t}>
+        {!narrow ? (
+          <div className="facade">
+            <div className="sky">
+              <img src={c.building || street} alt="" />
+            </div>
+            <StreetArt
+              src={c.building || street}
+              name={name}
+              left={left / 100 - trim}
+              right={right / 100 + trim}
+            />
+            {rooms}
+          </div>
+        ) : wide ? (
+          <>
+            <img className="portrait" src={street} alt={name} />
+            {rooms}
+          </>
+        ) : art && !c.mobile ? (
+          <StreetArt portrait src={portrait} name={name} left={0} right={0.68} />
         ) : (
-          <Facade src={c.building || '/img/t' + t + '.webp'} name={themes[t - 1][0]} />
-        )}
-        {narrow && (
-          <img
-            className="portrait"
-            src={c.mobile || '/img/t' + t + '-m.webp'}
-            alt={themes[t - 1][0]}
-          />
+          <>
+            <div
+              className={c.mobile ? 'mobileBack custom' : 'mobileBack'}
+              aria-hidden
+              style={
+                {
+                  '--street': 'url("' + (c.mobile || street) + '")',
+                  '--crop-left': margins?.[0],
+                  '--crop-right': margins?.[1],
+                } as CSSProperties
+              }
+            />
+            <img
+              className="portrait"
+              src={portrait}
+              alt={name}
+              style={column && !c.mobile ? { clipPath: 'inset(0 ' + column.phone + ')' } : undefined}
+            />
+          </>
         )}
         <div className="glints" aria-hidden>
           {Array.from({ length: 15 }, (_, i) => (

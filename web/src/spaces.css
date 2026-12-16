@@ -1,5 +1,11 @@
-/* One coordinate system for the original illustration, clickable rooms and menu.
-   The two scenery layers extend the edges without resizing the building. */
+.streetEdges {
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  height: var(--art-height);
+  pointer-events: none;
+}
+/* One coordinate system for the original illustration, clickable rooms and menu. */
 @media (min-width: 761px) and ((min-aspect-ratio: 11/10) or (min-width:1101px)) {
   .scene {
     --art-aspect: calc(1672 / 941);
@@ -10,52 +16,10 @@
   .panorama .scene {
     --art-aspect: calc(2098/749);
   }
-  .facade,
-  .scenery {
+  .facade {
     position: absolute;
     inset: 0;
     overflow: hidden;
-  }
-  /* On ultrawide displays reflect just the outer shops from each image edge. */
-  .facade {
-    --west: calc((100cqw - var(--art-width)) / 2 + var(--wall-offset) * var(--art-width));
-    --east: calc((100cqw - var(--art-width)) / 2 - var(--wall-offset) * var(--art-width));
-    --fade: min(2px, max(0px, var(--east), var(--west)));
-  }
-  .scenery {
-    inset: 0 auto 0 0;
-    width: max(0px, calc(var(--west) + var(--fade)));
-    transform: scaleX(-1);
-  }
-  .scenery.east {
-    inset: 0 0 0 auto;
-    width: max(0px, calc(var(--east) + var(--fade)));
-  }
-  .scenery img {
-    max-width: none;
-    position: absolute;
-    width: max(var(--art-width), 430%);
-    height: 100%;
-    object-fit: cover;
-    object-position: left center;
-  }
-  .east img {
-    right: 0;
-    object-position: right center;
-  }
-  .scenery::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    backdrop-filter: blur(clamp(12px, 1cqw, 46px));
-    mask-image: linear-gradient(
-      to right,
-      transparent calc(var(--art-width) * 0.06),
-      black calc(var(--art-width) * 0.12)
-    );
-  }
-  .scenery.east::after {
-    transform: scaleX(-1);
   }
   /* Continue the sky when the viewport is too tall for the full facade. */
   .facade .sky {
@@ -86,17 +50,7 @@
     max-width: none;
     width: var(--art-width);
     object-fit: contain;
-    --blend: var(--fade);
-    mask-image:
-      linear-gradient(
-        90deg,
-        transparent,
-        black var(--blend),
-        black calc(100% - var(--blend)),
-        transparent
-      ),
-      linear-gradient(transparent, black min(4%, calc(100cqh - var(--art-height))));
-    mask-composite: intersect;
+    mask-image: linear-gradient(transparent, black min(4%, calc(100cqh - var(--art-height))));
   }
   .tower .storeys {
     width: var(--front);

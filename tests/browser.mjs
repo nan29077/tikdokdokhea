@@ -142,6 +142,48 @@ try {
   await page.keyboard.press('Escape')
   await locator('.dropdown').waitFor({ state: 'hidden' })
   assert.equal(await button('메뉴').getAttribute('aria-expanded'), 'false')
+  // 브라우저 도구 막대 때문에 세로 공간이 줄어도 왼쪽 하늘과 옥상은 같은 그림이어야 한다.
+  await page.setViewportSize({ width: 393, height: 667 })
+  await goto('/v2?theme=21', '.portrait')
+  for (const [width, height] of [[393, 667], [390, 844], [768, 1024]]) {
+    await page.setViewportSize({ width, height })
+    await locator('.portrait').evaluate((img) => img.decode())
+    await page.waitForFunction(() => {
+      const frame = document.querySelector('.scene').getBoundingClientRect()
+      const image = document.querySelector('.portrait').getBoundingClientRect()
+      const edges = document.querySelector('.streetEdges')
+      return (
+        image.left === frame.left && image.top <= frame.top && image.bottom >= frame.bottom &&
+        (image.right >= frame.right || edges.width >= frame.width)
+      )
+    })
+  }
+  await page.setViewportSize({ width: 740, height: 580 })
+  await locator('.portrait[src="/img/t21.webp"]').waitFor()
+  await widthCheck()
+  // 울트라와이드에서는 좌우 끝만 채우고 중앙 건물은 원본 비율로 유지한다.
+  await page.setViewportSize({ width: 3840, height: 1080 })
+  await locator('.land').evaluate((img) => img.decode())
+  await page.waitForFunction(() => document.querySelector('.streetEdges')?.width === innerWidth)
+  assert.ok(await locator('.land').evaluate((img) =>
+    Math.abs(img.clientWidth / img.clientHeight - img.naturalWidth / img.naturalHeight) < 0.002,
+  ))
+  assert.deepEqual(
+    await locator('.streetEdges').evaluate((canvas) => {
+      const ctx = canvas.getContext('2d')
+      return [0, canvas.width / 2, canvas.width - 1].map(
+        (x) => ctx.getImageData(x, canvas.height / 2, 1, 1).data[3] > 0,
+      )
+    }),
+    [true, false, true],
+  )
+  for (const theme of [10, 14]) {
+    await goto('/v2?theme=' + theme, '.land')
+    await locator('.land[src="/img/t' + theme + '-street.webp"]').evaluate((img) => img.decode())
+    const rooms = locator('.land[src="/img/t' + theme + '.webp"]')
+    assert.notEqual(await rooms.evaluate((img) => getComputedStyle(img).clipPath), 'none')
+    assert.equal(await page.locator('.floorCard').count(), 8)
+  }
   for (const mobile of [false, true]) {
     await page.setViewportSize(mobile ? { width: 360, height: 800 } : { width: 1440, height: 900 })
     await goto('/', '.slides')
@@ -739,7 +781,7 @@ try {
     await preview.waitForURL('**/preview?device=mobile')
     const portrait = preview.locator('.portrait[src="/img/t19-m.webp"]')
     await portrait.evaluate((img) => img.decode())
-    assert.equal(await preview.locator('.mobileBack').evaluate((el) => getComputedStyle(el).filter), 'none')
+    assert.equal(await preview.locator('.streetEdges').evaluate((el) => getComputedStyle(el).filter), 'none')
     assert.ok(await portrait.evaluate((img) => img.offsetHeight >= img.parentElement.clientHeight))
     assert.equal(await preview.evaluate(() => sessionStorage.getItem('site-preview')), null)
     await phone.context().close()

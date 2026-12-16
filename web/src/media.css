@@ -363,17 +363,30 @@
   }
   .scene {
     --mobile-width: min(82cqw, calc(100cqh * 380 / 941));
-    --mobile-height: calc(var(--mobile-width) * 941 / 380);
+    --mobile-height: 100cqh;
     --mobile-left: max(0px, calc((100cqw - var(--mobile-width) - min(38cqw, 192px)) / 2));
-    --mobile-top: calc(100cqh - var(--mobile-height));
+    --mobile-top: 0px;
     --wall-x: calc(var(--mobile-left) + var(--phone-left) * var(--mobile-width));
   }
   .panorama .scene {
     --mobile-height: clamp(100cqh, 228cqw, 110cqh);
-    --mobile-width: calc(var(--mobile-height) / 2);
-    /* Keep the finished street on the right. Extend only past the outer wall. */
-    --mobile-left: clamp(0px, calc(100cqw - var(--mobile-width)), calc(56cqw - var(--mobile-width) * 0.32));
+    --mobile-width: clamp(calc(var(--mobile-height) / 2), 100cqw, 62.5cqh);
+    --mobile-left: 0px;
     --mobile-top: max(-2.2cqh, calc((100cqh - var(--mobile-height)) / 2));
+  }
+  /* Landscape phones use one continuous wide illustration and its own floor coordinates. */
+  .tower .wideStreet {
+    --mobile-height: 100cqh;
+    --mobile-top: 0px;
+    --mobile-width: min(calc(65cqw / var(--wall-fraction)), calc(100cqh * var(--art-aspect)));
+    --mobile-left: max(
+      calc(100cqw - var(--mobile-width)),
+      calc((100cqw - min(30cqw, 192px) - var(--mobile-width)) / 2 + var(--wall-offset) * var(--mobile-width))
+    );
+    --art-aspect: calc(1672 / 941);
+  }
+  .panorama .wideStreet {
+    --art-aspect: calc(2098 / 749);
   }
   .tower .storeys,
   .tower .portrait {
@@ -389,39 +402,44 @@
     left: var(--wall-x);
     width: calc(var(--mobile-width) * (var(--phone-right) - var(--phone-left)));
   }
-  /* Keep the original scenery sharp and at its natural aspect ratio. */
+  .tower .portrait {
+    display: block;
+    object-fit: fill;
+  }
   .mobileBack {
     position: absolute;
     inset: 0;
-    overflow: hidden;
-    background: var(--street) right bottom / auto 100% no-repeat;
+    background: var(--street) center / cover no-repeat;
   }
-  .mobileBack::before {
+  .mobileBack.custom + .portrait {
+    object-fit: contain;
+  }
+  /* Continue from the exact crop on either side of the first 15 buildings. */
+  .tower:not(.panorama) .mobileBack:not(.custom) {
+    --scale: max(
+      calc(100cqh / 941),
+      calc((100cqw - var(--mobile-left) - var(--mobile-width)) / var(--crop-right))
+    );
+    background-size: calc(1672 * var(--scale)) 100%;
+    background-position: calc(
+      var(--mobile-left) + var(--mobile-width) - (1672 - var(--crop-right)) * var(--scale)
+    ) 0;
+  }
+  .tower:not(.panorama) .mobileBack:not(.custom)::before {
     content: '';
     position: absolute;
     inset: 0 auto 0 0;
     width: calc(var(--mobile-left) + var(--mobile-width) / 2);
-    background: var(--street) left bottom / auto 100% no-repeat;
+    background: inherit;
+    background-position: calc(var(--mobile-left) - var(--crop-left) * var(--scale)) 0;
   }
-  .panorama .mobileBack::before {
-    background-position: calc(var(--mobile-left) - 72cqh) bottom;
-  }
-  /* A portrait already covers the entire scene on long phones. */
-  @container (max-aspect-ratio: 11/20) {
-    .panorama .mobileBack:not(.custom) {
-      display: none;
-    }
-  }
-  .tower .portrait {
-    display: block;
-    object-fit: contain;
-  }
-  .tower:not(.panorama) .portrait {
-    mask-image: linear-gradient(transparent, black min(2%, var(--mobile-top)));
+  .panorama .streetEdges {
+    top: var(--mobile-top);
+    height: var(--mobile-height);
   }
   .floorCard {
     width: min(31.5cqw, 185px);
-    left: min(calc(100% - 7px), calc(97.1cqw - min(31.5cqw, 185px) - var(--wall-x)));
+    left: min(calc(100% + 8px), calc(97.1cqw - min(31.5cqw, 185px) - var(--wall-x)));
     gap: 3px;
     padding: 0 5px;
     border-radius: 11px;
@@ -431,7 +449,7 @@
     line-height: 1.22;
   }
   .tower .floorCard {
-    --nudge: max(0, calc((var(--mid) - 0.48) / 0.36));
+    --nudge: max(0, calc((var(--mid) - 0.45) / 0.45));
     margin-top: calc(
       -2 * var(--nudge) * max(0px, 119px + var(--mobile-top) + 0.84 * var(--mobile-height) - 100cqh)
     );
