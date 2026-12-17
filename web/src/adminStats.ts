@@ -99,6 +99,13 @@ export function adminTasks(data: Row, showroom: number): WorkItem[] {
       label: '샘플 승인·발송',
       count: campaigns.filter((x) => x.accepted && x.stage !== '종료' && ['신청', '승인'].includes(x.sample)).length,
     },
+    { key: 'live', label: '방송일 지난 편성 정리(종료·노쇼)', count: lives.filter((x) => x.overdue).length },
+    { key: 'billing', label: '카드 결제 상태 확인', count: charges.filter((x) => x.status === '카드 처리 중').length },
+    {
+      key: 'billing',
+      label: '노쇼 방송 카드 환불',
+      count: charges.filter((x) => x.liveStatus === '노쇼' && x.status === '결제 완료' && x.payment_key && !x.cancelled_at).length,
+    },
     {
       key: 'live',
       label: '미공개 편성·숏폼',

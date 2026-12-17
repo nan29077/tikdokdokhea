@@ -6,7 +6,7 @@ import { campaignStatus, partnerChange, partnerData, sampleSteps } from './partn
 import { capChange, capData, stampItem } from './cap.ts'
 import { growthChange, growthData, publicRanking } from './growth.ts'
 import { matchData, matchChange } from './matches.ts'
-import { billingChange, billingData, liveCharge, pricingOf } from './billing.ts'
+import { ACTIVE, billingChange, billingData, fixedLive, liveCharge, pricingOf } from './billing.ts'
 import { feeChange, feeData } from './fees.ts'
 import { normalizeHandle } from './tiktok.ts'
 import { campaignNotice, notify, noticeChange, noticeData } from './notify.ts'
@@ -86,7 +86,7 @@ export function publicLives() {
    FROM lives l JOIN campaigns c ON l.campaign=c.id JOIN users u ON c.creator=u.id
    LEFT JOIN live_streams s ON s.live=l.id AND l.status='방송 중'
    LEFT JOIN products p ON p.id=c.product AND p.visible=1 AND p.status='승인'
-   WHERE l.visible=1 AND u.role='creator' ORDER BY CASE l.status WHEN '방송 중' THEN 0 WHEN '방송 예정' THEN 1 WHEN '하이라이트' THEN 2 ELSE 3 END,
+   WHERE l.visible=1 AND u.role='creator' AND l.status<>'노쇼' ORDER BY CASE l.status WHEN '방송 중' THEN 0 WHEN '방송 예정' THEN 1 WHEN '하이라이트' THEN 2 ELSE 3 END,
    l.priority, CASE WHEN l.status='방송 예정' THEN replace(l.at,'T',' ') END, l.at DESC,l.id DESC`).map(
     (row): Row => {
       if (row.stream && !permittedStream(row.stream)) row.stream = null
@@ -205,7 +205,9 @@ export function dashboard(u: Row) {
     lives: rows(
       'SELECT l.*,' + (brand ? "CASE WHEN c.tap IS NULL THEN u.name ELSE 'TAP 참여 셀러' END" : 'u.name') +
         ' person,c.pricing,c.fixed_fee,c.live_limit,(SELECT stream FROM live_streams WHERE live=l.id) stream' +
-        ",(SELECT status FROM charges WHERE live=l.id ORDER BY id DESC LIMIT 1) chargeStatus" +
+        ",(SELECT CASE WHEN cancelled_at IS NOT NULL AND status NOT IN ('취소','환불 대기','환불 완료','부분 환불') THEN '취소(환불 없음)' ELSE status END FROM charges WHERE live=l.id ORDER BY id DESC LIMIT 1) chargeStatus" +
+        // 방송일이 지났는데 종료·노쇼 처리가 안 된 편성(방송 예정은 3시간, 방송 중은 12시간 여유)
+        ",CASE WHEN (l.status='방송 예정' AND replace(l.at,'T',' ')<datetime('now','+6 hours')) OR (l.status='방송 중' AND replace(l.at,'T',' ')<datetime('now','-3 hours')) THEN 1 ELSE 0 END overdue" +
         joins +
         'JOIN lives l ON l.campaign=c.id WHERE ' +
         where +
@@ -597,6 +599,12 @@ export function change(u: Row, action: string, b: Row) {
         valid(live.visible && c.accepted, '관리자가 공개한 제휴 방송을 선택해 주세요.')
         valid(campaignStatus(c) === '진행', '진행 중인 제휴만 방송을 시작할 수 있습니다.')
         valid(['방송 예정', '방송 중'].includes(live.status), '예정된 방송을 선택해 주세요.')
+        // 고정비 방송은 브랜드 승인과 살아 있는 청구가 있어야 시작할 수 있습니다(청구 없이 방송되는 일 방지).
+        if (fixedLive(c))
+          valid(
+            live.brand_ok === 1 && one(`SELECT 1 FROM charges WHERE live=? AND ${ACTIVE}`, live.id),
+            '브랜드가 승인하고 고정비가 청구된 방송만 시작할 수 있습니다. 라이브·숏폼에서 승인 상태를 확인해 주세요.',
+          )
         const source = one('SELECT stream FROM live_streams WHERE live=?', live.id)
         const link = b.link ? liveURL(b.link) : ''
         valid(
@@ -677,25 +685,28 @@ export function change(u: Row, action: string, b: Row) {
         demo || b.test ? 1 : 0,
       ]
       let liveId: number
-      // 고정비 제휴는 브랜드가 일정을 승인해야 청구됩니다. 관리자가 직접 편성한 방송은 승인된 것으로 봅니다.
-      const fixed = c.pricing && c.pricing !== '커미션형' && c.fixed_fee && l.status !== '하이라이트'
-      if (fixed && admin && c.live_limit != null)
-        valid(
-          one("SELECT count(*) n FROM lives WHERE campaign=? AND brand_ok=1 AND status<>'하이라이트' AND id<>?", c.id, b.id ? key() : 0)!.n < c.live_limit,
-          `이 제휴의 방송 횟수 상한(${c.live_limit}회)을 모두 사용했습니다.`,
-        )
+      // 고정비 제휴는 관리자가 편성한 방송도 브랜드(또는 관리자의 승인 처리)가 일정을 승인해야 청구됩니다(사용자 결정 2026-12-17).
+      const fixed = fixedLive(c, l.status)
       let pending = false
       if (b.id) {
         liveId = key()
         const original = one('SELECT campaign,visible,status,at,brand_ok FROM lives WHERE id=?', key())
         check(original && (admin || !original.visible))
         broadcastCampaign(original.campaign)
-        if (!admin && (original.campaign !== c.id || original.at !== l.at)) {
+        if (admin && original.campaign !== c.id) {
+          // 관리자가 다른 제휴로 옮기면 새 제휴의 브랜드 승인을 다시 받습니다.
+          run('UPDATE lives SET brand_ok=0 WHERE id=?', liveId)
+          pending = !!fixed
+        } else if (!admin && (original.campaign !== c.id || original.at !== l.at)) {
           // 청구된 방송의 일정은 크리에이터가 바꿀 수 없습니다(환불 규칙이 방송일 기준). 청구 전이면 다시 승인을 받습니다.
           valid(
             !one("SELECT 1 FROM charges WHERE live=? AND status NOT IN ('취소','환불 완료')", liveId),
             '고정비가 청구된 방송은 일정·제휴를 바꿀 수 없습니다. 브랜드나 관리자에게 변경을 요청해 주세요.',
           )
+          run('UPDATE lives SET brand_ok=0 WHERE id=?', liveId)
+          pending = !!fixed
+        } else if (admin && original.brand_ok === -1 && original.at !== l.at) {
+          // 관리자가 반려·청구 취소된 일정을 새 날짜로 고치면 브랜드 승인을 다시 요청합니다.
           run('UPDATE lives SET brand_ok=0 WHERE id=?', liveId)
           pending = !!fixed
         } else if (!admin && original.brand_ok === -1) {
@@ -721,9 +732,15 @@ export function change(u: Row, action: string, b: Row) {
         liveId = run(
           'INSERT INTO lives(campaign,title,at,status,image,link,post,visible,priority,test,brand_ok) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
           ...fields,
-          admin ? 1 : 0,
+          admin && !fixed ? 1 : 0,
         )
-        pending = !admin && !!fixed
+        pending = !!fixed
+      }
+      if (fixed) {
+        // 승인되지 않았거나 청구가 취소된 고정비 방송은 공개·방송 중으로 둘 수 없습니다.
+        const now = one('SELECT brand_ok FROM lives WHERE id=?', liveId)!
+        valid(!(admin && b.visible) || now.brand_ok === 1, '브랜드가 일정을 승인한 뒤 공개할 수 있습니다. 승인 전에는 비공개로 저장해 주세요.')
+        valid(l.status !== '방송 중' || now.brand_ok === 1, '브랜드가 승인하고 고정비가 청구된 방송만 방송 중으로 바꿀 수 있습니다.')
       }
       if (pending) {
         const info = one('SELECT p.brand,p.name,u.name person,c.tap FROM campaigns c JOIN products p ON p.id=c.product JOIN users u ON u.id=c.creator WHERE c.id=?', c.id)

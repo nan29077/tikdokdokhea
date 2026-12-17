@@ -36,6 +36,16 @@ CREATE TABLE IF NOT EXISTS agency_payouts(id INTEGER PRIMARY KEY,agency INTEGER 
 CREATE TABLE IF NOT EXISTS cap_settlements(id INTEGER PRIMARY KEY,agency INTEGER REFERENCES users,creator INTEGER REFERENCES users,order_ext TEXT,month TEXT,base INTEGER,amount INTEGER,created TEXT DEFAULT CURRENT_TIMESTAMP,UNIQUE(creator,order_ext));
 CREATE TABLE IF NOT EXISTS creator_leads(id INTEGER PRIMARY KEY,owner INTEGER REFERENCES users,handle TEXT,name TEXT DEFAULT '',contact TEXT DEFAULT '',followers INTEGER,category TEXT DEFAULT '',stage TEXT DEFAULT '후보',memo TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP,updated TEXT DEFAULT CURRENT_TIMESTAMP,UNIQUE(owner,handle));
 CREATE TABLE IF NOT EXISTS violations(id INTEGER PRIMARY KEY,creator INTEGER REFERENCES users,agency INTEGER REFERENCES users,at TEXT,kind TEXT,detail TEXT,action TEXT DEFAULT '',retrain INTEGER DEFAULT 0,status TEXT DEFAULT '처리 중',by INTEGER REFERENCES users,created TEXT DEFAULT CURRENT_TIMESTAMP);`)
+  // 소속 이력: 주문일 기준으로 그때 소속사의 관리 수수료를 붙이기 위해 users.agency 변경을 기록합니다(트리거).
+  // 기록이 생기기 전부터 소속이던 셀러는 처음부터 그 소속이었던 것으로 봅니다.
+  db.exec(`CREATE TABLE IF NOT EXISTS agency_members(id INTEGER PRIMARY KEY,creator INTEGER,agency INTEGER,joined TEXT,left_at TEXT);
+CREATE INDEX IF NOT EXISTS agency_members_creator ON agency_members(creator,joined);
+CREATE TRIGGER IF NOT EXISTS agency_members_change AFTER UPDATE OF agency ON users WHEN coalesce(old.agency,0)<>coalesce(new.agency,0) BEGIN
+  UPDATE agency_members SET left_at=CURRENT_TIMESTAMP WHERE creator=new.id AND left_at IS NULL;
+  INSERT INTO agency_members(creator,agency,joined) SELECT new.id,new.agency,CURRENT_TIMESTAMP WHERE new.agency IS NOT NULL;
+END;`)
+  run(`INSERT INTO agency_members(creator,agency,joined) SELECT id,agency,'0000-01-01 00:00:00' FROM users u WHERE agency IS NOT NULL
+       AND NOT EXISTS(SELECT 1 FROM agency_members m WHERE m.creator=u.id AND m.left_at IS NULL)`)
   // 소속 해제: 크리에이터 신청 → 최고 관리자 승인. 최고 관리자는 바로 해제할 수도 있습니다.
   db.exec(`CREATE TABLE IF NOT EXISTS agency_leaves(id INTEGER PRIMARY KEY,creator INTEGER REFERENCES users,agency INTEGER REFERENCES users,reason TEXT DEFAULT '',status TEXT DEFAULT '해제 신청',reply TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP,decided TEXT,by INTEGER REFERENCES users)`)
   // 판매 항목마다 콘텐츠 유형과 그때의 소속 계약·관리 수수료율을 남깁니다. 나중에 수수료율을 바꿔도 지난 주문은 그대로입니다.
@@ -95,14 +105,21 @@ export function linkFor(creator: number, day = today()) {
   )
 }
 /** 판매 항목에 소속 계약과 관리 수수료율을 기록합니다(주문 등록·CSV 반영 시). */
+/** 그 시각(UTC 저장 형식)에 셀러가 소속돼 있던 에이전시 */
+export function memberAt(creator: number, at?: string | null) {
+  if (!at) return one('SELECT agency FROM users WHERE id=?', creator)?.agency ?? null
+  return (
+    one('SELECT agency FROM agency_members WHERE creator=? AND joined<=? AND (left_at IS NULL OR left_at>?) ORDER BY joined DESC,id DESC LIMIT 1', creator, at, at)?.agency ?? null
+  )
+}
 export function stampItem(item: number, channel = '') {
   // 계약 시작·종료일은 한국 날짜이고 주문 등록 시각은 UTC로 저장된다.
-  const i = one("SELECT i.id,c.creator,p.brand,date(o.created,'+9 hours') orderDay FROM items i JOIN campaigns c ON c.id=i.campaign JOIN products p ON p.id=c.product JOIN orders o ON o.id=i.oid WHERE i.id=?", item)
+  const i = one("SELECT i.id,c.creator,p.brand,date(o.created,'+9 hours') orderDay,o.created orderAt FROM items i JOIN campaigns c ON c.id=i.campaign JOIN products p ON p.id=c.product JOIN orders o ON o.id=i.oid WHERE i.id=?", item)
   if (!i) return
   const ch = (channels as readonly string[]).includes(channel) ? channel : ''
   const l = linkFor(i.creator, i.orderDay || today())
-  // 소속 계약이 있으면 계약 비율, 없고 소속 에이전시만 있으면 수수료 관리의 관리 수수료를 씁니다.
-  const member = l ? null : (one('SELECT agency FROM users WHERE id=?', i.creator)?.agency ?? null)
+  // 소속 계약이 있으면 계약 비율, 없으면 주문 당시 소속 에이전시(소속 이력)의 관리 수수료를 씁니다.
+  const member = l ? null : memberAt(i.creator, i.orderAt)
   const rate = l
     ? ch === 'LIVE' && l.live_fee != null ? l.live_fee : l.fee
     : member ? feeOf(ch === 'LIVE' ? 'mgmt_live_fee' : 'mgmt_fee', { creator: i.creator, agency: member }) : null

@@ -135,6 +135,7 @@ test('정산 명세서: 고정비 결제분을 확정하면 금액이 고정되�
   const c = one('SELECT id FROM campaigns WHERE product=? AND creator=5', p)!.id
   act(yunseul, 'accept', { campaign: c })
   act(admin, 'live', { campaign: c, title: '세금 방송', at: addDays(today(), 5) + 'T20:00', status: '방송 예정', image: '/img/hero-m.webp', priority: 1 })
+  act(brand, 'liveApprove', { id: one("SELECT id FROM lives WHERE title='세금 방송'")!.id })
   const g = one('SELECT * FROM charges WHERE campaign=?', c)!
   act(brand, 'chargeTransfer', { id: g.id, depositor: '로지랩' })
   act(admin, 'chargeConfirm', { id: g.id })

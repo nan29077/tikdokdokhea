@@ -113,7 +113,9 @@ test('소속 계약이 기간 만료되면 소속도 자동 해제된다', () =>
 test('고정비 청구가 걸린 방송: 결제 전이면 함께 지우고, 결제됐으면 안내 후 막는다', () => {
   const plan = (title: string) => {
     act(admin, 'live', { campaign: 2, title, at: addDays(today(), 3) + 'T20:00', status: '방송 예정', image: '', link: '', post: '', priority: 1 })
-    return one('SELECT id FROM lives WHERE title=?', title)!.id as number
+    const id = one('SELECT id FROM lives WHERE title=?', title)!.id as number
+    act(admin, 'liveApprove', { id })
+    return id
   }
   run("UPDATE campaigns SET pricing='고정비형',fixed_fee=100000 WHERE id=2")
   const a = plan('삭제 시험 A')
@@ -135,24 +137,34 @@ test('승인된 크리에이터 신청서의 틱톡 아이디가 TikTok 연동 �
 })
 
 test('방송 변경은 결제 대기 청구만 옮기고 취소된 청구를 되살리지 않는다', () => {
-  const plan = { campaign: 2, title: '편성 변경', at: today() + 'T20:00', status: '방송 예정', priority: 1, image: '' }
+  const plan = { campaign: 2, title: '편성 변경', at: addDays(today(), 1) + 'T20:00', status: '방송 예정', priority: 1, image: '' }
   run("UPDATE campaigns SET pricing='고정비형',fixed_fee=100000 WHERE id=2")
   act(admin, 'live', plan)
   const id = one('SELECT id FROM lives WHERE title=?', plan.title)!.id
+  const approve = () => act(admin, 'liveApprove', { id })
+  approve()
   const charge = () => one('SELECT * FROM charges WHERE live=? ORDER BY id DESC', id)
   assert.equal(charge()?.campaign, 2)
   act(admin, 'live', { ...plan, id, campaign: 1 })
   assert.equal(charge(), undefined)
+  // 다른 제휴로 옮겼다 돌아오면 다시 브랜드 승인을 받아야 청구된다
   act(admin, 'live', { ...plan, id })
+  assert.equal(charge(), undefined)
+  approve()
   const first = charge()!
   // 당일 방송은 브랜드가 결제 전에 취소할 수 없고(취소 수수료 구간), 관리자는 취소할 수 있다.
   assert.throws(() => act(brand, 'chargeCancel', { id: first.id, reason: '브랜드 취소' }), /결제 전에 취소할 수 없습니다/)
   act(admin, 'chargeCancel', { id: first.id, reason: '브랜드 취소' })
+  // 청구가 취소되면 방송은 다시 승인받기 전까지 공개·방송할 수 없다
+  assert.equal(one('SELECT brand_ok FROM lives WHERE id=?', id)!.brand_ok, -1)
   act(admin, 'live', { ...plan, id, title: '제목 수정' })
   assert.equal(charge()?.status, '취소')
   assert.equal(charge()?.id, first.id)
   act(admin, 'live', { ...plan, id, campaign: 1 })
   act(admin, 'live', { ...plan, id })
+  approve()
+  assert.notEqual(charge()!.id, first.id, '다시 승인하면 새 청구가 생긴다')
+  assert.equal(one('SELECT status FROM charges WHERE id=?', first.id)!.status, '취소', '취소된 청구는 되살리지 않는다')
   act(admin, 'chargeConfirm', { id: charge()!.id })
   assert.throws(() => act(admin, 'live', { ...plan, id, campaign: 1 }), /결제/)
   assert.throws(() => act(admin, 'live', { ...plan, id, status: '하이라이트' }), /결제/)

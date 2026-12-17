@@ -160,7 +160,11 @@ export function Tap({ u, data, action, List, userOptions }: Kit) {
     creator = u.role === 'creator'
   const tap: Row[] = data.tap,
     tapProducts: Row[] = data.tapProducts,
-    tapCreators: Row[] = data.tapCreators
+    tapCreators: Row[] = data.tapCreators,
+    tapConflicts: Row[] = data.tapConflicts || [],
+    accounts: Row[] = data.accounts || []
+  // 기간 표시: 둘 다 없으면 '상시', 하나만 있으면 '~종료일' 또는 '시작일~'
+  const period = (t: Row) => (t.starts || t.ends ? `${t.starts || ''} ~ ${t.ends || ''}`.trim() : '상시')
   const myProducts: Options = (data.products as Row[])
     .filter((p) => p.status === '승인' && (data.skus as Row[]).some((s) => s.product === p.id) && (admin || p.brand === u.id))
     .map((p) => [p.id, '#' + p.id + ' ' + p.name])
@@ -197,7 +201,7 @@ export function Tap({ u, data, action, List, userOptions }: Kit) {
               {admin && tapProducts.some((p) => p.campaign === t.id && p.status === '심사') && <mark>심사 대기</mark>}
             </span>
             <span>
-              {t.starts || '상시'} ~ {t.ends || ''} · 크리에이터 몫 {t.share}%
+              {period(t)} · 크리에이터 몫 {t.share}%
             </span>
           </>
         )}
@@ -210,7 +214,8 @@ export function Tap({ u, data, action, List, userOptions }: Kit) {
               <h4>상품</h4>
               {products.map((p) => (
                 <div key={p.id} className="variant">
-                  {p.name} · {p.brandName} · 총수수료 {p.rate}% → 크리에이터 {Math.round(p.rate * t.share) / 100}% · 샘플 {p.samples}개{' '}
+                  {p.name} · {p.brandName} · 총수수료 {p.rate}% → 크리에이터 {Math.round(p.rate * t.share) / 100}% · 샘플 {p.samples}개
+                  {admin && p.external ? ' · TikTok ID ' + p.external : ''}{' '}
                   <Badge s={p.status} />{' '}
                   {admin &&
                     action('심사', 'tapReview', { id: p.id, status: p.status }, [['status', '심사 결과', ['심사', '승인', '반려'], p.status]])}
@@ -224,6 +229,7 @@ export function Tap({ u, data, action, List, userOptions }: Kit) {
                       ['product', '승인된 상품', myProducts],
                       ['rate', '총수수료율 (1~80%)', 'number'],
                       ['samples', '제공 샘플 수량', 'number', 0],
+                      ...(admin ? ([['external', 'TikTok 캠페인 상품 ID (선택, Partner Center)', 'text', '']] as Field[]) : []),
                     ])
                   : brand && <p className="hint">승인되고 옵션이 등록된 상품이 있어야 등록할 수 있습니다.</p>)}
               {!brand && (
@@ -232,6 +238,17 @@ export function Tap({ u, data, action, List, userOptions }: Kit) {
                   {people.map((c) => (
                     <p key={c.creator} className="inviteRow">
                       {c.name} {c.status && c.status !== '참여' && <Badge s={c.status} />}{' '}
+                      {admin && c.status === '신청' && (() => {
+                        const a = accounts.find((x) => x.uid === c.creator)
+                        return <small>제휴 자격 {a?.affiliate || '확인 전'} · 팔로워 {a?.followers != null ? Number(a.followers).toLocaleString('ko-KR') + (a.followers_checked ? '' : '(확인 전)') : '미입력'} </small>
+                      })()}
+                      {tapConflicts
+                        .filter((x) => x.campaign === t.id && x.creator === c.creator)
+                        .map((x) => (
+                          <small key={x.product} className="hint">
+                            · {x.productName}: 이미 진행 중인 {x.existingTap ? '다른 TAP' : x.origin || '지정'} 제휴가 있어 그 조건으로 판매합니다. 기존 제휴가 끝난 뒤 관리자가 '연결 다시 확인'을 누르면 이 캠페인 조건으로 연결됩니다.{' '}
+                          </small>
+                        ))}
                       {admin && c.status === '신청' && (
                         <>
                           {action('참여 승인', 'tapCreatorDecide', { campaign: t.id, creator: c.creator, approve: true })}
@@ -252,6 +269,7 @@ export function Tap({ u, data, action, List, userOptions }: Kit) {
                   {(admin || agency) &&
                     t.status !== '종료' &&
                     action('크리에이터 참여 요청', 'tapCreator', { campaign: t.id }, [['creator', '크리에이터', teamOptions]])}
+                  {admin && t.status !== '종료' && tapConflicts.some((x) => x.campaign === t.id) && action('연결 다시 확인', 'tapSync', { campaign: t.id })}
                   {(admin || agency) && <p className="hint">관리자·MCN이 넣은 크리에이터는 본인이 동의해야 참여가 확정되고 상품이 제휴 목록에 연결됩니다.</p>}
                   {creator && !people.length && t.status !== '종료' && action('참여 신청', 'tapJoin', { campaign: t.id })}
                 </>

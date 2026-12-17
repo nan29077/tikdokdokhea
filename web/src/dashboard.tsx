@@ -956,14 +956,25 @@ export default function Dashboard({ d }: { d: PublicData }) {
   )
   // 고정비가 걸린 방송(하이라이트 제외)은 브랜드가 일정을 승인해야 청구됩니다.
   const fixedLive = (x: Row) => !!x.pricing && x.pricing !== '커미션형' && !!x.fixed_fee && x.status !== '하이라이트'
+  // 목록 표시·필터용 상태: 고정비 방송은 승인 단계를, 관리자는 방송일이 지났는데 정리되지 않은 편성을 먼저 보여 줍니다.
+  const cancelledNote = (x: Row) => String(x.brand_note || '').startsWith('고정비 청구 취소')
+  const liveState = (x: Row) =>
+    admin && x.overdue
+      ? '정리 필요'
+      : fixedLive(x) && x.status === '방송 예정' && x.brand_ok !== 1
+        ? x.brand_ok === -1
+          ? cancelledNote(x) ? '청구 취소' : '반려'
+          : '승인 대기'
+        : x.status
   const liveList = (
     <List
-      data={lives}
+      data={lives.map((x: Row) => ({ ...x, state: liveState(x) }))}
+      tag="state"
       render={(x) => (
         <>
           <strong>{x.title}</strong>
           <span>{x.person}</span>
-          <mark>{x.status}</mark>
+          <mark>{x.state}</mark>
           <span>{x.at.replace('T', ' ')}</span>
         </>
       )}
@@ -976,11 +987,27 @@ export default function Dashboard({ d }: { d: PublicData }) {
           {fixedLive(x) && (
             <p className="hint">
               고정비 방송 ({money(x.fixed_fee)} + 부가세) ·{' '}
-              {x.brand_ok === 1 ? `브랜드 승인 완료${x.chargeStatus ? ' · 청구 ' + x.chargeStatus : ''}` : x.brand_ok === -1 ? `브랜드 반려${x.brand_note ? ' · ' + x.brand_note : ''} · 일정을 고쳐 다시 내면 승인 대기로 돌아갑니다` : '브랜드 승인 대기 · 승인되면 방송 1회 고정비가 청구됩니다'}
+              {x.brand_ok === 1
+                ? `브랜드 승인 완료${x.chargeStatus ? ' · 청구 ' + x.chargeStatus : ''}`
+                : x.brand_ok === -1
+                  ? cancelledNote(x)
+                    ? x.brand_note
+                    : `브랜드 반려${x.brand_note ? ' · ' + x.brand_note : ''} · 일정을 고쳐 다시 내면 승인 대기로 돌아갑니다`
+                  : '브랜드 승인 대기 · 승인되면 방송 1회 고정비가 청구됩니다. 승인 전에는 공개·방송할 수 없습니다'}
               {x.live_limit != null ? ` · 방송 횟수 상한 ${x.live_limit}회` : ''}
             </p>
           )}
-          {(admin || brand) && fixedLive(x) && x.brand_ok !== 1 && x.status === '방송 예정' && (
+          {admin && x.overdue && (
+            <p className="inviteRow">
+              방송일이 지났습니다. 실제 방송 여부에 맞게 정리해 주세요.{' '}
+              {action('방송 종료로 처리', 'liveClose', { id: x.id, result: '종료' })}
+              {action('노쇼 처리', 'liveClose', { id: x.id, result: '노쇼' })}
+            </p>
+          )}
+          {(admin || brand) && fixedLive(x) && x.brand_ok !== 1 && x.status === '방송 예정' && x.overdue && (
+            <p className="hint">방송 일정이 지나 승인할 수 없습니다. 크리에이터가 일정을 고쳐 다시 요청하면 승인할 수 있습니다.</p>
+          )}
+          {(admin || brand) && fixedLive(x) && x.brand_ok !== 1 && x.status === '방송 예정' && !x.overdue && (
             <>
               {action('방송 일정 승인', 'liveApprove', { id: x.id, approve: true })}
               {x.brand_ok !== -1 && action('반려', 'liveApprove', { id: x.id, approve: false }, [['note', '반려 사유 (일정 조정 요청 등)']])}

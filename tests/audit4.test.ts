@@ -63,8 +63,12 @@ test('크리에이터가 등록한 고정비 방송은 브랜드가 승인해야
   act(brand, 'liveLimit', { id: camp, live_limit: '' })
   act(brand, 'liveApprove', { id: second })
   assert.equal(one('SELECT count(*) n FROM charges WHERE campaign=?', camp)!.n, 2)
-  // 관리자가 직접 편성하면 바로 청구된다
+  // 관리자가 직접 편성해도 브랜드 승인 대기(사용자 결정 2026-12-17). 관리자가 대신 승인할 수 있다.
   live(admin, camp, addDays(today(), 20), '관리자 편성')
+  assert.equal(one('SELECT count(*) n FROM charges WHERE campaign=?', camp)!.n, 2)
+  const byAdmin = one("SELECT id,brand_ok FROM lives WHERE title='관리자 편성'")!
+  assert.equal(byAdmin.brand_ok, 0)
+  act(admin, 'liveApprove', { id: byAdmin.id })
   assert.equal(one('SELECT count(*) n FROM charges WHERE campaign=?', camp)!.n, 3)
 })
 

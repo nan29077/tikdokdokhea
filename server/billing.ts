@@ -15,6 +15,13 @@ export const pricings = ['커미션형', '고정비+커미션형', '고정비형
 export const cancelReasons = ['브랜드 취소', '크리에이터 노쇼', '크리에이터 사정 취소', '운영 사정 취소'] as const
 const toss = { client: process.env.TOSS_CLIENT_KEY || '', secret: process.env.TOSS_SECRET_KEY || '' }
 export const cardReady = () => !!activePg()
+/** 취소되지 않은(살아 있는) 청구 조건 */
+export const ACTIVE = "cancelled_at IS NULL AND status<>'취소'"
+/** 고정비가 걸린 방송(하이라이트 제외)인지 */
+export const fixedLive = (c: Row, status?: string) => !!(c.pricing && c.pricing !== '커미션형' && c.fixed_fee && status !== '하이라이트')
+const kstNow = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 16).replace('T', ' ')
+/** 방송 일정이 지났는지(방송 시간은 한국 시간 문자열) */
+export const livePast = (at: string) => String(at).replace('T', ' ').slice(0, 16) < kstNow()
 
 transaction(() => {
   column('products', 'pricing', "TEXT DEFAULT '커미션형'")
@@ -42,6 +49,20 @@ transaction(() => {
   column('lives', 'brand_note', "TEXT DEFAULT ''")
   // 제휴별 방송 횟수 상한(비우면 제한 없음). 브랜드 승인 수가 상한을 넘지 못합니다.
   column('campaigns', 'live_limit', 'INTEGER')
+  // 취소·환불(환불 없음 포함)된 청구의 취소 시각. 취소된 청구는 방송 승인과 청구에서 '살아 있는 청구'로 보지 않습니다.
+  column('charges', 'cancelled_at', 'TEXT')
+  // 카드사 처리 잠금: 잠근 시각과 처리 중인 작업(승인/취소 사유·환불액). 서버가 멈춰도 카드사 조회로 되살립니다.
+  column('charges', 'locked_at', 'TEXT')
+  column('charges', 'pending', "TEXT DEFAULT ''")
+  db.exec('CREATE TABLE IF NOT EXISTS schema_migrations(name TEXT PRIMARY KEY,applied TEXT DEFAULT CURRENT_TIMESTAMP)')
+  if (!one("SELECT 1 FROM schema_migrations WHERE name='charge_cancel_v1'")) {
+    // 예전 취소 기록에 취소 시각을 채우고, 청구가 취소된 채 남아 있는 방송 예정 일정은 다시 승인을 받게 합니다.
+    run(`UPDATE charges SET cancelled_at=coalesce(refunded_at,created) WHERE cancelled_at IS NULL AND (status IN ('취소','환불 완료','부분 환불','환불 대기') OR refund_reason<>'')`)
+    run(`UPDATE lives SET brand_ok=-1,brand_note='고정비 청구 취소 · 일정을 다시 승인받아야 방송할 수 있습니다'
+         WHERE status='방송 예정' AND brand_ok=1 AND EXISTS(SELECT 1 FROM charges WHERE live=lives.id)
+         AND NOT EXISTS(SELECT 1 FROM charges WHERE live=lives.id AND ${ACTIVE})`)
+    run("INSERT INTO schema_migrations(name) VALUES('charge_cancel_v1')")
+  }
 })
 
 export const VAT_RATE = 10
@@ -89,11 +110,25 @@ export function liveCharge(live: number) {
   if (!l || l.pricing === '커미션형' || !l.fixed_fee || l.status === '하이라이트') return
   // 브랜드가 승인하지 않은 일정은 청구하지 않습니다.
   if (l.brand_ok !== 1) return
-  // 취소·환불된 방송의 제목이나 링크를 고칠 때 다시 청구하지 않는다.
-  if (one('SELECT 1 FROM charges WHERE live=?', live)) return
+  // 살아 있는 청구가 이미 있으면 다시 만들지 않습니다. 취소된 청구만 있으면(다시 승인한 일정) 새로 청구합니다.
+  if (one(`SELECT 1 FROM charges WHERE live=? AND ${ACTIVE}`, live)) return
   const cid = run('INSERT INTO charges(campaign,live,brand,amount,vat,order_id) VALUES(?,?,?,?,?,?)', l.campaign, l.id, l.brand, l.fixed_fee, vatOf(l.fixed_fee), orderId())
   stampCharge(cid)
   chargeNotice(cid, 'charge_request')
+}
+/** 방송 횟수 상한에 드는 방송 수: 승인된 방송 중 하이라이트·노쇼를 뺀 것(청구가 취소된 방송은 승인이 풀려 빠집니다). */
+export const liveUsed = (campaign: number, except = 0) =>
+  Number(one("SELECT count(*) n FROM lives WHERE campaign=? AND brand_ok=1 AND status NOT IN ('하이라이트','노쇼') AND id<>?", campaign, except)!.n)
+/** 고정비 청구가 취소되면 그 방송은 다시 승인받기 전까지 방송할 수 없습니다(노쇼·종료된 방송은 그대로 둡니다). */
+function cancelCharge(chargeId: number, reason: string) {
+  run('UPDATE charges SET cancelled_at=coalesce(cancelled_at,CURRENT_TIMESTAMP) WHERE id=?', chargeId)
+  const g = one('SELECT live FROM charges WHERE id=?', chargeId)
+  if (g?.live)
+    run(
+      "UPDATE lives SET brand_ok=-1,brand_note=? WHERE id=? AND status='방송 예정'",
+      `고정비 청구 취소(${reason}) · 일정을 다시 승인받아야 방송할 수 있습니다`,
+      g.live,
+    )
 }
 /** 고정비 청구에 그때의 중개 수수료율과 관리 수수료율(소속 계약 LIVE 비율 우선)을 기록합니다. */
 export function stampCharge(charge: number) {
@@ -180,30 +215,82 @@ export function billingData(u: Row) {
   }
 }
 
-/** 결제사별 승인·취소. CJ PG는 가맹 계약 후 받은 규격(승인·취소 URL, 서명 방식)으로 채웁니다. */
+/** 결제사별 승인·취소·조회. CJ PG는 가맹 계약 후 받은 규격(승인·취소 URL, 서명 방식)으로 채웁니다. */
 async function pgCall(pg: string, step: 'confirm' | 'cancel', body: Row) {
   if (pg === 'toss') {
-    if (step === 'confirm') return tossCall('payments/confirm', { paymentKey: body.paymentKey, orderId: body.orderId, amount: body.amount })
-    return tossCall('payments/' + encodeURIComponent(body.paymentKey) + '/cancel', { cancelReason: body.reason, ...(body.amount ? { cancelAmount: body.amount } : {}) })
+    // 같은 요청을 다시 보내도 한 번만 처리되도록 멱등 키를 붙입니다(응답을 못 받고 재시도하는 경우의 이중 승인·이중 취소 방지).
+    if (step === 'confirm')
+      return tossCall('payments/confirm', { paymentKey: body.paymentKey, orderId: body.orderId, amount: body.amount }, 'confirm-' + body.orderId)
+    return tossCall(
+      'payments/' + encodeURIComponent(body.paymentKey) + '/cancel',
+      { cancelReason: body.reason, ...(body.amount ? { cancelAmount: body.amount } : {}) },
+      'cancel-' + body.orderId + '-' + (body.amount || 'all'),
+    )
   }
   throw Object.assign(new Error(`${pgs[pg as Pg]?.name || pg} 연동 규격 적용 전입니다. 관리자에게 문의해 주세요.`), { code: 400 })
 }
-async function tossCall(path: string, body: Row) {
+/** 카드사에 실제 결제 상태를 묻습니다. 응답: 상태(DONE·CANCELED·PARTIAL_CANCELED 등), 결제 키, 남은 금액. 조회할 수 없으면 null. */
+async function pgStatus(pg: string, orderId: string): Promise<Row | null> {
+  if (pg !== 'toss') return null
+  return tossCall('payments/orders/' + encodeURIComponent(orderId)).catch((e) => ((e as Row).status === 404 ? { status: 'NOT_FOUND' } : null))
+}
+async function tossCall(path: string, body?: Row, idempotency?: string) {
   const r = await fetch('https://api.tosspayments.com/v1/' + path, {
-    method: 'POST',
-    headers: { Authorization: 'Basic ' + Buffer.from(toss.secret + ':').toString('base64'), 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    method: body ? 'POST' : 'GET',
+    headers: {
+      Authorization: 'Basic ' + Buffer.from(toss.secret + ':').toString('base64'),
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+      ...(idempotency ? { 'Idempotency-Key': idempotency } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    signal: AbortSignal.timeout(20000),
   })
   const data = (await r.json().catch(() => ({}))) as Row
-  if (!r.ok) throw Object.assign(new Error(data.message || '카드사 처리에 실패했습니다.'), { code: 400 })
+  if (!r.ok) throw Object.assign(new Error(data.message || '카드사 처리에 실패했습니다.'), { code: 400, status: r.status })
   return data
 }
+/**
+ * '카드 처리 중'으로 잠긴 청구를 카드사 실제 상태에 맞춥니다.
+ *  - 승인 중이었는데 카드사에 결제 완료(DONE)면 결제 완료로, 결제가 없으면 결제 대기로 되돌립니다.
+ *  - 취소 중이었는데 카드사에서 취소됐으면(CANCELED·PARTIAL_CANCELED) 취소·환불로, 아니면 결제 완료로 되돌립니다.
+ * 카드사에 물을 수 없으면(통신 오류) 잠금을 그대로 두고 관리자 할 일에 남깁니다.
+ */
+export async function reconcileCard(chargeId: number): Promise<string> {
+  const g = one('SELECT g.*,l.at liveAt FROM charges g LEFT JOIN lives l ON l.id=g.live WHERE g.id=?', chargeId)
+  if (!g || g.status !== '카드 처리 중') return '처리 중인 카드 결제가 아닙니다.'
+  const job = JSON.parse(g.pending || '{}') as Row
+  const p = await pgStatus(g.pg || 'toss', g.order_id)
+  if (!p) return '카드사 상태를 확인하지 못했습니다. 잠시 뒤 다시 확인해 주세요.'
+  const total = chargeTotal(g)
+  if (job.step === 'cancel') {
+    if (['CANCELED', 'PARTIAL_CANCELED'].includes(p.status)) {
+      const refund = Math.min(total, total - Number(p.balanceAmount ?? 0))
+      transaction(() => {
+        run("UPDATE charges SET status=?,refund=?,refund_reason=?,refunded_at=CURRENT_TIMESTAMP,pending='',locked_at=NULL WHERE id=?", refund >= total ? '환불 완료' : '부분 환불', refund, job.reason || '', g.id)
+        cancelCharge(g.id, job.reason || '취소')
+        chargeNotice(g.id, 'charge_refund', (refund >= total ? '카드 환불 완료' : '카드 부분 환불') + '(' + (job.reason || '') + ')')
+      })
+      return '카드사에서 취소된 것을 확인해 반영했습니다.'
+    }
+    run("UPDATE charges SET status='결제 완료',pending='',locked_at=NULL WHERE id=?", g.id)
+    return '카드사에서 취소되지 않아 결제 완료로 되돌렸습니다. 다시 취소해 주세요.'
+  }
+  if (p.status === 'DONE' && Number(p.totalAmount ?? total) === total) {
+    run("UPDATE charges SET status='결제 완료',method='카드',payment_key=?,paid_at=CURRENT_TIMESTAMP,pending='',locked_at=NULL WHERE id=?", p.paymentKey || job.paymentKey || '', g.id)
+    return '카드 결제가 완료된 것을 확인해 반영했습니다.'
+  }
+  if (['CANCELED', 'PARTIAL_CANCELED', 'DONE'].includes(p.status)) {
+    // 금액이 다르거나 이미 취소된 결제는 자동으로 맞추지 않습니다.
+    return '카드사 상태(' + p.status + ')가 청구와 맞지 않습니다. 토스페이먼츠 상점관리자에서 확인해 주세요.'
+  }
+  run("UPDATE charges SET status='결제 대기',pending='',locked_at=NULL WHERE id=?", g.id)
+  return '카드 결제가 완료되지 않아 결제 대기로 되돌렸습니다.'
+}
 
-/** 대시보드 POST /api/action/:action 중 청구·결제 작업(동기). 카드 승인·취소는 아래 라우트에서 처리합니다. */
 export function billingChange(u: Row, action: string, b: Row): Row | undefined {
   const admin = u.role === 'admin',
     brand = u.role === 'brand'
-  const actions = ['productPricing', 'chargeCreate', 'chargeTransfer', 'chargeConfirm', 'chargeTransferReject', 'chargeCancel', 'chargeRefunded', 'creatorPaid', 'demoCardPay', 'liveApprove', 'liveLimit']
+  const actions = ['productPricing', 'chargeCreate', 'chargeTransfer', 'chargeConfirm', 'chargeTransferReject', 'chargeCancel', 'chargeRefunded', 'creatorPaid', 'demoCardPay', 'liveApprove', 'liveLimit', 'liveClose']
   if (!actions.includes(action)) return undefined
   const charge = () => {
     const g = one('SELECT g.*,l.at liveAt,l.status liveStatus FROM charges g LEFT JOIN lives l ON l.id=g.live WHERE g.id=?', id.parse(b.id))
@@ -257,7 +344,7 @@ export function billingChange(u: Row, action: string, b: Row): Row | undefined {
     case 'liveApprove': {
       // 고정비 방송 일정 승인(브랜드·관리자). 승인하면 방송 1회 고정비가 청구됩니다.
       const l = one(
-        'SELECT l.*,c.pricing,c.fixed_fee,c.live_limit,c.creator,p.brand,p.name productName,u.name person,c.tap FROM lives l JOIN campaigns c ON c.id=l.campaign JOIN products p ON p.id=c.product JOIN users u ON u.id=c.creator WHERE l.id=?',
+        'SELECT l.*,c.pricing,c.fixed_fee,c.live_limit,c.creator,c.closed,c.ends,c.accepted,p.brand,p.name productName,u.name person,c.tap FROM lives l JOIN campaigns c ON c.id=l.campaign JOIN products p ON p.id=c.product JOIN users u ON u.id=c.creator WHERE l.id=?',
         id.parse(b.id),
       )
       check(l && (admin || (brand && l.brand === u.id)))
@@ -267,8 +354,11 @@ export function billingChange(u: Row, action: string, b: Row): Row | undefined {
       const approve = b.approve !== false
       const note = maybe.parse(b.note).slice(0, 200)
       if (approve) {
+        // 끝난 제휴나 지난 일정은 승인하지 않습니다(크리에이터가 일정을 고쳐 다시 요청).
+        valid(l.accepted && !l.closed && !(l.ends && l.ends < todayKst()), '종료된 제휴의 방송은 승인할 수 없습니다.')
+        valid(!livePast(l.at), '방송 일정이 이미 지났습니다. 크리에이터가 일정을 고쳐 다시 요청하면 승인할 수 있습니다.')
         if (l.live_limit != null) {
-          const used = one("SELECT count(*) n FROM lives WHERE campaign=? AND brand_ok=1 AND status<>'하이라이트' AND id<>?", l.campaign, l.id)!.n
+          const used = liveUsed(l.campaign, l.id)
           valid(used < l.live_limit, `이 제휴의 방송 횟수 상한(${l.live_limit}회)을 모두 사용했습니다. 상한을 늘린 뒤 승인해 주세요.`)
         }
         run("UPDATE lives SET brand_ok=1,brand_note=? WHERE id=?", note, l.id)
@@ -286,6 +376,43 @@ export function billingChange(u: Row, action: string, b: Row): Row | undefined {
       })
       return { ok: true }
     }
+    case 'liveClose': {
+      // 방송일이 지난 편성 정리(관리자): 실제로 방송했으면 '종료', 하지 않았으면 '노쇼'(고정비는 노쇼 환불 규칙).
+      check(admin)
+      const l = one(
+        'SELECT l.*,c.pricing,c.fixed_fee FROM lives l JOIN campaigns c ON c.id=l.campaign WHERE l.id=?',
+        id.parse(b.id),
+      )
+      valid(l, '편성을 찾을 수 없습니다.')
+      valid(['방송 예정', '방송 중'].includes(l.status), '방송 예정이거나 방송 중인 편성만 정리할 수 있습니다.')
+      valid(l.status === '방송 중' || livePast(l.at), '방송 일정이 지난 뒤에 정리할 수 있습니다.')
+      const result = z.enum(['종료', '노쇼']).parse(b.result)
+      const g = one(`SELECT * FROM charges WHERE live=? AND ${ACTIVE} ORDER BY id DESC LIMIT 1`, l.id)
+      if (result === '종료') {
+        valid(!fixedLive(l) || (l.brand_ok === 1 && g), '승인·청구되지 않은 고정비 방송은 종료로 처리할 수 없습니다. 노쇼로 처리하거나 삭제해 주세요.')
+        run("UPDATE lives SET status='종료' WHERE id=?", l.id)
+        return { ok: true }
+      }
+      run("UPDATE lives SET status='노쇼',visible=0 WHERE id=?", l.id)
+      if (!g) return { ok: true }
+      const reason = '크리에이터 노쇼'
+      if (g.status === '결제 대기') {
+        run("UPDATE charges SET status='취소',refund_reason=? WHERE id=?", reason, g.id)
+        cancelCharge(g.id, reason)
+        chargeNotice(g.id, 'charge_refund', '취소(' + reason + ')', u.id)
+        return { ok: true, refund: 0 }
+      }
+      if (g.status === '결제 완료' && !g.payment_key) {
+        const refund = Math.round((chargeTotal(g) * refundRate(reason, l.at)) / 100)
+        if (refund) run("UPDATE charges SET status='환불 대기',refund=?,refund_reason=? WHERE id=?", refund, reason, g.id)
+        else run("UPDATE charges SET refund_reason=? WHERE id=?", reason + ' (환불 없음)', g.id)
+        cancelCharge(g.id, reason)
+        chargeNotice(g.id, 'charge_refund', refund ? '취소 · 환불 대기(' + reason + ')' : '취소 · 환불 없음(' + reason + ')', u.id)
+        return { ok: true, refund }
+      }
+      // 카드 결제·입금 확인 중인 청구는 고정비 청구·결제에서 카드 취소 또는 입금 확인 후 노쇼 취소를 합니다(관리자 할 일에 표시).
+      return { ok: true, refund: 0, next: g.payment_key ? '카드 결제 청구입니다. 고정비 청구·결제에서 노쇼 사유로 카드 취소해 주세요.' : '입금 확인 중인 청구입니다. 입금 확인 후 노쇼 사유로 취소해 주세요.' }
+    }
     case 'liveLimit': {
       // 제휴별 방송 횟수 상한(브랜드·관리자). 비우면 제한 없음.
       const c = one('SELECT c.*,p.brand FROM campaigns c JOIN products p ON p.id=c.product WHERE c.id=?', id.parse(b.id))
@@ -293,7 +420,7 @@ export function billingChange(u: Row, action: string, b: Row): Row | undefined {
       const raw = String(b.live_limit ?? '').trim()
       const limit = raw === '' ? null : z.coerce.number().int().min(1, '방송 횟수 상한은 1회 이상입니다.').max(1000).parse(raw)
       if (limit != null) {
-        const used = one("SELECT count(*) n FROM lives WHERE campaign=? AND brand_ok=1 AND status<>'하이라이트'", c.id)!.n
+        const used = liveUsed(c.id)
         valid(limit >= used, `이미 승인한 방송이 ${used}회입니다. 그보다 작게 정할 수 없습니다.`)
       }
       run('UPDATE campaigns SET live_limit=? WHERE id=?', limit, c.id)
@@ -323,17 +450,21 @@ export function billingChange(u: Row, action: string, b: Row): Row | undefined {
           valid(!['방송 중', '종료'].includes(g.liveStatus) && refundRate(reason, g.liveAt) >= 100, '방송이 임박했거나 끝난 청구는 결제 전에 취소할 수 없습니다. 결제한 뒤 환불 규칙에 따라 취소하거나 상담팀에 문의해 주세요.')
         }
         run("UPDATE charges SET status='취소',refund_reason=? WHERE id=?", reason, g.id)
+        cancelCharge(g.id, reason)
         chargeNotice(g.id, 'charge_refund', '취소(' + reason + ')', u.id)
         return { ok: true, refund: 0 }
       }
       const refund = Math.round((chargeTotal(g) * refundRate(reason, g.liveAt)) / 100)
       if (!refund) {
         run("UPDATE charges SET refund_reason=?,memo=trim(memo||' 환불 없음') WHERE id=?", reason + ' (환불 없음)', g.id)
+        cancelCharge(g.id, reason)
+        chargeNotice(g.id, 'charge_refund', '취소 · 환불 없음(' + reason + ')', u.id)
         return { ok: true, refund: 0 }
       }
       // 카드 결제는 아래 /api/pay/cancel 라우트에서 카드사 취소 후 반영합니다. 여기서는 계좌 이체 환불을 대기로 둡니다.
       valid(!g.payment_key, '카드 결제는 카드 취소 버튼으로 환불합니다.')
       run("UPDATE charges SET status='환불 대기',refund=?,refund_reason=? WHERE id=?", refund, reason, g.id)
+      cancelCharge(g.id, reason)
       chargeNotice(g.id, 'charge_refund', '취소 · 환불 대기(' + reason + ')', u.id)
       return { ok: true, refund }
     }
@@ -386,16 +517,20 @@ export function billing(app: Express, current: (req: any) => Row | undefined, or
     // 결제창에서 돌아온 금액이 청구 금액과 같은지 먼저 확인합니다.
     if (!g || chargeTotal(g) !== q.data.amount || g.status !== '결제 대기') return back('청구 금액이 맞지 않거나 이미 처리된 결제입니다.')
     // 카드사 승인을 기다리는 동안 다른 처리(계좌 이체 신청·취소·중복 승인)가 끼어들지 않게 잠급니다.
-    if (!changes("UPDATE charges SET status='카드 처리 중' WHERE id=? AND status='결제 대기'", g.id)) return back('이미 처리 중이거나 처리된 결제입니다.')
+    const job = JSON.stringify({ step: 'confirm', paymentKey: q.data.paymentKey })
+    if (!changes("UPDATE charges SET status='카드 처리 중',locked_at=CURRENT_TIMESTAMP,pending=? WHERE id=? AND status='결제 대기'", job, g.id))
+      return back('이미 처리 중이거나 처리된 결제입니다.')
     try {
       await pgCall(g.pg || 'toss', 'confirm', { paymentKey: q.data.paymentKey, orderId: q.data.orderId, amount: q.data.amount })
       transaction(() =>
-        run("UPDATE charges SET status='결제 완료',method='카드',payment_key=?,paid_at=CURRENT_TIMESTAMP WHERE id=?", q.data.paymentKey, g.id),
+        run("UPDATE charges SET status='결제 완료',method='카드',payment_key=?,paid_at=CURRENT_TIMESTAMP,pending='',locked_at=NULL WHERE id=?", q.data.paymentKey, g.id),
       )
       back('카드 결제가 완료되었습니다.')
     } catch (e) {
-      run("UPDATE charges SET status='결제 대기' WHERE id=? AND status='카드 처리 중'", g.id)
-      back(String((e as Error).message))
+      // 실패 응답이라도 실제로는 승인됐을 수 있으므로(시간 초과 등) 카드사 상태를 확인한 뒤 되돌립니다.
+      const msg = await reconcileCard(g.id).catch(() => '')
+      const now = one('SELECT status FROM charges WHERE id=?', g.id)?.status
+      back(now === '결제 완료' ? '카드 결제가 완료되었습니다.' : now === '카드 처리 중' ? '카드사 응답을 확인하지 못했습니다. 잠시 뒤 다시 확인해 주세요.' : String((e as Error).message) || msg)
     }
   })
   app.get('/pay/fail', (req, res) => {
@@ -409,21 +544,34 @@ export function billing(app: Express, current: (req: any) => Row | undefined, or
     check(g && (u.role === 'admin' || g.brand === u.id))
     const reason = z.enum(cancelReasons).parse(req.body.reason)
     valid(u.role === 'admin' || reason === '브랜드 취소', '브랜드는 직접 취소만 신청할 수 있습니다.')
-    valid(g.payment_key && g.status === '결제 완료', '카드로 결제된 청구만 카드 취소할 수 있습니다.')
+    valid(g.payment_key && g.status === '결제 완료' && !g.cancelled_at, '카드로 결제된 청구만 카드 취소할 수 있습니다.')
     const refund = Math.round((chargeTotal(g) * refundRate(reason, g.liveAt)) / 100)
     valid(refund > 0, '환불 규칙상 환불 금액이 없습니다.')
     // 카드사 취소를 기다리는 동안 같은 청구를 다시 취소하지 못하게 잠급니다(부분 환불 중복 방지).
-    valid(changes("UPDATE charges SET status='카드 처리 중' WHERE id=? AND status='결제 완료'", g.id), '이미 취소를 처리하고 있습니다.')
+    const job = JSON.stringify({ step: 'cancel', reason, refund })
+    valid(
+      changes("UPDATE charges SET status='카드 처리 중',locked_at=CURRENT_TIMESTAMP,pending=? WHERE id=? AND status='결제 완료' AND cancelled_at IS NULL", job, g.id),
+      '이미 취소를 처리하고 있습니다.',
+    )
     try {
-      await pgCall(g.pg || 'toss', 'cancel', { paymentKey: g.payment_key, reason, amount: refund < chargeTotal(g) ? refund : 0 })
+      await pgCall(g.pg || 'toss', 'cancel', { paymentKey: g.payment_key, orderId: g.order_id, reason, amount: refund < chargeTotal(g) ? refund : 0 })
     } catch (e) {
-      run("UPDATE charges SET status='결제 완료' WHERE id=? AND status='카드 처리 중'", g.id)
+      // 실패 응답이라도 카드사에서 이미 취소됐을 수 있으므로 상태를 확인해 맞춥니다.
+      await reconcileCard(g.id).catch(() => '')
+      if (one('SELECT status FROM charges WHERE id=?', g.id)?.status !== '결제 완료') return res.json({ ok: true, refund, checked: true })
       throw e
     }
     transaction(() => {
-      run('UPDATE charges SET status=?,refund=?,refund_reason=?,refunded_at=CURRENT_TIMESTAMP WHERE id=?', refund >= chargeTotal(g) ? '환불 완료' : '부분 환불', refund, reason, g.id)
+      run("UPDATE charges SET status=?,refund=?,refund_reason=?,refunded_at=CURRENT_TIMESTAMP,pending='',locked_at=NULL WHERE id=?", refund >= chargeTotal(g) ? '환불 완료' : '부분 환불', refund, reason, g.id)
+      cancelCharge(g.id, reason)
       chargeNotice(g.id, 'charge_refund', (refund >= chargeTotal(g) ? '카드 환불 완료' : '카드 부분 환불') + '(' + reason + ')', u.id)
     })
     res.json({ ok: true, refund })
+  })
+  // 관리자: '카드 처리 중'에 멈춘 청구를 카드사 상태로 확인해 맞춥니다(서버 재시작·응답 시간 초과 복구).
+  app.post('/api/pay/check', async (req, res) => {
+    const u = current(req)
+    check(u?.role === 'admin')
+    res.json({ ok: true, message: await reconcileCard(id.parse(req.body.id)) })
   })
 }

@@ -11,6 +11,7 @@ import { resolve } from 'node:path'
 import { z } from 'zod'
 import type { Row } from '../web/src/catalog.ts'
 import { config, demo, dev, folder, token, transaction, run, account, one } from './db.ts'
+import { sweepUploads } from './uploads.ts'
 import { auth, claim, origin, providers, tiktokToken, user } from './auth.ts'
 import { accounts, agreement } from './account.ts'
 import { partner } from './partner.ts'
@@ -226,6 +227,16 @@ app.get(/^\/thumb\/(img|uploads)\/([\w-]+\.webp)$/, async (req, res) => {
   res.set('Cache-Control', 'private, max-age=86400').type('image/webp').send(image)
 })
 app.use('/uploads', express.static(folder + '/uploads', { fallthrough: false }))
+// 쓰이지 않는 업로드 이미지는 시작할 때와 하루에 한 번 정리합니다.
+const sweep = () => {
+  try {
+    sweepUploads()
+  } catch (e) {
+    console.error('업로드 정리 실패', e)
+  }
+}
+sweep()
+setInterval(sweep, 24 * 3600000).unref()
 const handle: ErrorRequestHandler = (err, req, res, next) => {
   if (err instanceof z.ZodError) {
     const issue = err.issues[0]

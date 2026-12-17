@@ -53,6 +53,8 @@ CREATE TABLE IF NOT EXISTS imports(id INTEGER PRIMARY KEY,uid INTEGER REFERENCES
   column('tap_campaigns', 'synced', 'TEXT')
   column('tap_products', 'external', "TEXT DEFAULT ''")
   column('shops', 'synced', 'TEXT')
+  // 주문일을 CSV에서 받은 주문인지(아니면 업로드한 날로 기록된 주문: 나중에 주문일이 있는 파일로 보정)
+  column('orders', 'dated', 'INTEGER DEFAULT 0')
   // 기존 제휴를 한 번만 보정한다. 재시작 때마다 나중에 변경한 상품 조건을 덮어쓰지 않는다.
   db.exec('CREATE TABLE IF NOT EXISTS schema_migrations(name TEXT PRIMARY KEY,applied TEXT DEFAULT CURRENT_TIMESTAMP)')
   if (!one("SELECT 1 FROM schema_migrations WHERE name='tap_pricing_v1'")) {
@@ -92,7 +94,19 @@ function syncTap(campaign: number) {
     OR NOT EXISTS(SELECT 1 FROM tap_creators tc WHERE tc.campaign=campaigns.tap AND tc.creator=campaigns.creator AND tc.status='참여'))`, campaign, t.status)
   if (t.status === '종료') return
   for (const p of rows("SELECT * FROM tap_products WHERE campaign=? AND status='승인'", campaign))
-    for (const c of rows("SELECT creator FROM tap_creators WHERE campaign=? AND status='참여'", campaign))
+    for (const c of rows("SELECT creator FROM tap_creators WHERE campaign=? AND status='참여'", campaign)) {
+      // 같은 상품·크리에이터의 제휴는 하나뿐입니다(제휴 표의 고유 조건).
+      // 끝난 제휴(다른 TAP·지정 제휴)는 이 캠페인 조건으로 새로 시작하고, 진행 중인 다른 제휴가 있으면 건드리지 않습니다(tapConflicts로 안내).
+      const old = one('SELECT * FROM campaigns WHERE product=? AND creator=?', p.product, c.creator)
+      if (old && old.tap !== campaign) {
+        if (campaignStatus(old) !== '종료') continue
+        run(
+          `UPDATE campaigns SET tap=?,rate=?,starts=?,ends=?,sample_rule=?,pricing=(SELECT pricing FROM products WHERE id=?),fixed_fee=(SELECT fixed_fee FROM products WHERE id=?),
+           closed=0,accepted=0,confirmed=0,sample='준비',lesson='교육 전',sample_note='',content_review='',review_note='',review_checks='',content='',tracking='',origin='',live_limit=NULL WHERE id=?`,
+          campaign, tapRate(p.rate, t.share), t.starts || null, t.ends || null, p.samples ? '무료 샘플' : '샘플 없음', p.product, p.product, old.id,
+        )
+        continue
+      }
       run(
         // 상품의 정산 방식(커미션형 / 고정비+커미션형 / 고정비형)과 고정비도 함께 이어 받습니다.
         `INSERT INTO campaigns(product,creator,rate,starts,ends,tap,sample_rule,pricing,fixed_fee)
@@ -107,6 +121,7 @@ function syncTap(campaign: number) {
         p.samples ? '무료 샘플' : '샘플 없음',
         p.product,
       )
+    }
 }
 /** 제휴 상태: 제안 → 수락 → 진행 → 종료 */
 export function campaignStatus(c: Row) {
@@ -163,6 +178,17 @@ export function partnerData(u: Row) {
       admin || agency || creator
         ? rows(
             `SELECT tc.*,u.name,u.agency FROM tap_creators tc JOIN users u ON u.id=tc.creator ${admin ? '' : 'WHERE tc.creator IN (' + mine + ')'}`,
+            ...(admin ? [] : [u.id]),
+          )
+        : [],
+    // TAP 참여가 확정됐지만 같은 상품의 다른 제휴가 진행 중이라 TAP 조건으로 연결되지 않은 경우(기존 제휴 조건으로 판매)
+    tapConflicts:
+      admin || agency || creator
+        ? rows(
+            `SELECT tc.campaign,tc.creator,tp.product,p.name productName,c.id existing,coalesce(c.origin,'') origin,c.tap existingTap FROM tap_creators tc
+             JOIN tap_products tp ON tp.campaign=tc.campaign AND tp.status='승인' JOIN products p ON p.id=tp.product
+             JOIN campaigns c ON c.product=tp.product AND c.creator=tc.creator AND coalesce(c.tap,0)<>tc.campaign
+             WHERE tc.status='참여' ${admin ? '' : 'AND tc.creator IN (' + mine + ')'}`,
             ...(admin ? [] : [u.id]),
           )
         : [],
@@ -363,13 +389,16 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
       )
       valid(p && (admin || p.brand === u.id), '승인되고 옵션이 등록된 내 상품만 등록할 수 있습니다.')
       run(
-        `INSERT INTO tap_products(campaign,product,rate,samples,status) VALUES(?,?,?,?,?)
-         ON CONFLICT(campaign,product) DO UPDATE SET rate=excluded.rate,samples=excluded.samples,status=excluded.status`,
+        `INSERT INTO tap_products(campaign,product,rate,samples,status,external) VALUES(?,?,?,?,?,?)
+         ON CONFLICT(campaign,product) DO UPDATE SET rate=excluded.rate,samples=excluded.samples,status=excluded.status,external=CASE WHEN ?7 THEN excluded.external ELSE tap_products.external END`,
         campaign.id,
         p.id,
         rate.parse(b.rate),
         z.coerce.number().int().min(0).max(100000).parse(b.samples || 0),
         admin ? '승인' : '심사',
+        // TikTok 캠페인 상품 ID는 관리자만 기록합니다(2단계 연동 대응).
+        admin ? z.string().trim().max(64).regex(/^[\w-]*$/, 'TikTok 상품 ID는 영문·숫자만 입력해 주세요.').default('').parse(b.external ?? '') : '',
+        admin ? 1 : 0,
       )
       syncTap(campaign.id)
       return { ok: true }
@@ -382,12 +411,23 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
       syncTap(tp.campaign)
       return { ok: true }
     }
+    case 'tapSync': {
+      // 관리자: 참여·상품 승인 상태로 연결 제휴를 다시 맞춥니다(기존 제휴가 끝난 뒤 TAP 조건 적용).
+      needAdmin()
+      const t = one('SELECT id FROM tap_campaigns WHERE id=?', id.parse(b.campaign))
+      valid(t, '캠페인을 찾을 수 없습니다.')
+      syncTap(t.id)
+      return { ok: true }
+    }
     case 'tapJoin': {
       // 크리에이터 직접 참여 신청 → 최고 관리자 승인(tapCreatorDecide)
       check(u.role === 'creator')
       const campaign = one("SELECT * FROM tap_campaigns WHERE id=? AND status<>'종료'", id.parse(b.campaign))
       valid(campaign, '모집 중이거나 진행 중인 캠페인을 선택해 주세요.')
-      valid(one('SELECT 1 FROM tiktok_accounts WHERE uid=? AND handle IS NOT NULL', u.id), '먼저 TikTok 연동 메뉴에서 틱톡 아이디를 등록해 주세요.')
+      const account = one('SELECT * FROM tiktok_accounts WHERE uid=? AND handle IS NOT NULL', u.id)
+      valid(account, '먼저 TikTok 연동 메뉴에서 틱톡 아이디를 등록해 주세요.')
+      // TikTok Shop 제휴 자격이 없다고 확인된 계정은 신청할 수 없습니다(확인 전이면 관리자가 승인할 때 자격을 봅니다).
+      valid(account.affiliate !== '자격 없음', 'TikTok Shop 제휴 자격이 확인되지 않아 신청할 수 없습니다. TikTok 연동 메뉴에서 자격과 팔로워 수를 확인해 주세요.')
       valid(!one('SELECT 1 FROM tap_creators WHERE campaign=? AND creator=?', campaign.id, u.id), '이미 신청했거나 참여 중인 캠페인입니다.')
       run("INSERT INTO tap_creators(campaign,creator,status,by) VALUES(?,?,'신청',?)", campaign.id, u.id, u.id)
       notifyAdmins('tap_join', { 셀러: u.name, 캠페인: campaign.name })
@@ -417,6 +457,11 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
         run("UPDATE tap_creators SET status='참여' WHERE campaign=? AND creator=?", tc.campaign, u.id)
         syncTap(tc.campaign)
       }
+      // 참여를 요청한 관리자·MCN에게 결과를 알립니다(관리자가 요청했으면 관리자 전원).
+      const vars = { 셀러: u.name, 캠페인: one('SELECT name FROM tap_campaigns WHERE id=?', tc.campaign)?.name, 결과: b.accept === false ? '거절' : '동의' }
+      const by = tc.by && one('SELECT id,role FROM users WHERE id=?', tc.by)
+      if (by?.role === 'agency') notify(by.id, 'tap_consent', vars)
+      else notifyAdmins('tap_consent', vars)
       return { ok: true }
     }
     case 'tapCreator':
@@ -528,25 +573,80 @@ export function parseCsv(textIn: string) {
   return out
 }
 type Line = { line: number; order: string; result: string; note: string }
-/** CSV 주문일(한국 시간) → DB 저장 형식(UTC 'YYYY-MM-DD HH:MM:SS'). 2026-12-01, 2026/12/01 13:20, 12/01/2026 1:20 PM 등을 받습니다. */
-export function orderTime(raw: string) {
+const monthNames = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+/** 시간대 표기 → 한국 시간과의 차이(시간). 표기가 없으면 한국 시간으로 봅니다. 알 수 없는 표기면 NaN. */
+function zoneOffset(rest: string): number {
+  const z = rest.trim().replace(/^\(|\)$/g, '').toUpperCase()
+  if (!z || z === 'KST' || z === 'UTC+9' || z === 'GMT+9' || z === 'UTC+09:00') return 9
+  if (z === 'Z' || z === 'UTC' || z === 'GMT') return 0
+  const named: Record<string, number> = { PST: -8, PDT: -7, MST: -7, MDT: -6, CST: -6, CDT: -5, EST: -5, EDT: -4, SGT: 8, JST: 9, BST: 1, CET: 1 }
+  if (z in named) return named[z]
+  const m = z.match(/^(?:UTC|GMT)?\s*([+-])(\d{1,2})(?::?(\d{2}))?$/)
+  if (m) return (m[1] === '-' ? -1 : 1) * (Number(m[2]) + Number(m[3] || 0) / 60)
+  return NaN
+}
+/**
+ * CSV 주문일 → DB 저장 형식(UTC 'YYYY-MM-DD HH:MM:SS'). 시간대 표기(Z, +09:00, UTC, PST 등)가 있으면 그 시간대로, 없으면 한국 시간으로 봅니다.
+ * 받는 형식: 2026-12-01 13:20(:05)(.000), 2026/12/01 오후 1:20, 2026년 12월 1일 13시 20분, 12/01/2026 1:20 PM(dmy=true면 01/12/2026),
+ * Dec 1, 2026 / 1 Dec 2026, 유닉스 시간(초·밀리초).
+ */
+export function orderTime(raw: string, dmy = false) {
   const s = raw.trim()
   if (!s) return null
   let y: number, mo: number, d: number, h = 0, mi = 0, sec = 0
-  let m = s.match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?\s*(AM|PM)?/i)
-  if (m) [y, mo, d, h, mi, sec] = [+m[1], +m[2], +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)]
-  else if ((m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?\s*(AM|PM)?/i)))
-    [mo, d, y, h, mi, sec] = [+m[1], +m[2], +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)]
-  else return null
-  const ampm = (m[7] || '').toUpperCase()
-  if (ampm === 'PM' && h < 12) h += 12
-  if (ampm === 'AM' && h === 12) h = 0
-  const t = Date.UTC(y, mo - 1, d, h, mi, sec) - 9 * 3600000
-  const check = new Date(t + 9 * 3600000)
-  if (Number.isNaN(t) || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d || h > 23 || mi > 59) return null
+  let rest = ''
+  let ampm = ''
+  const T = String.raw`(?:[ T]+(오전|오후|AM|PM)?\s*(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?\s*(AM|PM|오전|오후)?)?`
+  let m: RegExpMatchArray | null
+  if (/^\d{10}(\d{3})?$/.test(s)) {
+    // 유닉스 시간(API·일부 내보내기)
+    const t = Number(s.length === 13 ? s : s + '000')
+    if (t > Date.now() + 86400000) return null
+    return new Date(t).toISOString().slice(0, 19).replace('T', ' ')
+  }
+  if ((m = s.match(new RegExp(String.raw`^(\d{4})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})\.?` + T, 'i')))) {
+    ;[y, mo, d] = [+m[1], +m[2], +m[3]]
+    ;[ampm, h, mi, sec] = [m[4] || m[8] || '', +(m[5] || 0), +(m[6] || 0), +(m[7] || 0)]
+  } else if ((m = s.match(/^(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일(?:\s*\([^)]*\))?(?:\s*(오전|오후))?(?:\s*(\d{1,2})\s*(?:시|:)\s*(?:(\d{1,2})\s*분?)?(?::(\d{2}))?\s*(?:초)?)?/))) {
+    ;[y, mo, d] = [+m[1], +m[2], +m[3]]
+    ;[ampm, h, mi, sec] = [m[4] || '', +(m[5] || 0), +(m[6] || 0), +(m[7] || 0)]
+  } else if ((m = s.match(new RegExp(String.raw`^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})` + T, 'i')))) {
+    ;[mo, d, y] = dmy ? [+m[2], +m[1], +m[3]] : [+m[1], +m[2], +m[3]]
+    ;[ampm, h, mi, sec] = [m[4] || m[8] || '', +(m[5] || 0), +(m[6] || 0), +(m[7] || 0)]
+  } else if ((m = s.match(new RegExp(String.raw`^([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})` + T.replace('[ T]+', '[ T,]+'), 'i')))) {
+    ;[mo, d, y] = [monthNames.indexOf(m[1].slice(0, 3).toLowerCase()) + 1, +m[2], +m[3]]
+    ;[ampm, h, mi, sec] = [m[4] || m[8] || '', +(m[5] || 0), +(m[6] || 0), +(m[7] || 0)]
+  } else if ((m = s.match(new RegExp(String.raw`^(\d{1,2})[ -]([A-Za-z]{3,9})\.?[ -](\d{4})` + T, 'i')))) {
+    ;[d, mo, y] = [+m[1], monthNames.indexOf(m[2].slice(0, 3).toLowerCase()) + 1, +m[3]]
+    ;[ampm, h, mi, sec] = [m[4] || m[8] || '', +(m[5] || 0), +(m[6] || 0), +(m[7] || 0)]
+  } else return null
+  rest = s.slice(m[0].length)
+  if (!mo) return null
+  ampm = ampm.toUpperCase()
+  if (ampm === 'PM' || ampm === '오후') {
+    if (h < 12) h += 12
+  } else if ((ampm === 'AM' || ampm === '오전') && h === 12) h = 0
+  const offset = zoneOffset(rest)
+  if (Number.isNaN(offset)) return null
+  const local = Date.UTC(y, mo - 1, d, h, mi, sec)
+  const check = new Date(local)
+  if (Number.isNaN(local) || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d || h > 23 || mi > 59 || sec > 59) return null
+  const t = local - offset * 3600000
   // 미래 날짜는 받지 않습니다(하루 여유).
   if (t > Date.now() + 86400000) return null
   return new Date(t).toISOString().slice(0, 19).replace('T', ' ')
+}
+/** 파일의 '12/01/2026'처럼 앞뒤가 모두 12 이하인 날짜를 어떻게 읽을지: 어느 줄이든 앞자리가 12를 넘으면 일/월/연, 아니면 월/일/연(TikTok 미국식). */
+function slashOrder(values: string[]) {
+  let dmy = false,
+    mdy = false
+  for (const v of values) {
+    const m = v.trim().match(/^(\d{1,2})[/.-](\d{1,2})[/.-]\d{4}/)
+    if (!m) continue
+    if (+m[1] > 12) dmy = true
+    if (+m[2] > 12) mdy = true
+  }
+  return { dmy: dmy && !mdy, ambiguous: !dmy && !mdy && values.some((v) => /^\d{1,2}[/.-]\d{1,2}[/.-]\d{4}/.test(v.trim())), conflict: dmy && mdy }
 }
 export function importOrders(u: Row, csv: string, name: string, apply: boolean) {
   const table = parseCsv(csv)
@@ -558,6 +658,9 @@ export function importOrders(u: Row, csv: string, name: string, apply: boolean) 
   ) as Record<string, number>
   valid(col.order >= 0 && (col.sku >= 0 || col.product >= 0) && col.creator >= 0, '주문번호, SKU ID(또는 상품 ID), 크리에이터 열이 필요합니다. 양식을 내려받아 확인해 주세요.')
   const results: Line[] = []
+  // 날짜 순서(월/일 또는 일/월)는 파일 전체를 보고 한 번만 정합니다.
+  const dateOrder = col.date >= 0 ? slashOrder(table.slice(1).map((r) => String(r[col.date] ?? ''))) : { dmy: false, ambiguous: false, conflict: false }
+  valid(!dateOrder.conflict, '주문일 열에 월/일과 일/월 순서가 섞여 있습니다. 날짜를 2026-12-01처럼 연-월-일로 바꿔 올려 주세요.')
   const work = () => {
     for (let i = 1; i < table.length; i++) {
       const r = table[i]
@@ -590,6 +693,19 @@ export function importOrders(u: Row, csv: string, name: string, apply: boolean) 
         continue
       }
       const [sku] = matches
+      const when = orderTime(get('date'), dateOrder.dmy)
+      const ord = one('SELECT * FROM orders WHERE shop=? AND external=?', sku.shop, order)
+      if (get('date') && !when && !ord) {
+        push('건너뜀', '주문일을 확인해 주세요 ' + get('date'))
+        continue
+      }
+      // 주문일 없이 올라갔던(업로드한 날로 기록된) 주문은 주문일이 있는 파일을 다시 올리면 날짜를 바로잡고 관리 수수료·소속 계약을 다시 계산합니다.
+      let fixed = ''
+      if (ord && when && !ord.dated && ord.created !== when) {
+        run('UPDATE orders SET created=?,dated=1 WHERE id=?', when, ord.id)
+        for (const it of rows('SELECT id,channel FROM items WHERE oid=?', ord.id)) stampItem(it.id, it.channel || '')
+        fixed = ' · 주문일 보정 ' + when.slice(0, 10)
+      } else if (ord && when && !ord.dated) run('UPDATE orders SET dated=1 WHERE id=?', ord.id)
       const lines = rows(
         'SELECT i.* FROM items i JOIN orders o ON o.id=i.oid WHERE o.shop=? AND o.external=? AND i.sku=? LIMIT 2',
         sku.shop, order, sku.id,
@@ -628,7 +744,7 @@ export function importOrders(u: Row, csv: string, name: string, apply: boolean) 
           continue
         }
         if (existing.status === status && (commission == null || existing.actual != null)) {
-          push('변경 없음')
+          push(fixed ? '갱신' : '변경 없음', fixed.replace(' · ', ''))
           continue
         }
         if (restock) {
@@ -643,22 +759,17 @@ export function importOrders(u: Row, csv: string, name: string, apply: boolean) 
             run('INSERT INTO settlement_log(item,amount,method) VALUES(?,?,?)', existing.id, commission, '플랫폼 (CSV)')
           }
         }
-        push('갱신', status)
+        push('갱신', status + fixed)
         continue
       }
       if (!restock && sku.stock < qty) {
         push('건너뜀', '재고가 부족합니다. 현재 재고 ' + sku.stock + '개')
         continue
       }
-      const when = orderTime(get('date'))
-      if (get('date') && !when) {
-        push('건너뜀', '주문일을 확인해 주세요 ' + get('date'))
-        continue
-      }
       const oid =
-        one('SELECT id FROM orders WHERE shop=? AND external=?', sku.shop, order)?.id ??
+        ord?.id ??
         (when
-          ? run('INSERT INTO orders(shop,external,source,created) VALUES(?,?,?,?)', sku.shop, order, 'CSV', when)
+          ? run('INSERT INTO orders(shop,external,source,created,dated) VALUES(?,?,?,?,1)', sku.shop, order, 'CSV', when)
           : run('INSERT INTO orders(shop,external,source) VALUES(?,?,?)', sku.shop, order, 'CSV'))
       if (!restock) run('UPDATE skus SET stock=stock-? WHERE id=?', qty, sku.id)
       const item = run(
@@ -676,7 +787,7 @@ export function importOrders(u: Row, csv: string, name: string, apply: boolean) 
         run("UPDATE items SET actual=?,payment='플랫폼' WHERE id=?", commission, item)
         run('INSERT INTO settlement_log(item,amount,method) VALUES(?,?,?)', item, commission, '플랫폼 (CSV)')
       }
-      push('추가', status + (when ? '' : ' · 주문일 열이 없어 업로드한 날로 기록'))
+      push('추가', status + fixed + (when || ord ? '' : ' · 주문일 열이 없어 업로드한 날로 기록') + (when && dateOrder.ambiguous ? ' · 날짜를 월/일/연 순서로 읽음' : ''))
     }
     const count = (k: string) => results.filter((r) => r.result === k).length
     if (apply)

@@ -357,7 +357,7 @@ export function DashboardHome({
         ))}
       </div>
       <small>
-        주문 등록일(한국) · 취소·반품 제외 ·{' '}
+        주문일(한국, CSV 주문일 또는 등록일) · 취소·반품 제외 ·{' '}
         {brand ? '공급가는 주문 당시 기준' : agency ? '관리 수수료는 주문별 예상·확정액 기준' : '예상액은 확정분 포함'}
       </small>
       {admin && (

@@ -46,6 +46,7 @@ test('고정비 제휴는 방송 편성 시 청구서가 생기고, 계좌 이�
   act(harin, 'accept', { campaign: c.id })
   const at = addDays(today(), 10) + 'T20:00'
   act(admin, 'live', { campaign: c.id, title: '고정비 방송', at, status: '방송 예정', image: '/img/hero-m.webp', priority: 1 })
+  act(admin, 'liveApprove', { id: one("SELECT id FROM lives WHERE title='고정비 방송'")!.id })
   const g = one('SELECT * FROM charges WHERE campaign=?', c.id)!
   assert.equal(g.amount, 200000)
   assert.equal(g.vat, 20000, '고정비는 부가세 별도')

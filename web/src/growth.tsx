@@ -253,6 +253,15 @@ export function Billing({ u, data, action, List, notify }: Kit) {
       notify(String((e as Error).message || e))
     }
   }
+  const cardCheck = async (g: Row) => {
+    try {
+      const r = await api('pay/check', { id: g.id })
+      notify(r.message)
+      location.reload()
+    } catch (e) {
+      notify(String((e as Error).message || e))
+    }
+  }
   const reasons = admin ? ['브랜드 취소', '크리에이터 노쇼', '크리에이터 사정 취소', '운영 사정 취소'] : ['브랜드 취소']
   const total = (k: string) => charges.reduce((s, g) => s + (g[k] || 0), 0)
   const summary = chargeSummary(charges)
@@ -332,7 +341,11 @@ export function Billing({ u, data, action, List, notify }: Kit) {
               {admin && g.status === '입금 확인 중' && action('입금 미확인 (결제 대기로)', 'chargeTransferReject', { id: g.id })}
               {brand && g.status === '입금 확인 중' && <span className="hint">입금 확인 중에는 취소할 수 없어요. 확인이 끝나면 환불 규칙에 따라 취소할 수 있습니다.</span>}
               {g.status === '카드 처리 중' && <span className="hint">카드사에서 처리 중입니다. 잠시 뒤 새로고침해 주세요.</span>}
+              {admin && g.status === '카드 처리 중' && <button onClick={() => cardCheck(g)}>카드사 상태 확인</button>}
+              {g.cancelled_at && !['취소', '환불 완료', '부분 환불', '환불 대기'].includes(g.status) && <span className="hint">취소됨 · 환불 없음{g.refund_reason ? ' · ' + g.refund_reason : ''}</span>}
+              {admin && g.liveStatus === '노쇼' && g.status === '결제 완료' && g.payment_key && !g.cancelled_at && <span className="hint">노쇼 처리된 방송입니다. 노쇼 사유로 카드 취소해 주세요.</span>}
               {(admin || brand) &&
+                !g.cancelled_at &&
                 !['취소', '환불 완료', '부분 환불', '환불 대기', '입금 확인 중', '카드 처리 중'].includes(g.status) &&
                 (g.method === '카드' && g.status === '결제 완료'
                   ? reasons.map((r) => (

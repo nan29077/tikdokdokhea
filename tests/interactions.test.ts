@@ -46,11 +46,13 @@ test('직접 입력한 팔로워 수는 관리자 확인 전까지 오픈 제휴
 test('고정비 청구는 브랜드에게 알리고, 방송이 임박한 미결제 청구는 브랜드가 지울 수 없다', () => {
   const c = one("SELECT c.* FROM campaigns c WHERE c.creator=3 AND c.accepted=1 ORDER BY id LIMIT 1")!
   run("UPDATE campaigns SET pricing='고정비형',fixed_fee=100000 WHERE id=?", c.id)
-  act(admin, 'live', { campaign: c.id, title: '임박 방송', at: today() + 'T22:00', status: '방송 예정', image: '', priority: 1 })
+  act(admin, 'live', { campaign: c.id, title: '임박 방송', at: addDays(today(), 1) + 'T22:00', status: '방송 예정', image: '', priority: 1 })
+  act(brand, 'liveApprove', { id: one("SELECT id FROM lives WHERE title='임박 방송'")!.id })
   const g = one("SELECT g.* FROM charges g JOIN lives l ON l.id=g.live WHERE l.title='임박 방송'")!
   assert.match(last(4, 'charge_request')!.body, /110,000원/)
   assert.throws(() => act(brand, 'chargeCancel', { id: g.id, reason: '브랜드 취소' }), /결제 전에 취소할 수 없습니다/)
   act(admin, 'live', { campaign: c.id, title: '여유 방송', at: addDays(today(), 10) + 'T20:00', status: '방송 예정', image: '', priority: 1 })
+  act(brand, 'liveApprove', { id: one("SELECT id FROM lives WHERE title='여유 방송'")!.id })
   const far = one("SELECT g.* FROM charges g JOIN lives l ON l.id=g.live WHERE l.title='여유 방송'")!
   act(brand, 'chargeCancel', { id: far.id, reason: '브랜드 취소' })
   assert.equal(one('SELECT status FROM charges WHERE id=?', far.id)!.status, '취소')
