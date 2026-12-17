@@ -77,6 +77,10 @@ test('TAP 캠페인: 브랜드 상품 심사, 에이전시는 소속만 참여, 
   act(agency, 'tapCreator', { campaign: tap.id, creator: 3 })
   assert.equal(one('SELECT 1 FROM campaigns WHERE product=? AND creator=3', p.id), undefined, '심사 전에는 제휴가 생기지 않습니다')
   act(admin, 'tapReview', { id: one('SELECT id FROM tap_products WHERE product=?', p.id)!.id, status: '승인' })
+  // MCN이 넣은 크리에이터는 본인이 동의해야 참여가 확정되고 제휴가 생긴다
+  assert.equal(one('SELECT 1 FROM campaigns WHERE product=? AND creator=3', p.id), undefined, '동의 전에는 제휴가 생기지 않습니다')
+  assert.ok(one("SELECT 1 FROM notices WHERE uid=3 AND kind='tap_invite'"))
+  act(creator, 'tapConsent', { campaign: tap.id, accept: true })
   const c = one('SELECT * FROM campaigns WHERE product=? AND creator=3', p.id)!
   assert.equal(c.tap, tap.id)
   assert.equal(c.rate, 10, '총수수료 20% × 크리에이터 몫 50%')

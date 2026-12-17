@@ -133,6 +133,8 @@ test('기한 안에 입금하지 않은 환수 금액은 다음 정산금을 지
     return d.toISOString().slice(0, 7)
   }
   const uid = run("INSERT INTO users(name,role) VALUES('상계 셀러','creator')")
+  // 지급 완료는 관리자가 확인한 지급 계좌가 있어야 한다
+  run("INSERT INTO tax_profiles(uid,kind,name,bank,account,holder,verified) VALUES(?,'개인','상계 셀러','국민은행','123-456','상계 셀러',1)", uid)
   const who = user(uid)
   const product = one('SELECT id FROM products ORDER BY id LIMIT 1')!.id
   const camp = run('INSERT INTO campaigns(product,creator,accepted) VALUES(?,?,1)', product, uid)

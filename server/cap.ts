@@ -49,6 +49,9 @@ CREATE TABLE IF NOT EXISTS violations(id INTEGER PRIMARY KEY,creator INTEGER REF
   // 관리 수수료 정산: 에이전시 수령 확인과 이의 제기
   column('agency_payouts', 'received', 'TEXT')
   column('agency_payouts', 'dispute', "TEXT DEFAULT ''")
+  // TikTok 연동 준비: Partner Center 연결(바인딩) ID와 마지막 동기화 시각
+  column('agency_links', 'external', "TEXT DEFAULT ''")
+  column('agency_links', 'synced', 'TEXT')
 })
 
 function valid(test: unknown, msg = '입력값을 확인해 주세요.'): asserts test {
@@ -172,6 +175,10 @@ export function capData(u: Row) {
   )
   const membership = creator && u.agency ? one('SELECT id,name FROM users WHERE id=?', u.agency) ?? null : null
   const capAlerts = alerts(u, links, linkChanges)
+  // 사이트에서 계약이 끝났는데 TikTok Partner Center 쪽은 아직 연결된 경우, 계약 당사자에게 해제할 일을 띄웁니다.
+  if (admin || agency)
+    for (const l of links.filter((l) => ['만료', '해지'].includes(l.status) && l.tiktok === '연결됨'))
+      capAlerts.push({ key: 't' + l.id, text: `Partner Center 연결 해제 필요 · ${l.party} · ${l.creatorName} (사이트 계약 ${l.status}) · 해제 후 TikTok 상태를 '해제'로 바꿔 주세요` })
   if (admin) for (const r of leaves.filter((r) => r.status === '해제 신청')) capAlerts.push({ key: 'l' + r.id, text: `소속 해제 신청 · ${r.agencyName} · ${r.creatorName}` })
   return { links, linkChanges, linkCandidates, leads, violations, leaves, membership, ...feeData(u), capAlerts }
 }
@@ -402,7 +409,8 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
       // Partner Center에서 보낸 연결 요청의 TikTok 쪽 상태
       const l = link()
       check(party(l))
-      run('UPDATE agency_links SET tiktok=? WHERE id=?', z.enum(tiktokStates).parse(b.tiktok), l.id)
+      const external = b.external === undefined ? l.external : z.string().trim().max(64).regex(/^[\w-]*$/, 'TikTok 연결 ID는 영문·숫자만 입력해 주세요.').parse(b.external)
+      run('UPDATE agency_links SET tiktok=?,external=? WHERE id=?', z.enum(tiktokStates).parse(b.tiktok), external, l.id)
       return { ok: true }
     }
     case 'linkChange': {

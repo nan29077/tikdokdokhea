@@ -57,6 +57,8 @@ export function taxSplit(gross: number, p?: Row | null, direction: '지급' | '�
 const PAID = "g.status IN ('결제 완료','부분 환불','환불 대기')"
 const PM = "substr(datetime(g.paid_at,'+9 hours'),1,7)"
 const KM = "substr(datetime(o.created,'+9 hours'),1,7)"
+/** 크리에이터·소속사 고정비 몫의 정산 월: 방송이 '종료'된 방송일의 달(방송 시간은 한국 시간으로 저장). 방송과 무관한 청구는 결제한 달. */
+const LM = `CASE WHEN g.live IS NULL THEN ${PM} WHEN l.status='종료' THEN substr(replace(l.at,'T',' '),1,7) END`
 /** 한 달의 정산 명세서 초안(확정 전 계산값). uid를 주면 그 계정만 계산합니다. */
 export function draftStatements(month: string, uid?: number, carry = true): Row[] {
   const out: Record<number, Row> = {}
@@ -68,8 +70,8 @@ export function draftStatements(month: string, uid?: number, carry = true): Row[
     s.lines.push(line)
   }
   const charges = rows(
-    `SELECT g.*,c.creator,p.name productName,l.title liveTitle,b.name brandName FROM charges g JOIN campaigns c ON c.id=g.campaign JOIN products p ON p.id=c.product
-     JOIN users b ON b.id=g.brand LEFT JOIN lives l ON l.id=g.live WHERE ${PAID} AND ${PM}=?`,
+    `SELECT g.*,c.creator,p.name productName,l.title liveTitle,b.name brandName,${PM} payMonth,${LM} workMonth FROM charges g JOIN campaigns c ON c.id=g.campaign JOIN products p ON p.id=c.product
+     JOIN users b ON b.id=g.brand LEFT JOIN lives l ON l.id=g.live WHERE ${PAID} AND (${PM}=?1 OR ${LM}=?1)`,
     month,
   )
   for (const g of charges) {
@@ -80,7 +82,9 @@ export function draftStatements(month: string, uid?: number, carry = true): Row[
     const platform = Math.round((net * rate) / 100)
     const agencyShare = g.mgmt_rate ? Math.round(((net - platform) * g.mgmt_rate) / 100) : 0
     const what = `${g.productName} · ${g.liveTitle || '방송'}`
-    add(g.brand, '청구', { label: '고정비 방송', detail: what, amount: net, vat })
+    // 브랜드 세금계산서는 결제한 달, 크리에이터·소속사 몫은 방송이 끝난 달(방송과 무관한 청구는 결제한 달)에 넣습니다.
+    if (g.payMonth === month) add(g.brand, '청구', { label: '고정비 방송', detail: what, amount: net, vat })
+    if (g.workMonth !== month) continue
     add(g.creator, '지급', { label: '고정비 방송 정산', detail: what, amount: net - platform - agencyShare })
     const agency = g.mgmt_agency && one("SELECT id FROM users WHERE id=? AND role='agency'", g.mgmt_agency)
     if (agency && agencyShare) add(g.mgmt_agency, '지급', { label: '고정비 방송 관리 수수료', detail: what, amount: agencyShare })
@@ -135,8 +139,21 @@ function changedOn(uid: number, month: string, direction: string) {
   return last || new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)
 }
 const confirmedFor = (uid: number, month: string) => !!one('SELECT 1 FROM statements WHERE uid=? AND month=?', uid, month)
+/** 화면 조회(taxData) 한 번 동안만 쓰는 계산 캐시. 쓰기 작업 중에는 쓰지 않습니다. */
+let memo: { drafts: Map<string, Row[]>; carried: Map<string, Row[]> } | null = null
 /** 확정된 지난 명세서와 지금 다시 계산한 금액의 차이(이미 다른 명세서로 넘긴 조정은 뺌). */
-function carried(uid?: number) {
+function carried(uid?: number): Row[] {
+  if (memo) {
+    const key = String(uid ?? 'all')
+    const hit = memo.carried.get(key) ?? memo.carried.get('all')?.filter((a) => uid == null || a.uid === uid)
+    if (hit) return hit
+    const out = carriedNow(uid)
+    memo.carried.set(key, out)
+    return out
+  }
+  return carriedNow(uid)
+}
+function carriedNow(uid?: number) {
   const done = rows(`SELECT * FROM statements WHERE month<? ${uid ? 'AND uid=?' : ''}`, kstMonth(), ...(uid ? [uid] : []))
   const recalc: Record<string, Row[]> = {}
   const moved: Record<string, { amount: number; vat: number }> = {}
@@ -149,7 +166,9 @@ function carried(uid?: number) {
       }
   const out: Row[] = []
   for (const s of done) {
-    const now = (recalc[s.month] ||= draftStatements(s.month, undefined, false)).find((d) => d.uid === s.uid)
+    const all = memo?.drafts.get(s.month) ?? (recalc[s.month] ||= draftStatements(s.month, undefined, false))
+    memo?.drafts.set(s.month, all)
+    const now = all.find((d) => d.uid === s.uid)
     // 확정 금액에는 그 달에 넘겨받은 조정 줄도 들어 있으므로 다시 계산한 값과 비교할 때 뺍니다.
     // 환수 상계 줄(offset)은 공급가액이 아니라 지급할 현금에서 뺀 것이므로 비교에서 제외합니다.
     const own = (JSON.parse(s.lines || '[]') as Row[]).filter((l) => !l.adjust && !l.reference && !l.offset).reduce((a, l) => a + l.amount, 0)
@@ -247,9 +266,18 @@ function parseStatement(s: Row): Row {
 }
 
 export function taxData(u: Row) {
-  const admin = u.role === 'admin'
   if (!['admin', 'brand', 'agency', 'creator'].includes(u.role)) return { taxProfile: null, statements: [] }
   overdueRepay()
+  // 지난 달 재계산을 한 번만 하도록 조회하는 동안 계산 결과를 재사용합니다.
+  memo = { drafts: new Map(), carried: new Map() }
+  try {
+    return taxView(u)
+  } finally {
+    memo = null
+  }
+}
+function taxView(u: Row) {
+  const admin = u.role === 'admin'
   const mine = one('SELECT * FROM tax_profiles WHERE uid=?', u.id) || null
   const confirmed = rows(
     `SELECT s.*,u.name,u.role FROM statements s JOIN users u ON u.id=s.uid WHERE ${admin ? '1' : 's.uid=?'} ORDER BY s.month DESC,s.id DESC`,
@@ -257,7 +285,8 @@ export function taxData(u: Row) {
   )
     .map(parseStatement)
     // 지급 완료 때 상계될 기한 지난 환수 금액을 미리 보여 줍니다.
-    .map((s) => (s.direction === '지급' && s.status === '확정' ? { ...s, pendingOffset: overdueRepays(s.uid).reduce((a, r) => a + Number(r.net), 0) } : s))
+    .map((s) => (s.direction === '지급' && s.status === '확정' ? { ...s, pendingOffset: overdueRepays(s.uid).reduce((a, r) => a + Number(r.net), 0),
+      payeeReady: !!one("SELECT 1 FROM tax_profiles WHERE uid=? AND verified=1 AND account<>'' AND bank<>''", s.uid) } : s))
   const months = [...new Set([kstMonth(), kstMonth(-1), kstMonth(-2), ...confirmed.map((s) => s.month as string)])].sort().reverse()
   // 확정 전 금액도 미리 보여 줍니다.
   const drafts = months
@@ -267,7 +296,8 @@ export function taxData(u: Row) {
     .filter((d) => !confirmed.some((s) => s.month === d.month && s.uid === d.uid))
     .map((d): Row => {
       const who = one('SELECT name,role FROM users WHERE id=?', d.uid)
-      return { ...d, id: 'd' + d.month + '-' + d.uid, name: who?.name, role: who?.role, status: '확정 전', draft: true }
+      return { ...d, id: 'd' + d.month + '-' + d.uid, name: who?.name, role: who?.role, status: '확정 전', draft: true,
+        needsProfile: d.direction !== '청구' && who?.role === 'agency' && !one('SELECT 1 FROM tax_profiles WHERE uid=?', d.uid) }
     })
   return {
     taxProfile: mine,
@@ -355,9 +385,17 @@ export function taxChange(u: Row, action: string, b: Row): Row | undefined {
       const targets = draftStatements(month, only).filter((d) => d.gross > 0 || (d.gross < 0 && d.lines.some((l: Row) => l.adjust)))
       valid(targets.length, '확정할 정산 금액이 없습니다.')
       let done = 0
+      const waiting: string[] = []
       for (const d of targets) {
         if (one('SELECT 1 FROM statements WHERE month=? AND uid=?', month, d.uid)) continue
         const p = one('SELECT * FROM tax_profiles WHERE uid=?', d.uid)
+        // MCN·에이전시는 사업자라 지급 정보가 없으면 개인 3.3%로 잘못 계산됩니다. 정보를 받은 뒤 확정합니다.
+        const who = one('SELECT name,role FROM users WHERE id=?', d.uid)
+        if (d.direction !== '청구' && !p && who?.role === 'agency') {
+          waiting.push(who.name)
+          notify(d.uid, 'tax_profile', {}, 'tax-profile-' + month)
+          continue
+        }
         const owed = d.direction === '입금'
         const amounts = d
         run(
@@ -381,7 +419,8 @@ export function taxChange(u: Row, action: string, b: Row): Row | undefined {
         }
         done++
       }
-      return { ok: true, done }
+      valid(done || !waiting.length, `지급 정보가 없는 MCN·에이전시(${waiting.join(', ')})는 확정하지 않았습니다. 사업자·지급 정보를 받은 뒤 다시 확정해 주세요.`)
+      return { ok: true, done, waiting }
     }
     case 'statementReopen': {
       check(admin)
@@ -398,6 +437,9 @@ export function taxChange(u: Row, action: string, b: Row): Row | undefined {
       const s = one('SELECT * FROM statements WHERE id=?', id.parse(b.id))
       check(s)
       valid(s.direction === '지급' && s.status === '확정', '확정된 지급 명세서만 지급 완료로 바꿀 수 있습니다.')
+      // 관리자가 확인한 지급 계좌가 있어야 지급 완료로 바꿀 수 있습니다.
+      const payee = one('SELECT verified,account,bank FROM tax_profiles WHERE uid=?', s.uid)
+      valid(payee?.verified && payee.account && payee.bank, '받는 분의 지급 정보(은행·계좌)를 관리자가 확인한 뒤 지급 완료로 바꿀 수 있습니다. 사업자·지급 정보에서 확인해 주세요.')
       // 지급 직전에 확정 뒤 생긴 환불·반품을 먼저 뺍니다.
       const deducted = deductCarry(s.uid)
       // 기한 지난 환수 입금 요청이 있으면 이번 지급액에서 먼저 뺍니다.

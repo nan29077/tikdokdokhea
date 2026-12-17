@@ -12,6 +12,8 @@ export const one = (q: string, ...p: SQLInputValue[]) => db.prepare(q).get(...p)
 export const rows = (q: string, ...p: SQLInputValue[]) => db.prepare(q).all(...p) as Row[]
 export const run = (q: string, ...p: SQLInputValue[]) =>
   Number(db.prepare(q).run(...p).lastInsertRowid)
+/** 바뀐 행 수(조건부 UPDATE로 상태를 잠글 때) */
+export const changes = (q: string, ...p: SQLInputValue[]) => Number(db.prepare(q).run(...p).changes)
 export const token = () => randomBytes(32).toString('hex')
 export const hash = (s: string) => createHash('sha256').update(s).digest('hex')
 export function transaction<T>(fn: () => T) {

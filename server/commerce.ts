@@ -168,9 +168,11 @@ export function dashboard(u: Row) {
   const joins =
     ' FROM campaigns c JOIN products p ON p.id=c.product JOIN users u ON u.id=c.creator '
   const items = rows(
-    `SELECT i.id,o.external,o.created,o.source,i.status,i.qty,s.name optionName,p.name,p.id product,t.price,${agency ? 'coalesce(i.mgmt_agency=?,0) ownManagement,' : ''}${a ? 'i.tracking,p.brand,c.creator creatorId,' : ''}${brand ? 't.cost,t.cost*i.qty supply' : 'u.name creator,coalesce(i.rate,t.rate) rate,i.actual,i.payment,i.platform_rate,i.mgmt_rate,round(t.price*coalesce(i.rate,t.rate)*i.qty/100) estimate'}${a ? ',t.cost,t.cost*i.qty supply' : ''} FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN skus s ON s.id=i.sku JOIN campaigns c ON c.id=i.campaign JOIN users u ON u.id=c.creator JOIN products p ON p.id=c.product WHERE ${where} ORDER BY i.id DESC`,
+    `SELECT i.id,o.external,o.created,o.source,i.status,i.qty,s.name optionName,p.name,p.id product,t.price,${agency ? 'coalesce(i.mgmt_agency=?,0) ownManagement,' : ''}${a ? 'i.tracking,p.brand,c.creator creatorId,' : ''}${brand ? 't.cost,t.cost*i.qty supply' : 'u.name creator,coalesce(i.rate,t.rate) rate,i.actual,i.payment,i.platform_rate,i.mgmt_rate,round(t.price*coalesce(i.rate,t.rate)*i.qty/100) estimate'}${a ? ',t.cost,t.cost*i.qty supply' : ''} FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN skus s ON s.id=i.sku JOIN campaigns c ON c.id=i.campaign JOIN users u ON u.id=c.creator JOIN products p ON p.id=c.product WHERE ${agency ? `(${where} OR i.mgmt_agency=?)` : where} ORDER BY i.id DESC`,
     ...(agency ? [u.id] : []),
     ...args,
+    // 소속이 해제된 셀러라도 관리 수수료를 받는 지난 주문은 MCN이 계속 볼 수 있습니다.
+    ...(agency ? [u.id] : []),
   )
   for (const item of items)
     if (['반품', '취소'].includes(item.status)) {
@@ -202,7 +204,8 @@ export function dashboard(u: Row) {
     ).map((c): Row => ({ ...c, stage: campaignStatus(c) })),
     lives: rows(
       'SELECT l.*,' + (brand ? "CASE WHEN c.tap IS NULL THEN u.name ELSE 'TAP 참여 셀러' END" : 'u.name') +
-        ' person,(SELECT stream FROM live_streams WHERE live=l.id) stream' +
+        ' person,c.pricing,c.fixed_fee,c.live_limit,(SELECT stream FROM live_streams WHERE live=l.id) stream' +
+        ",(SELECT status FROM charges WHERE live=l.id ORDER BY id DESC LIMIT 1) chargeStatus" +
         joins +
         'JOIN lives l ON l.campaign=c.id WHERE ' +
         where +
@@ -674,11 +677,32 @@ export function change(u: Row, action: string, b: Row) {
         demo || b.test ? 1 : 0,
       ]
       let liveId: number
+      // 고정비 제휴는 브랜드가 일정을 승인해야 청구됩니다. 관리자가 직접 편성한 방송은 승인된 것으로 봅니다.
+      const fixed = c.pricing && c.pricing !== '커미션형' && c.fixed_fee && l.status !== '하이라이트'
+      if (fixed && admin && c.live_limit != null)
+        valid(
+          one("SELECT count(*) n FROM lives WHERE campaign=? AND brand_ok=1 AND status<>'하이라이트' AND id<>?", c.id, b.id ? key() : 0)!.n < c.live_limit,
+          `이 제휴의 방송 횟수 상한(${c.live_limit}회)을 모두 사용했습니다.`,
+        )
+      let pending = false
       if (b.id) {
         liveId = key()
-        const original = one('SELECT campaign,visible,status FROM lives WHERE id=?', key())
+        const original = one('SELECT campaign,visible,status,at,brand_ok FROM lives WHERE id=?', key())
         check(original && (admin || !original.visible))
         broadcastCampaign(original.campaign)
+        if (!admin && (original.campaign !== c.id || original.at !== l.at)) {
+          // 청구된 방송의 일정은 크리에이터가 바꿀 수 없습니다(환불 규칙이 방송일 기준). 청구 전이면 다시 승인을 받습니다.
+          valid(
+            !one("SELECT 1 FROM charges WHERE live=? AND status NOT IN ('취소','환불 완료')", liveId),
+            '고정비가 청구된 방송은 일정·제휴를 바꿀 수 없습니다. 브랜드나 관리자에게 변경을 요청해 주세요.',
+          )
+          run('UPDATE lives SET brand_ok=0 WHERE id=?', liveId)
+          pending = !!fixed
+        } else if (!admin && original.brand_ok === -1) {
+          // 반려된 일정을 고쳐 다시 내면 승인 대기로 돌아갑니다.
+          run('UPDATE lives SET brand_ok=0 WHERE id=?', liveId)
+          pending = !!fixed
+        }
         if (original.campaign !== c.id || (l.status === '하이라이트' && original.status !== l.status)) {
           // 결제 전에는 기존 청구를 정리하고 새 편성으로 다시 계산한다. 완료 내역은 원래 제휴에 보존한다.
           valid(
@@ -693,11 +717,18 @@ export function change(u: Row, action: string, b: Row) {
           ...fields,
           key(),
         )
-      } else
+      } else {
         liveId = run(
-          'INSERT INTO lives(campaign,title,at,status,image,link,post,visible,priority,test) VALUES(?,?,?,?,?,?,?,?,?,?)',
+          'INSERT INTO lives(campaign,title,at,status,image,link,post,visible,priority,test,brand_ok) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
           ...fields,
+          admin ? 1 : 0,
         )
+        pending = !admin && !!fixed
+      }
+      if (pending) {
+        const info = one('SELECT p.brand,p.name,u.name person,c.tap FROM campaigns c JOIN products p ON p.id=c.product JOIN users u ON u.id=c.creator WHERE c.id=?', c.id)
+        notify(info?.brand, 'live_approval', { 셀러: info?.tap ? 'TAP 참여 셀러' : info?.person, 상품: info?.name, 일정: l.at.replace('T', ' ').slice(0, 16) })
+      }
       // 고정비가 있는 제휴는 방송 편성 시 청구서를 만듭니다.
       liveCharge(liveId)
       if (admin && stream !== undefined) {

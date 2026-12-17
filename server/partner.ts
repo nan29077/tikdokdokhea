@@ -9,8 +9,9 @@ import { check } from './commerce.ts'
 import { normalizeHandle } from './tiktok.ts'
 import { channelOf, importCap, stampItem } from './cap.ts'
 import { afterSample } from './growth.ts'
-import { campaignNotice } from './notify.ts'
+import { campaignNotice, notify, notifyAdmins } from './notify.ts'
 import { pricings, pricingOf } from './billing.ts'
+import { shopApiStatus } from './tiktokShop.ts'
 import type { Row } from '../web/src/catalog.ts'
 
 transaction(() => {
@@ -44,6 +45,14 @@ CREATE TABLE IF NOT EXISTS tap_products(id INTEGER PRIMARY KEY,campaign INTEGER 
 CREATE TABLE IF NOT EXISTS tap_creators(campaign INTEGER REFERENCES tap_campaigns,creator INTEGER REFERENCES users,added TEXT DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(campaign,creator));
 CREATE TABLE IF NOT EXISTS imports(id INTEGER PRIMARY KEY,uid INTEGER REFERENCES users,name TEXT,total INTEGER,added INTEGER,updated INTEGER,skipped INTEGER,created TEXT DEFAULT CURRENT_TIMESTAMP);`)
 
+  // TAP 참여 상태: 참여(확정) / 동의 대기(관리자·MCN이 넣어 크리에이터 동의 필요) / 신청(크리에이터 직접 신청, 관리자 승인 필요)
+  column('tap_creators', 'status', "TEXT DEFAULT '참여'")
+  column('tap_creators', 'by', 'INTEGER')
+  // TikTok 연동 준비: 2단계에서 Partner Center API가 돌려주는 ID와 마지막 동기화 시각을 담습니다.
+  column('tap_campaigns', 'external', "TEXT DEFAULT ''")
+  column('tap_campaigns', 'synced', 'TEXT')
+  column('tap_products', 'external', "TEXT DEFAULT ''")
+  column('shops', 'synced', 'TEXT')
   // 기존 제휴를 한 번만 보정한다. 재시작 때마다 나중에 변경한 상품 조건을 덮어쓰지 않는다.
   db.exec('CREATE TABLE IF NOT EXISTS schema_migrations(name TEXT PRIMARY KEY,applied TEXT DEFAULT CURRENT_TIMESTAMP)')
   if (!one("SELECT 1 FROM schema_migrations WHERE name='tap_pricing_v1'")) {
@@ -80,10 +89,10 @@ function syncTap(campaign: number) {
   // 주문·방송 이력은 남기고, 참여 또는 상품 승인이 끝난 연결 제휴만 닫는다.
   run(`UPDATE campaigns SET closed=1 WHERE tap=? AND (
     ?='종료' OR NOT EXISTS(SELECT 1 FROM tap_products tp WHERE tp.campaign=campaigns.tap AND tp.product=campaigns.product AND tp.status='승인')
-    OR NOT EXISTS(SELECT 1 FROM tap_creators tc WHERE tc.campaign=campaigns.tap AND tc.creator=campaigns.creator))`, campaign, t.status)
+    OR NOT EXISTS(SELECT 1 FROM tap_creators tc WHERE tc.campaign=campaigns.tap AND tc.creator=campaigns.creator AND tc.status='참여'))`, campaign, t.status)
   if (t.status === '종료') return
   for (const p of rows("SELECT * FROM tap_products WHERE campaign=? AND status='승인'", campaign))
-    for (const c of rows('SELECT creator FROM tap_creators WHERE campaign=?', campaign))
+    for (const c of rows("SELECT creator FROM tap_creators WHERE campaign=? AND status='참여'", campaign))
       run(
         // 상품의 정산 방식(커미션형 / 고정비+커미션형 / 고정비형)과 고정비도 함께 이어 받습니다.
         `INSERT INTO campaigns(product,creator,rate,starts,ends,tap,sample_rule,pricing,fixed_fee)
@@ -119,7 +128,8 @@ export function partnerData(u: Row) {
       ? "t.status<>'종료' OR t.id IN (SELECT campaign FROM tap_products tp JOIN products p ON p.id=tp.product WHERE p.brand=?)"
       : agency
         ? "t.status<>'종료' OR t.id IN (SELECT campaign FROM tap_creators WHERE creator IN (" + mine + '))'
-        : 't.id IN (SELECT campaign FROM tap_creators WHERE creator=?)'
+        : // 크리에이터는 모집·진행 중인 캠페인에 직접 참여를 신청할 수 있습니다.
+          "t.status<>'종료' OR t.id IN (SELECT campaign FROM tap_creators WHERE creator=?)"
   return {
     shops:
       admin || brand
@@ -139,13 +149,13 @@ export function partnerData(u: Row) {
           )
         : [],
     tap: rows(
-      `SELECT t.*,(SELECT count(*) FROM tap_creators WHERE campaign=t.id) creators,(SELECT count(*) FROM tap_products WHERE campaign=t.id AND status='승인') products
+      `SELECT t.*,(SELECT count(*) FROM tap_creators WHERE campaign=t.id AND status='참여') creators,(SELECT count(*) FROM tap_products WHERE campaign=t.id AND status='승인') products
        FROM tap_campaigns t WHERE ${tapScope} ORDER BY t.id DESC`,
       ...(admin ? [] : [u.id]),
     ),
     tapProducts: rows(
       `SELECT tp.*,p.name,p.brand,b.name brandName,t.share FROM tap_products tp JOIN products p ON p.id=tp.product JOIN users b ON b.id=p.brand JOIN tap_campaigns t ON t.id=tp.campaign
-       WHERE ${admin ? '1' : brand ? 'p.brand=?' : "tp.status='승인'"}`,
+       WHERE ${admin ? '1' : brand ? 'p.brand=?' : "tp.status='승인' AND t.status<>'종료'"}`,
       ...(brand ? [u.id] : []),
     ),
     // 브랜드는 파트너 캠페인에서 상품별 성과만 보고 크리에이터 명단은 보지 않습니다(TikTok 파트너 캠페인과 같은 기준).
@@ -166,6 +176,7 @@ export function partnerData(u: Row) {
             ...(admin ? [] : [u.id]),
           )
         : [],
+    shopApi: admin ? shopApiStatus() : null,
     imports: admin ? rows('SELECT m.*,u.name person FROM imports m JOIN users u ON u.id=m.uid ORDER BY m.id DESC LIMIT 30') : [],
     expiring: admin || brand
       ? rows(
@@ -328,15 +339,17 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
           share: z.coerce.number().min(1).max(100),
           status: z.enum(tapStatuses),
           memo: maybe,
+          // Partner Center 캠페인 ID(선택). 2단계 API 연동 때 이 값으로 맞춥니다.
+          external: z.string().trim().max(64).regex(/^[\w-]*$/, 'TikTok 캠페인 ID는 영문·숫자만 입력해 주세요.').default(''),
         })
         .parse(b)
       valid(!f.starts || !f.ends || f.starts <= f.ends, '종료일이 시작일보다 빠릅니다.')
-      const values = [f.name, f.starts, f.ends, f.share, f.status, f.memo]
+      const values = [f.name, f.starts, f.ends, f.share, f.status, f.memo, f.external]
       if (b.id) {
         check(one('SELECT 1 FROM tap_campaigns WHERE id=?', key()))
-        run('UPDATE tap_campaigns SET name=?,starts=?,ends=?,share=?,status=?,memo=? WHERE id=?', ...values, key())
+        run('UPDATE tap_campaigns SET name=?,starts=?,ends=?,share=?,status=?,memo=?,external=? WHERE id=?', ...values, key())
         syncTap(key())
-      } else run('INSERT INTO tap_campaigns(name,starts,ends,share,status,memo) VALUES(?,?,?,?,?,?)', ...values)
+      } else run('INSERT INTO tap_campaigns(name,starts,ends,share,status,memo,external) VALUES(?,?,?,?,?,?,?)', ...values)
       return { ok: true }
     }
     case 'tapProduct': {
@@ -369,11 +382,49 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
       syncTap(tp.campaign)
       return { ok: true }
     }
+    case 'tapJoin': {
+      // 크리에이터 직접 참여 신청 → 최고 관리자 승인(tapCreatorDecide)
+      check(u.role === 'creator')
+      const campaign = one("SELECT * FROM tap_campaigns WHERE id=? AND status<>'종료'", id.parse(b.campaign))
+      valid(campaign, '모집 중이거나 진행 중인 캠페인을 선택해 주세요.')
+      valid(one('SELECT 1 FROM tiktok_accounts WHERE uid=? AND handle IS NOT NULL', u.id), '먼저 TikTok 연동 메뉴에서 틱톡 아이디를 등록해 주세요.')
+      valid(!one('SELECT 1 FROM tap_creators WHERE campaign=? AND creator=?', campaign.id, u.id), '이미 신청했거나 참여 중인 캠페인입니다.')
+      run("INSERT INTO tap_creators(campaign,creator,status,by) VALUES(?,?,'신청',?)", campaign.id, u.id, u.id)
+      notifyAdmins('tap_join', { 셀러: u.name, 캠페인: campaign.name })
+      return { ok: true }
+    }
+    case 'tapCreatorDecide': {
+      // 관리자: 직접 신청 승인·거절
+      needAdmin()
+      const tc = one("SELECT tc.*,t.name FROM tap_creators tc JOIN tap_campaigns t ON t.id=tc.campaign WHERE tc.campaign=? AND tc.creator=? AND tc.status='신청'", id.parse(b.campaign), id.parse(b.creator))
+      valid(tc, '처리할 참여 신청이 없습니다.')
+      if (b.approve === false) run('DELETE FROM tap_creators WHERE campaign=? AND creator=?', tc.campaign, tc.creator)
+      else {
+        run("UPDATE tap_creators SET status='참여' WHERE campaign=? AND creator=?", tc.campaign, tc.creator)
+        syncTap(tc.campaign)
+      }
+      notify(tc.creator, 'tap_result', { 캠페인: tc.name, 결과: b.approve === false ? '거절' : '승인', 메모: b.approve === false ? '' : '제휴 메뉴에서 연결된 상품을 확인하고 수락해 주세요.' })
+      return { ok: true }
+    }
+    case 'tapConsent': {
+      // 크리에이터: 관리자·MCN이 넣은 참여 요청에 동의하거나 거절
+      check(u.role === 'creator')
+      const tc = one("SELECT tc.*,t.status campaignStatus FROM tap_creators tc JOIN tap_campaigns t ON t.id=tc.campaign WHERE tc.campaign=? AND tc.creator=? AND tc.status='동의 대기'", id.parse(b.campaign), u.id)
+      valid(tc, '동의를 기다리는 참여 요청이 없습니다.')
+      if (b.accept === false) run('DELETE FROM tap_creators WHERE campaign=? AND creator=?', tc.campaign, u.id)
+      else {
+        valid(tc.campaignStatus !== '종료', '종료된 캠페인입니다.')
+        run("UPDATE tap_creators SET status='참여' WHERE campaign=? AND creator=?", tc.campaign, u.id)
+        syncTap(tc.campaign)
+      }
+      return { ok: true }
+    }
     case 'tapCreator':
     case 'tapRemoveCreator': {
       const campaign = one('SELECT * FROM tap_campaigns WHERE id=?', id.parse(b.campaign))
       const creator = id.parse(b.creator)
-      check(campaign && one("SELECT 1 FROM users WHERE id=? AND role='creator'", creator) && (admin || (u.role === 'agency' && manages(creator))))
+      // 참여 취소는 크리에이터 본인도 할 수 있습니다.
+      check(campaign && one("SELECT 1 FROM users WHERE id=? AND role='creator'", creator) && (admin || (u.role === 'agency' && manages(creator)) || (action === 'tapRemoveCreator' && u.role === 'creator' && creator === u.id)))
       if (action === 'tapRemoveCreator') {
         run('DELETE FROM tap_creators WHERE campaign=? AND creator=?', campaign.id, creator)
         // 주문·방송이 없는 제휴만 정리합니다.
@@ -383,8 +434,16 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
         run('UPDATE campaigns SET closed=1 WHERE tap=? AND creator=?', campaign.id, creator)
       } else {
         valid(campaign.status !== '종료', '종료된 캠페인입니다.')
-        run('INSERT OR IGNORE INTO tap_creators(campaign,creator) VALUES(?,?)', campaign.id, creator)
-        syncTap(campaign.id)
+        const before = one('SELECT status FROM tap_creators WHERE campaign=? AND creator=?', campaign.id, creator)
+        if (before?.status === '신청' && admin) {
+          // 크리에이터가 이미 신청한 경우 관리자가 넣으면 바로 참여로 확정합니다.
+          run("UPDATE tap_creators SET status='참여' WHERE campaign=? AND creator=?", campaign.id, creator)
+          syncTap(campaign.id)
+        } else if (!before) {
+          // 관리자·MCN이 넣으면 크리에이터 동의 후 참여가 확정됩니다.
+          run("INSERT INTO tap_creators(campaign,creator,status,by) VALUES(?,?,'동의 대기',?)", campaign.id, creator, u.id)
+          notify(creator, 'tap_invite', { 캠페인: campaign.name, 요청: admin ? 'TikTok똑해' : u.name })
+        }
       }
       return { ok: true }
     }
@@ -431,6 +490,8 @@ const headers: Record<string, string[]> = {
   qty: ['수량', 'quantity', 'qty'],
   status: ['상태', '주문 상태', 'order status', 'status'],
   commission: ['확정 수수료', 'actual commission', 'actual_commission', '수수료', 'commission'],
+  // 주문일: 관리 수수료 월·소속 계약 적용·정산 월을 실제 주문 날짜로 계산합니다. 한국 시간으로 봅니다.
+  date: ['주문일', '주문 일시', '주문일시', '결제일', '결제 일시', 'created time', 'create time', 'order create time', 'order created time', 'order date', 'paid time', 'order paid time'],
   channel: ['콘텐츠 유형', '유형', 'content type', 'content_type', 'source type', 'content source', 'attribution type'],
 }
 const statusMap: Record<string, string> = {
@@ -467,6 +528,26 @@ export function parseCsv(textIn: string) {
   return out
 }
 type Line = { line: number; order: string; result: string; note: string }
+/** CSV 주문일(한국 시간) → DB 저장 형식(UTC 'YYYY-MM-DD HH:MM:SS'). 2026-12-01, 2026/12/01 13:20, 12/01/2026 1:20 PM 등을 받습니다. */
+export function orderTime(raw: string) {
+  const s = raw.trim()
+  if (!s) return null
+  let y: number, mo: number, d: number, h = 0, mi = 0, sec = 0
+  let m = s.match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?\s*(AM|PM)?/i)
+  if (m) [y, mo, d, h, mi, sec] = [+m[1], +m[2], +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)]
+  else if ((m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?\s*(AM|PM)?/i)))
+    [mo, d, y, h, mi, sec] = [+m[1], +m[2], +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)]
+  else return null
+  const ampm = (m[7] || '').toUpperCase()
+  if (ampm === 'PM' && h < 12) h += 12
+  if (ampm === 'AM' && h === 12) h = 0
+  const t = Date.UTC(y, mo - 1, d, h, mi, sec) - 9 * 3600000
+  const check = new Date(t + 9 * 3600000)
+  if (Number.isNaN(t) || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d || h > 23 || mi > 59) return null
+  // 미래 날짜는 받지 않습니다(하루 여유).
+  if (t > Date.now() + 86400000) return null
+  return new Date(t).toISOString().slice(0, 19).replace('T', ' ')
+}
 export function importOrders(u: Row, csv: string, name: string, apply: boolean) {
   const table = parseCsv(csv)
   valid(table.length > 1, '머리글과 자료가 있는 CSV 파일을 올려 주세요.')
@@ -569,9 +650,16 @@ export function importOrders(u: Row, csv: string, name: string, apply: boolean) 
         push('건너뜀', '재고가 부족합니다. 현재 재고 ' + sku.stock + '개')
         continue
       }
+      const when = orderTime(get('date'))
+      if (get('date') && !when) {
+        push('건너뜀', '주문일을 확인해 주세요 ' + get('date'))
+        continue
+      }
       const oid =
         one('SELECT id FROM orders WHERE shop=? AND external=?', sku.shop, order)?.id ??
-        run('INSERT INTO orders(shop,external,source) VALUES(?,?,?)', sku.shop, order, 'CSV')
+        (when
+          ? run('INSERT INTO orders(shop,external,source,created) VALUES(?,?,?,?)', sku.shop, order, 'CSV', when)
+          : run('INSERT INTO orders(shop,external,source) VALUES(?,?,?)', sku.shop, order, 'CSV'))
       if (!restock) run('UPDATE skus SET stock=stock-? WHERE id=?', qty, sku.id)
       const item = run(
         'INSERT INTO items(oid,sku,terms,campaign,qty,status,rate) VALUES(?,?,?,?,?,?,?)',
@@ -588,7 +676,7 @@ export function importOrders(u: Row, csv: string, name: string, apply: boolean) 
         run("UPDATE items SET actual=?,payment='플랫폼' WHERE id=?", commission, item)
         run('INSERT INTO settlement_log(item,amount,method) VALUES(?,?,?)', item, commission, '플랫폼 (CSV)')
       }
-      push('추가', status)
+      push('추가', status + (when ? '' : ' · 주문일 열이 없어 업로드한 날로 기록'))
     }
     const count = (k: string) => results.filter((r) => r.result === k).length
     if (apply)

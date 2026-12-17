@@ -954,6 +954,8 @@ export default function Dashboard({ d }: { d: PublicData }) {
       )}
     />
   )
+  // 고정비가 걸린 방송(하이라이트 제외)은 브랜드가 일정을 승인해야 청구됩니다.
+  const fixedLive = (x: Row) => !!x.pricing && x.pricing !== '커미션형' && !!x.fixed_fee && x.status !== '하이라이트'
   const liveList = (
     <List
       data={lives}
@@ -971,6 +973,19 @@ export default function Dashboard({ d }: { d: PublicData }) {
             {x.visible ? '공개' : '비공개'} · {x.test ? '시연' : '수동 편성'} · 순서 {x.priority} ·{' '}
             {x.link}
           </p>
+          {fixedLive(x) && (
+            <p className="hint">
+              고정비 방송 ({money(x.fixed_fee)} + 부가세) ·{' '}
+              {x.brand_ok === 1 ? `브랜드 승인 완료${x.chargeStatus ? ' · 청구 ' + x.chargeStatus : ''}` : x.brand_ok === -1 ? `브랜드 반려${x.brand_note ? ' · ' + x.brand_note : ''} · 일정을 고쳐 다시 내면 승인 대기로 돌아갑니다` : '브랜드 승인 대기 · 승인되면 방송 1회 고정비가 청구됩니다'}
+              {x.live_limit != null ? ` · 방송 횟수 상한 ${x.live_limit}회` : ''}
+            </p>
+          )}
+          {(admin || brand) && fixedLive(x) && x.brand_ok !== 1 && x.status === '방송 예정' && (
+            <>
+              {action('방송 일정 승인', 'liveApprove', { id: x.id, approve: true })}
+              {x.brand_ok !== -1 && action('반려', 'liveApprove', { id: x.id, approve: false }, [['note', '반려 사유 (일정 조정 요청 등)']])}
+            </>
+          )}
           {(admin || ((creator || agency) && !x.visible)) &&
             action('방송 수정', 'live', { ...x, at: x.at.replace(' ', 'T').slice(0, 16) }, liveFields)}
           {(admin || ((creator || agency) && !x.visible)) &&
@@ -1226,6 +1241,12 @@ export default function Dashboard({ d }: { d: PublicData }) {
                       ...pricingFields(x),
                       ['closed', '제휴 종료', 'checkbox'],
                     ])}
+                  {(admin || brand) && x.pricing && x.pricing !== '커미션형' && x.stage !== '종료' && (
+                    <>
+                      <p className="hint">방송 횟수 상한 {x.live_limit != null ? x.live_limit + '회' : '제한 없음'} · 크리에이터가 등록한 방송 일정은 브랜드가 승인해야 고정비가 청구됩니다.</p>
+                      {action('방송 횟수 상한', 'liveLimit', { id: x.id, live_limit: x.live_limit ?? '' }, [['live_limit', '방송 횟수 상한 (회, 비우면 제한 없음)', 'number']])}
+                    </>
+                  )}
                   {creator && !x.accepted && x.stage !== '종료' && action('제안 수락', 'accept', { campaign: x.id })}
                   {admin &&
                     action(x.confirmed ? 'Shop 확인 취소' : 'Shop 수동 확인', 'confirm', {

@@ -181,6 +181,7 @@ test('TAP 캠페인 제휴는 상품의 정산 방식을 이어 받는다', () =
   const tp = one('SELECT id FROM tap_products WHERE campaign=? AND product=?', t, p)!.id
   act(admin, 'tapReview', { id: tp, status: '승인' })
   act(admin, 'tapCreator', { campaign: t, creator: 5 })
+  act(user(5), 'tapConsent', { campaign: t, accept: true })
   const c = one('SELECT pricing,fixed_fee FROM campaigns WHERE product=? AND creator=5', p)!
   assert.equal(c.pricing, '고정비형')
   assert.equal(c.fixed_fee, 50000)

@@ -218,7 +218,13 @@ export function Links(kit: Kit) {
                     {!waiting.some((g) => g.kind === '연장') &&
                       (admin || l.left <= 30) &&
                       action('연장 요청', 'linkChange', { id: l.id, kind: '연장' }, [['expires', '새 만료일 (오늘부터 최대 1년)', 'date', plus(365)]])}
-                    {action('TikTok 상태 기록', 'linkTiktok', { id: l.id }, [['tiktok', 'Partner Center 연결 상태', ['미요청', '요청함', '연결됨', '해제'], l.tiktok]])}
+                    {action('TikTok 상태 기록', 'linkTiktok', { id: l.id }, [['tiktok', 'Partner Center 연결 상태', ['미요청', '요청함', '연결됨', '해제'], l.tiktok], ['external', 'TikTok 연결 ID (선택)', 'text', l.external ?? '']])}
+                  </>
+                )}
+                {isParty && ['만료', '해지'].includes(l.status) && l.tiktok === '연결됨' && (
+                  <>
+                    <p className="hint">사이트 계약은 끝났지만 TikTok Partner Center에는 아직 연결되어 있어요. Partner Center에서 해제한 뒤 상태를 '해제'로 기록해 주세요.</p>
+                    {action('TikTok 해제 기록', 'linkTiktok', { id: l.id, tiktok: '해제' })}
                   </>
                 )}
                 {(isParty || creator) && l.status === '연결' && action('계약 해지', 'linkEnd', { id: l.id }, [['reason', '해지 사유 (선택)']])}

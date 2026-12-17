@@ -329,8 +329,11 @@ export function Billing({ u, data, action, List, notify }: Kit) {
                 </>
               )}
               {admin && ['결제 대기', '입금 확인 중'].includes(g.status) && action('입금 확인', 'chargeConfirm', { id: g.id })}
+              {admin && g.status === '입금 확인 중' && action('입금 미확인 (결제 대기로)', 'chargeTransferReject', { id: g.id })}
+              {brand && g.status === '입금 확인 중' && <span className="hint">입금 확인 중에는 취소할 수 없어요. 확인이 끝나면 환불 규칙에 따라 취소할 수 있습니다.</span>}
+              {g.status === '카드 처리 중' && <span className="hint">카드사에서 처리 중입니다. 잠시 뒤 새로고침해 주세요.</span>}
               {(admin || brand) &&
-                !['취소', '환불 완료', '부분 환불', '환불 대기'].includes(g.status) &&
+                !['취소', '환불 완료', '부분 환불', '환불 대기', '입금 확인 중', '카드 처리 중'].includes(g.status) &&
                 (g.method === '카드' && g.status === '결제 완료'
                   ? reasons.map((r) => (
                       <button key={r} onClick={() => cardCancel(g, r)}>

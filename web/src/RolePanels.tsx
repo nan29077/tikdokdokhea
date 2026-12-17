@@ -176,6 +176,10 @@ export function RoleCalendar({ data, role }: { data: Row; role: string }) {
   const today = koreanDay(Date.now())
   const events: [string, string][] = []
   for (const x of capAlerts) events.push(['links', x.text])
+  // 브랜드·관리자: 승인을 기다리는 고정비 방송 일정
+  if (role === 'brand' || role === 'admin')
+    for (const l of ((data.lives as Row[]) || []).filter((l) => l.pricing && l.pricing !== '커미션형' && l.fixed_fee && l.status === '방송 예정' && l.brand_ok === 0))
+      events.push(['live', '방송 일정 승인 대기 · ' + String(l.at).replace('T', ' ').slice(0, 16) + ' · ' + l.title])
   for (const x of expiring) events.push(['shops', '샵 위임 · ' + x.name + ' · ' + x.auth_expires])
   for (const b of briefs.filter((b) => b.due).sort((a, b) => a.due.localeCompare(b.due))) {
     const c = campaigns.find((c) => c.id === b.campaign && c.stage !== '종료' && c.content_review !== '승인')

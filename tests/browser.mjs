@@ -659,6 +659,12 @@ try {
   await post('action/sku', { product, name: '기본', stock: 10, cost: 500, price: 1000, rate: 10 })
   await post('action/tapProduct', { campaign, product, rate: 20 })
   await post('action/tapCreator', { campaign, creator: 3 })
+  // 관리자·MCN이 넣은 크리에이터는 본인이 동의해야 참여가 확정된다.
+  const creatorSide = await page.context().browser().newContext()
+  assert.ok((await creatorSide.request.post(root + '/api/demo', { data: { uid: 3 }, headers: { origin: root } })).ok())
+  const consent = await creatorSide.request.post(root + '/api/action/tapConsent', { data: { campaign, accept: true }, headers: { origin: root } })
+  assert.ok(consent.ok(), await consent.text())
+  await creatorSide.close()
   // API로 추가한 시연 자료를 다시 받아 온 뒤 메뉴 사이를 이동한다.
   await page.reload()
   await goto('/dashboard#offers', '.record')

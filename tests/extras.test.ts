@@ -139,6 +139,9 @@ test('정산 명세서: 고정비 결제분을 확정하면 금액이 고정되�
   act(brand, 'chargeTransfer', { id: g.id, depositor: '로지랩' })
   act(admin, 'chargeConfirm', { id: g.id })
   const month = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 7)
+  // 크리에이터 몫은 방송이 끝난 달 명세서에 들어간다. 방송 전에는 브랜드 청구만 보인다.
+  assert.equal((dashboard(admin).statements as Row[]).some((s) => s.draft && s.uid === 5), false, '방송 전에는 크리에이터 지급분이 없다')
+  run("UPDATE lives SET status='종료',at=? WHERE campaign=?", today() + 'T20:00', c)
   const drafts = (dashboard(admin).statements as Row[]).filter((s) => s.draft && s.month === month)
   const creatorDraft = drafts.find((s) => s.uid === 5)!
   assert.equal(creatorDraft.gross, 80000, '중개 수수료 20%를 뺀 크리에이터 몫')
@@ -175,6 +178,9 @@ test('정산 명세서: 고정비 결제분을 확정하면 금액이 고정되�
   assert.throws(() => act(admin, 'statementReopen', { id: bs.id }), /되돌릴 수 없/)
   act(admin, 'statementInvoice', { id: bs.id, invoice_no: '' })
   assert.equal(one('SELECT invoice FROM statements WHERE id=?', bs.id)!.invoice, '')
+  // 관리자가 확인한 지급 계좌가 있어야 지급 완료로 바꿀 수 있다
+  assert.throws(() => act(admin, 'statementPaid', { id: s.id }), /지급 정보/)
+  act(admin, 'taxProfile', { uid: 5, kind: '개인', name: '윤슬', bank: '국민은행', account: '123-456-789', holder: '윤슬' })
   act(admin, 'statementPaid', { id: s.id, memo: '12/20 이체' })
   assert.ok(one("SELECT 1 FROM notices WHERE uid=5 AND kind='paid'"))
   assert.equal((dashboard(yunseul).statements as Row[]).find((x) => x.id === s.id)!.status, '지급 완료')
@@ -318,6 +324,8 @@ test('확정 뒤 환불은 미지급 명세서에서 먼저 빼고, 모자라면
   }
   const [m2, m1, m0] = [ago(2), ago(1), ago(0)]
   const uid = run("INSERT INTO users(name,role) VALUES('환수 셀러','creator')")
+  // 지급 완료는 관리자가 확인한 지급 계좌가 있어야 한다
+  run("INSERT INTO tax_profiles(uid,kind,name,bank,account,holder,verified) VALUES(?,'개인','환수 셀러','국민은행','123-456','환수 셀러',1)", uid)
   const product = one('SELECT id FROM products ORDER BY id LIMIT 1')!.id
   const camp = run('INSERT INTO campaigns(product,creator,accepted) VALUES(?,?,1)', product, uid)
   const pay = (month: string, amount: number) =>

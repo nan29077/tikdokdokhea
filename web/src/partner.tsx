@@ -58,6 +58,15 @@ export function Shops({ u, data, action, List, userOptions }: Kit) {
   ]
   return (
     <>
+      {admin && data.shopApi && (
+        <details className="partnerSection">
+          <summary>TikTok 공식 API 연동 준비 · {data.shopApi.ready ? '앱 키 등록됨(호출은 승인 후 연결)' : '앱 키 없음 · 지금은 직접 기록·CSV 방식'}</summary>
+          <p className="hint">한국 TikTok Shop 파트너 승인을 받으면 아래 항목을 공식 API로 바꿉니다. 지금 기록하는 ID와 상태가 그대로 연동 기준이 되므로 Partner Center의 ID를 함께 적어 두세요.</p>
+          {(data.shopApi.plan as string[][]).map(([area, api, store, now]) => (
+            <p key={area} className="variant"><strong>{area}</strong> · {api} → {store} <span className="hint">(지금: {now})</span></p>
+          ))}
+        </details>
+      )}
       <section className="partnerSection">
         <div className="sectionHead">
           <div>
@@ -163,6 +172,7 @@ export function Tap({ u, data, action, List, userOptions }: Kit) {
     ['share', '크리에이터 몫 (총수수료 중 %)', 'number', t.share ?? 70],
     ['status', '상태', ['모집', '진행', '종료'], t.status || '모집'],
     ['memo', '안내 (선택)'],
+    ['external', 'TikTok 캠페인 ID (선택, Partner Center)', 'text', t.external ?? ''],
   ]
   return (
     <>
@@ -172,8 +182,8 @@ export function Tap({ u, data, action, List, userOptions }: Kit) {
           : brand
             ? '모집 중인 캠페인에 승인된 내 상품을 총수수료율과 함께 등록하세요. 최고 관리자가 심사합니다. 파트너 캠페인에서는 상품별 성과만 공개됩니다.'
             : agency
-              ? '소속 크리에이터를 캠페인에 참여시키면 승인된 상품이 해당 크리에이터의 제휴 목록에 추가됩니다.'
-              : '참여 중인 캠페인과 상품, 내가 받는 수수료율입니다. 제휴 메뉴에서 수락하면 샘플과 방송을 진행할 수 있어요.'}
+              ? '소속 크리에이터에게 캠페인 참여를 요청하면, 크리에이터가 동의한 뒤 승인된 상품이 그 크리에이터의 제휴 목록에 추가됩니다.'
+              : '모집·진행 중인 캠페인에 직접 참여를 신청하거나, 관리자·소속사의 참여 요청에 동의할 수 있어요. 참여가 확정되면 제휴 메뉴에서 수락하고 샘플과 방송을 진행합니다.'}
       </p>
       {admin && action('캠페인 만들기', 'tapCampaign', { share: 70, status: '모집' }, campaignFields())}
       <List
@@ -221,17 +231,32 @@ export function Tap({ u, data, action, List, userOptions }: Kit) {
                   <h4>참여 크리에이터</h4>
                   {people.map((c) => (
                     <p key={c.creator} className="inviteRow">
-                      {c.name}{' '}
-                      {(admin || agency) && action('참여 취소', 'tapRemoveCreator', { campaign: t.id, creator: c.creator })}
+                      {c.name} {c.status && c.status !== '참여' && <Badge s={c.status} />}{' '}
+                      {admin && c.status === '신청' && (
+                        <>
+                          {action('참여 승인', 'tapCreatorDecide', { campaign: t.id, creator: c.creator, approve: true })}
+                          {action('거절', 'tapCreatorDecide', { campaign: t.id, creator: c.creator, approve: false })}
+                        </>
+                      )}
+                      {creator && c.status === '동의 대기' && (
+                        <>
+                          {action('참여 동의', 'tapConsent', { campaign: t.id, accept: true })}
+                          {action('거절', 'tapConsent', { campaign: t.id, accept: false })}
+                        </>
+                      )}
+                      {(admin || agency || (creator && c.status !== '동의 대기')) &&
+                        action(c.status === '신청' && creator ? '신청 취소' : '참여 취소', 'tapRemoveCreator', { campaign: t.id, creator: c.creator })}
                     </p>
                   ))}
-                  {!people.length && <p className="noData">참여 크리에이터가 없습니다.</p>}
+                  {!people.length && <p className="noData">{creator ? '아직 참여하지 않은 캠페인입니다.' : '참여 크리에이터가 없습니다.'}</p>}
                   {(admin || agency) &&
                     t.status !== '종료' &&
-                    action('크리에이터 참여', 'tapCreator', { campaign: t.id }, [['creator', '크리에이터', teamOptions]])}
+                    action('크리에이터 참여 요청', 'tapCreator', { campaign: t.id }, [['creator', '크리에이터', teamOptions]])}
+                  {(admin || agency) && <p className="hint">관리자·MCN이 넣은 크리에이터는 본인이 동의해야 참여가 확정되고 상품이 제휴 목록에 연결됩니다.</p>}
+                  {creator && !people.length && t.status !== '종료' && action('참여 신청', 'tapJoin', { campaign: t.id })}
                 </>
               )}
-              {creator && <a href="#offers">내 제휴 목록에서 수락하기</a>}
+              {creator && people.some((c) => c.status === '참여') && <a href="#offers">내 제휴 목록에서 수락하기</a>}
             </>
           )
         }}
@@ -337,7 +362,7 @@ export function Imports({ data, refresh, notify }: Kit) {
     }
   }
   const template =
-    '﻿주문번호,SKU ID,크리에이터,수량,상태,수수료\nTT-1001,R01,@harin,1,배송 완료,2280\n'
+    '﻿주문번호,주문일,SKU ID,크리에이터,수량,상태,수수료\nTT-1001,2026-12-01 20:15,R01,@harin,1,배송 완료,2280\n'
   const count = (k: string) => preview?.results.filter((r: Row) => r.result === k).length || 0
   return (
     <>
@@ -380,8 +405,8 @@ export function Imports({ data, refresh, notify }: Kit) {
           />
         </label>
         <p className="hint">
-          필요한 열: 주문번호, SKU ID(또는 상품 ID), 크리에이터 아이디. 선택 열: 수량, 상태, 수수료. 영문 내보내기 열 이름(Order ID, SKU ID, Creator
-          Username, Quantity, Order Status, Actual Commission)도 읽습니다. 옵션이 여러 개라면 상품 ID와 SKU ID를 함께 입력하세요.
+          필요한 열: 주문번호, SKU ID(또는 상품 ID), 크리에이터 아이디. 선택 열: 주문일(한국 시간, 없으면 업로드한 날로 기록되어 관리 수수료·정산 월이 달라질 수 있어요), 수량, 상태, 수수료. 영문 내보내기 열 이름(Order ID, SKU ID, Creator
+          Username, Created Time, Quantity, Order Status, Actual Commission)도 읽습니다. 옵션이 여러 개라면 상품 ID와 SKU ID를 함께 입력하세요.
           예상 수수료는 확정 금액에 반영하지 않습니다.
         </p>
         <div className="rowActions">

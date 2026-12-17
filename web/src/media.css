@@ -232,6 +232,10 @@
     width: 100%;
     grid-template-columns: 1fr 1.23fr;
   }
+  /* 세 번째 줄(크리에이터 참여 신청)은 오른쪽 아래 LIVE·순위·문의 버튼과 겹치지 않게 비워 둡니다. */
+  .stage .copy .recruit > .btn:nth-child(3):last-child {
+    margin-right: 62px;
+  }
   .stage .copy .btn {
     font-size: 13px;
     gap: 5px;

@@ -163,6 +163,8 @@ function StatementBody({ s, admin, action, setup }: { s: Row; admin: boolean; ac
         {s.paid ? ` · 지급 ${databaseDay(s.paid)}` : ''}
         {s.memo ? ' · ' + s.memo : ''}
       </p>
+      {admin && s.needsProfile && <p className="hint">사업자·지급 정보가 없어 확정할 수 없어요. MCN·에이전시는 사업자 정보를 받은 뒤 확정해 주세요(정보 입력 요청 알림이 갑니다).</p>}
+      {admin && !s.draft && s.direction === '지급' && s.status === '확정' && !s.payeeReady && <p className="hint">지급 계좌를 관리자가 확인해야 지급 완료로 바꿀 수 있어요.</p>}
       {admin && (
         <div className="rowActions">
           {s.draft && (s.gross > 0 || (s.gross < 0 && s.lines?.some((l: Row) => l.adjust))) &&
