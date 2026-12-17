@@ -130,6 +130,38 @@ function cancelCharge(chargeId: number, reason: string) {
       g.live,
     )
 }
+/**
+ * 제휴가 끝났거나(종료 처리, 종료일을 방송일보다 앞당김, TAP 참여 종료) 크리에이터가 탈퇴해 열 수 없게 된 예정 방송을 정리합니다.
+ * 공개를 내리고 승인 대기는 반려로 바꿉니다. 결제 전 청구는 취소, 계좌 이체로 결제한 청구는 환불 규칙(탈퇴는 크리에이터 사정,
+ * 그 밖에는 운영 사정)대로 환불 대기로 돌립니다. 카드 결제·입금 확인 중·카드 처리 중 청구는 관리자 할 일로 남깁니다.
+ */
+export function dropEndedLives(by: number | null = null) {
+  const list = rows(
+    `SELECT l.id,l.at,l.brand_ok,u.role creatorRole FROM lives l JOIN campaigns c ON c.id=l.campaign JOIN users u ON u.id=c.creator
+     WHERE l.status='방송 예정' AND (c.closed=1 OR (coalesce(c.ends,'')<>'' AND c.ends<substr(l.at,1,10)) OR u.role<>'creator')
+       AND (l.visible=1 OR l.brand_ok=0 OR EXISTS(SELECT 1 FROM charges g WHERE g.live=l.id AND ${ACTIVE} AND g.status IN ('결제 대기','결제 완료')))`,
+  )
+  for (const l of list) {
+    const left = l.creatorRole !== 'creator'
+    const reason = left ? '크리에이터 사정 취소' : '운영 사정 취소'
+    const note = left ? '크리에이터 탈퇴로 방송 취소' : '제휴 종료로 방송 취소'
+    run(`UPDATE lives SET visible=0,brand_ok=CASE WHEN brand_ok=0 THEN -1 ELSE brand_ok END,brand_note=CASE WHEN brand_ok=0 THEN ? ELSE brand_note END WHERE id=?`, note, l.id)
+    const g = one(`SELECT * FROM charges WHERE live=? AND ${ACTIVE} ORDER BY id DESC LIMIT 1`, l.id)
+    if (!g) continue
+    if (g.status === '결제 대기') {
+      run("UPDATE charges SET status='취소',refund_reason=? WHERE id=?", reason, g.id)
+      cancelCharge(g.id, reason)
+      chargeNotice(g.id, 'charge_refund', '취소(' + note + ')', by ?? undefined)
+    } else if (g.status === '결제 완료' && !g.payment_key) {
+      const refund = Math.round((chargeTotal(g) * refundRate(reason, l.at)) / 100)
+      if (refund) run("UPDATE charges SET status='환불 대기',refund=?,refund_reason=? WHERE id=?", refund, reason, g.id)
+      else run('UPDATE charges SET refund_reason=? WHERE id=?', reason + ' (환불 없음)', g.id)
+      cancelCharge(g.id, reason)
+      chargeNotice(g.id, 'charge_refund', (refund ? '취소 · 환불 대기(' : '취소 · 환불 없음(') + note + ')', by ?? undefined)
+    }
+  }
+  return list.length
+}
 /** 고정비 청구에 그때의 중개 수수료율과 관리 수수료율(소속 계약 LIVE 비율 우선)을 기록합니다. */
 export function stampCharge(charge: number) {
   const g = one('SELECT g.id,g.brand,c.creator FROM charges g JOIN campaigns c ON c.id=g.campaign WHERE g.id=?', charge)
@@ -162,7 +194,8 @@ export function billingData(u: Row) {
   if (!admin && !brand && !agency && !creator) return { charges: [], billing: null }
   const scope = admin ? '1' : brand ? 'g.brand=?' : agency ? 'g.mgmt_agency=?' : 'c.creator=?'
   const charges = rows(
-    `SELECT g.*,c.creator,c.pricing,c.tap,ma.name mgmtName,ma.role mgmtRole,p.name productName,b.name brandName,u.name creatorName,l.title liveTitle,l.at liveAt,l.status liveStatus
+    `SELECT g.*,c.creator,c.pricing,c.tap,ma.name mgmtName,ma.role mgmtRole,p.name productName,b.name brandName,u.name creatorName,l.title liveTitle,l.at liveAt,l.status liveStatus,
+      CASE WHEN l.status='방송 예정' AND (c.closed=1 OR (coalesce(c.ends,'')<>'' AND c.ends<substr(l.at,1,10)) OR u.role<>'creator') THEN 1 ELSE 0 END liveDropped
      FROM charges g JOIN campaigns c ON c.id=g.campaign JOIN products p ON p.id=c.product JOIN users b ON b.id=g.brand JOIN users u ON u.id=c.creator LEFT JOIN lives l ON l.id=g.live LEFT JOIN users ma ON ma.id=g.mgmt_agency
      WHERE ${scope} ORDER BY g.id DESC`,
     ...(admin ? [] : [u.id]),
@@ -344,7 +377,7 @@ export function billingChange(u: Row, action: string, b: Row): Row | undefined {
     case 'liveApprove': {
       // 고정비 방송 일정 승인(브랜드·관리자). 승인하면 방송 1회 고정비가 청구됩니다.
       const l = one(
-        'SELECT l.*,c.pricing,c.fixed_fee,c.live_limit,c.creator,c.closed,c.ends,c.accepted,p.brand,p.name productName,u.name person,c.tap FROM lives l JOIN campaigns c ON c.id=l.campaign JOIN products p ON p.id=c.product JOIN users u ON u.id=c.creator WHERE l.id=?',
+        'SELECT l.*,c.pricing,c.fixed_fee,c.live_limit,c.creator,c.closed,c.ends,c.accepted,p.brand,p.name productName,u.name person,u.role creatorRole,c.tap FROM lives l JOIN campaigns c ON c.id=l.campaign JOIN products p ON p.id=c.product JOIN users u ON u.id=c.creator WHERE l.id=?',
         id.parse(b.id),
       )
       check(l && (admin || (brand && l.brand === u.id)))
@@ -355,7 +388,8 @@ export function billingChange(u: Row, action: string, b: Row): Row | undefined {
       const note = maybe.parse(b.note).slice(0, 200)
       if (approve) {
         // 끝난 제휴나 지난 일정은 승인하지 않습니다(크리에이터가 일정을 고쳐 다시 요청).
-        valid(l.accepted && !l.closed && !(l.ends && l.ends < todayKst()), '종료된 제휴의 방송은 승인할 수 없습니다.')
+        valid(l.accepted && !l.closed && !(l.ends && l.ends < todayKst()) && !(l.ends && l.ends < String(l.at).slice(0, 10)), '종료된 제휴이거나 제휴 기간이 끝난 뒤의 방송은 승인할 수 없습니다.')
+        valid(l.creatorRole === 'creator', '탈퇴했거나 활동하지 않는 크리에이터의 방송은 승인할 수 없습니다.')
         valid(!livePast(l.at), '방송 일정이 이미 지났습니다. 크리에이터가 일정을 고쳐 다시 요청하면 승인할 수 있습니다.')
         if (l.live_limit != null) {
           const used = liveUsed(l.campaign, l.id)

@@ -107,6 +107,11 @@ export function adminTasks(data: Row, showroom: number): WorkItem[] {
       count: charges.filter((x) => x.liveStatus === '노쇼' && x.status === '결제 완료' && x.payment_key && !x.cancelled_at).length,
     },
     {
+      key: 'billing',
+      label: '끝난 제휴·탈퇴 크리에이터 방송 청구 환불',
+      count: charges.filter((x) => x.liveDropped && !x.cancelled_at && ((x.status === '결제 완료' && x.payment_key) || x.status === '입금 확인 중')).length,
+    },
+    {
       key: 'live',
       label: '미공개 편성·숏폼',
       count: lives.filter((x) => !x.visible && ['방송 예정', '하이라이트'].includes(x.status)).length,

@@ -343,6 +343,7 @@ export function Billing({ u, data, action, List, notify }: Kit) {
               {g.status === '카드 처리 중' && <span className="hint">카드사에서 처리 중입니다. 잠시 뒤 새로고침해 주세요.</span>}
               {admin && g.status === '카드 처리 중' && <button onClick={() => cardCheck(g)}>카드사 상태 확인</button>}
               {g.cancelled_at && !['취소', '환불 완료', '부분 환불', '환불 대기'].includes(g.status) && <span className="hint">취소됨 · 환불 없음{g.refund_reason ? ' · ' + g.refund_reason : ''}</span>}
+              {admin && g.liveDropped === 1 && !g.cancelled_at && (g.status === '입금 확인 중' || (g.status === '결제 완료' && g.payment_key)) && <span className="hint">제휴가 끝났거나 크리에이터가 탈퇴해 열 수 없는 방송입니다. {g.status === '입금 확인 중' ? '입금 확인 후 자동으로 환불 대기로 바뀝니다.' : '운영 사정(탈퇴는 크리에이터 사정) 사유로 카드 취소해 주세요.'}</span>}
               {admin && g.liveStatus === '노쇼' && g.status === '결제 완료' && g.payment_key && !g.cancelled_at && <span className="hint">노쇼 처리된 방송입니다. 노쇼 사유로 카드 취소해 주세요.</span>}
               {(admin || brand) &&
                 !g.cancelled_at &&

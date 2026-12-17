@@ -178,11 +178,13 @@ function FAQ({ items, chat }: { items: Row[]; chat: () => void }) {
 export function Help({
   close,
   form,
+  initial = 'menu',
 }: {
   close: () => void
   form: (onTicket: (id: number) => void) => ReactNode
+  initial?: 'menu' | 'list'
 }) {
-  const [view, show] = useState<'menu' | 'faq' | 'list' | 'new' | 'thread'>('menu')
+  const [view, show] = useState<'menu' | 'faq' | 'list' | 'new' | 'thread'>(initial)
   const [id, choose] = useState(0)
   const { data, error, refresh } = useSupport('support', view === 'list')
   const ref = useRef<HTMLDialogElement>(null)

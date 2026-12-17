@@ -6,7 +6,7 @@ import { campaignStatus, partnerChange, partnerData, sampleSteps } from './partn
 import { capChange, capData, stampItem } from './cap.ts'
 import { growthChange, growthData, publicRanking } from './growth.ts'
 import { matchData, matchChange } from './matches.ts'
-import { ACTIVE, billingChange, billingData, fixedLive, liveCharge, pricingOf } from './billing.ts'
+import { ACTIVE, billingChange, billingData, fixedLive, liveCharge, livePast, pricingOf } from './billing.ts'
 import { feeChange, feeData } from './fees.ts'
 import { normalizeHandle } from './tiktok.ts'
 import { campaignNotice, notify, noticeChange, noticeData } from './notify.ts'
@@ -647,6 +647,16 @@ export function change(u: Row, action: string, b: Row) {
           ['방송 예정', '하이라이트'].includes(l.status),
           '방송 예정 또는 하이라이트로만 등록할 수 있습니다.',
         )
+      if (l.status === '방송 예정') {
+        // 끝난 제휴나 제휴 종료일 뒤로는 편성할 수 없습니다(열 수 없는 방송이 청구·공개되는 일 방지).
+        valid(
+          campaignStatus(c) !== '종료' && !(c.ends && c.ends < l.at.slice(0, 10)),
+          c.ends ? `제휴 기간(${c.ends}까지) 안의 날짜로 편성해 주세요. 끝난 제휴에는 편성할 수 없습니다.` : '끝난 제휴에는 편성할 수 없습니다.',
+        )
+        // 크리에이터·에이전시는 새 일정이나 바꾼 일정을 지난 시각으로 낼 수 없습니다.
+        if (!admin && (!b.id || one('SELECT at FROM lives WHERE id=?', key())?.at !== l.at))
+          valid(!livePast(l.at), '이미 지난 시각으로는 편성할 수 없습니다. 방송 일정을 확인해 주세요.')
+      }
       const stream = z
         .string()
         .trim()

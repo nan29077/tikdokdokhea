@@ -15,7 +15,7 @@ import { sweepUploads } from './uploads.ts'
 import { auth, claim, origin, providers, tiktokToken, user } from './auth.ts'
 import { accounts, agreement } from './account.ts'
 import { partner } from './partner.ts'
-import { billing } from './billing.ts'
+import { billing, dropEndedLives } from './billing.ts'
 import { normalizeHandle, publicClips, tiktok } from './tiktok.ts'
 import { change, check, dashboard, publicData, publicLives, mediaOrigins } from './commerce.ts'
 const app = express()
@@ -203,6 +203,8 @@ app.post('/api/action/:action', (req, res) => {
   res.json(
     transaction(() => {
       const result = change(u, req.params.action, req.body)
+      // 이 작업으로 제휴가 끝나 열 수 없게 된 예정 방송과 청구를 정리합니다.
+      dropEndedLives(u.id)
       run(
         'INSERT INTO audit(uid,action,target) VALUES(?,?,?)',
         u.id,
@@ -227,12 +229,18 @@ app.get(/^\/thumb\/(img|uploads)\/([\w-]+\.webp)$/, async (req, res) => {
   res.set('Cache-Control', 'private, max-age=86400').type('image/webp').send(image)
 })
 app.use('/uploads', express.static(folder + '/uploads', { fallthrough: false }))
-// 쓰이지 않는 업로드 이미지는 시작할 때와 하루에 한 번 정리합니다.
+// 쓰이지 않는 업로드 이미지와 끝난 제휴의 예정 방송은 시작할 때와 하루에 한 번 정리합니다.
 const sweep = () => {
   try {
     sweepUploads()
   } catch (e) {
     console.error('업로드 정리 실패', e)
+  }
+  try {
+    // 끝난 제휴·탈퇴한 크리에이터의 예정 방송과 청구 정리(기존 DB에 남은 것 포함)
+    transaction(() => dropEndedLives())
+  } catch (e) {
+    console.error('끝난 제휴 방송 정리 실패', e)
   }
 }
 sweep()

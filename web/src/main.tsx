@@ -482,7 +482,8 @@ function Form({
 }
 function App({ data: original }: { data: PublicData }) {
   const [state, update] = useState(original),
-    [panel, set] = useState(''),
+    // 알림의 '상담 답변'에서 /?help=list로 들어오면 문의하기의 내 상담 목록을 바로 엽니다.
+    [panel, set] = useState(query.get('help') === 'list' ? '문의하기' : ''),
     [selected, select] = useState<Selection>(),
     [menu, toggle] = useState(false)
   const preview = path === '/preview' && original.user?.role === 'admin'
@@ -724,6 +725,7 @@ function App({ data: original }: { data: PublicData }) {
       )}
       {panel === '문의하기' ? (
         <Help
+          initial={query.get('help') === 'list' ? 'list' : 'menu'}
           close={() => set('')}
           form={(onTicket) => <Form kind="문의" d={d} onTicket={onTicket} />}
         />

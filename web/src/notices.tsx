@@ -16,7 +16,9 @@ export function Notices({ data, action, refresh, notify }: Kit) {
     try {
       if (!n.read) await api('action/noticeRead', { id: n.id })
       await refresh()
-      if (n.link) location.hash = n.link
+      // '/'로 시작하는 연결은 대시보드 밖 화면(예: 문의하기 상담 목록)입니다.
+      if (n.link?.startsWith('/')) location.href = n.link
+      else if (n.link) location.hash = n.link
     } catch (e) {
       notify(String(e))
     }

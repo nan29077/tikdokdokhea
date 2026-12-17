@@ -7,6 +7,7 @@ import { rateLimit } from 'express-rate-limit'
 import type { Express } from 'express'
 import { account, column, db, dev, hash, one, rows, run, token, transaction } from './db.ts'
 import { check } from './commerce.ts'
+import { dropEndedLives } from './billing.ts'
 import { normalizeHandle } from './tiktok.ts'
 import { emailSchema, hashPassword, login, passwordSchema, user, verifyPassword } from './auth.ts'
 import type { Row } from '../web/src/catalog.ts'
@@ -311,6 +312,8 @@ export function accounts(app: Express) {
         u.id,
       )
       run("UPDATE agency_leaves SET status='취소',decided=CURRENT_TIMESTAMP WHERE (creator=? OR agency=?) AND status='해제 신청'", u.id, u.id)
+      // 탈퇴한 크리에이터의 예정 방송은 내리고 결제 전 청구는 취소, 결제한 청구는 환불 규칙대로 돌립니다.
+      dropEndedLives(u.id)
       run('INSERT INTO audit(uid,action,target) VALUES(?,?,?)', u.id, 'leave', '')
       run('DELETE FROM sessions WHERE uid=?', u.id)
     })

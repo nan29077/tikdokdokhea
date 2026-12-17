@@ -54,7 +54,8 @@ test('에이전시와 크리에이터는 배정된 공개 편성만 시작하고
     assert.throws(() => act(2, 'onAir', { ...start, link: url }))
   const entry = {
     campaign: 1,
-    at: '2026-12-13T20:00',
+    // 크리에이터·에이전시는 지난 시각으로 편성할 수 없어 내일 날짜를 씁니다.
+    at: new Date(Date.now() + 33 * 3600000).toISOString().slice(0, 10) + 'T20:00',
     title: '저녁 방송',
     status: '방송 예정',
     priority: 2,
