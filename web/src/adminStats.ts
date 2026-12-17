@@ -114,7 +114,7 @@ export function adminTasks(data: Row, showroom: number): WorkItem[] {
     {
       key: 'live',
       label: '미공개 편성·숏폼',
-      count: lives.filter((x) => !x.visible && ['방송 예정', '하이라이트'].includes(x.status)).length,
+      count: lives.filter((x) => !x.visible && !x.ended && ['방송 예정', '하이라이트'].includes(x.status)).length,
     },
     { key: 'violations', label: '처리 중인 위반 기록', count: violations.filter((x) => x.status === '처리 중').length },
     { key: 'open', label: '오픈 제휴 신청 검토', count: (data.openApps || []).filter((x: Row) => x.status === '대기').length },

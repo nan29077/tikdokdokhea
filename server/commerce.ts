@@ -208,12 +208,16 @@ export function dashboard(u: Row) {
         ",(SELECT CASE WHEN cancelled_at IS NOT NULL AND status NOT IN ('취소','환불 대기','환불 완료','부분 환불') THEN '취소(환불 없음)' ELSE status END FROM charges WHERE live=l.id ORDER BY id DESC LIMIT 1) chargeStatus" +
         // 방송일이 지났는데 종료·노쇼 처리가 안 된 편성(방송 예정은 3시간, 방송 중은 12시간 여유)
         ",CASE WHEN (l.status='방송 예정' AND replace(l.at,'T',' ')<datetime('now','+6 hours')) OR (l.status='방송 중' AND replace(l.at,'T',' ')<datetime('now','-3 hours')) THEN 1 ELSE 0 END overdue" +
+        // 제휴가 끝났거나(종료·종료일 뒤) 크리에이터가 탈퇴해 열 수 없는 예정 방송(dropEndedLives가 정리)
+        ",CASE WHEN l.status='방송 예정' AND (c.closed=1 OR (coalesce(c.ends,'')<>'' AND c.ends<substr(l.at,1,10)) OR u.role<>'creator') THEN 1 ELSE 0 END ended" +
         joins +
         'JOIN lives l ON l.campaign=c.id WHERE ' +
         where +
         ' ORDER BY l.at DESC',
       ...args,
     ).map((row): Row => {
+      // 제휴가 끝나 정리된 방송은 '방송일 지난 편성 정리' 대상이 아닙니다(청구는 이미 취소·환불 처리).
+      if (row.ended) row.overdue = 0
       row.hasStream = !!row.stream && permittedStream(row.stream)
       if (!a) delete row.stream
       return row

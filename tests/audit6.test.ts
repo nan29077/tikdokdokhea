@@ -9,7 +9,7 @@ process.argv.push('--dev')
 process.env.NODE_ENV = 'test'
 process.env.DEMO = 'true'
 const { transaction, one, run } = await import('../server/db.ts')
-const { change } = await import('../server/commerce.ts')
+const { change, dashboard } = await import('../server/commerce.ts')
 const { addDays, today } = await import('../server/cap.ts')
 const { dropEndedLives } = await import('../server/billing.ts')
 const user = (id: number) => one('SELECT * FROM users WHERE id=?', id)!
@@ -72,6 +72,11 @@ test('제휴를 종료하면 예정 방송을 내리고 결제 전 청구는 취
   terms(camp(3), { closed: true })
   assert.equal(chargeOf(unpaid).status, '취소')
   assert.ok(one("SELECT 1 FROM notices WHERE uid=4 AND kind='charge_refund' AND body LIKE '%제휴 종료%'"))
+  // 화면에는 '제휴 종료'로 표시하고 취소 사유를 남기며, 방송일이 지나도 정리할 일로 띄우지 않는다
+  const row = dashboard(admin).lives.find((x: Row) => x.id === paid)!
+  assert.equal(row.ended, 1)
+  assert.equal(row.overdue, 0)
+  assert.match(one('SELECT brand_note FROM lives WHERE id=?', paid)!.brand_note, /제휴 종료로 방송 취소/)
 })
 
 test('탈퇴한 크리에이터의 예정 방송은 승인할 수 없고 청구가 취소된다', () => {
@@ -85,4 +90,32 @@ test('탈퇴한 크리에이터의 예정 방송은 승인할 수 없고 청구�
   assert.equal(chargeOf(id).refund_reason, '크리에이터 사정 취소')
   assert.throws(() => act(brand, 'liveApprove', { id: later }), /탈퇴/)
   run("UPDATE users SET role='creator' WHERE id=5")
+})
+
+test('확정 뒤 받는 분이 계좌를 바꾸면 지급 완료 때 실제 보낸 계좌를 명세서에 남긴다', () => {
+  const profile = { uid: 3, kind: '개인', name: '하린', bank: 'A은행', account: '111-1', holder: '하린' }
+  act(admin, 'taxProfile', profile)
+  const sid = run(
+    "INSERT INTO statements(month,uid,direction,gross,supply,vat,income_tax,local_tax,net,lines,profile,status) VALUES('2026-01',3,'지급',1000,1000,0,30,3,967,'[]',?,'확정')",
+    JSON.stringify({ kind: '개인', name: '하린', bank: 'A은행', account: '111-1', holder: '하린' }),
+  )
+  act(admin, 'taxProfile', { ...profile, bank: 'B은행', account: '222-2' })
+  act(admin, 'statementPaid', { id: sid, memo: '' })
+  const saved = JSON.parse(one('SELECT profile FROM statements WHERE id=?', sid)!.profile)
+  assert.equal(saved.bank, 'B은행')
+  assert.equal(saved.account, '222-2')
+  assert.equal(saved.name, '하린')
+})
+
+test('TikTok Shop 제휴 자격 없음으로 확인된 계정은 오픈 제휴를 신청할 수 없다', () => {
+  act(brand, 'product', { name: '6차 오픈', info: '설명', external: 'A6-2' })
+  const open = one("SELECT id FROM products WHERE name='6차 오픈'")!.id
+  act(admin, 'review', { id: open, status: '승인', visible: true })
+  act(admin, 'sku', { product: open, name: '기본', stock: 50, cost: 1000, price: 10000, rate: 10, external: 'A6-SKU2' })
+  act(brand, 'openOffer', { product: open, rate: 15, approval: '자동 승인', format: '영상+LIVE', sample_rule: '무료 샘플' })
+  run('DELETE FROM tiktok_accounts WHERE uid=5')
+  run("INSERT INTO tiktok_accounts(uid,handle,affiliate) VALUES(5,'yunseul6','자격 없음')")
+  assert.throws(() => act(yunseul, 'openApply', { product: open }), /자격/)
+  run("UPDATE tiktok_accounts SET affiliate='확인 전' WHERE uid=5")
+  assert.equal(act(yunseul, 'openApply', { product: open }).approved, true)
 })

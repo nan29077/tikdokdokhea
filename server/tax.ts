@@ -440,8 +440,12 @@ export function taxChange(u: Row, action: string, b: Row): Row | undefined {
       check(s)
       valid(s.direction === '지급' && s.status === '확정', '확정된 지급 명세서만 지급 완료로 바꿀 수 있습니다.')
       // 관리자가 확인한 지급 계좌가 있어야 지급 완료로 바꿀 수 있습니다.
-      const payee = one('SELECT verified,account,bank FROM tax_profiles WHERE uid=?', s.uid)
+      const payee = one('SELECT verified,account,bank,holder FROM tax_profiles WHERE uid=?', s.uid)
       valid(payee?.verified && payee.account && payee.bank, '받는 분의 지급 정보(은행·계좌)를 관리자가 확인한 뒤 지급 완료로 바꿀 수 있습니다. 사업자·지급 정보에서 확인해 주세요.')
+      // 확정 뒤 받는 분이 계좌를 바꿨다면(관리자 확인 완료) 실제로 보낸 계좌를 명세서에 남깁니다. 세금 정보(상호·번호)는 확정 때 그대로입니다.
+      const snapshot = JSON.parse(s.profile || 'null')
+      if (snapshot && (snapshot.bank !== payee.bank || snapshot.account !== payee.account || snapshot.holder !== payee.holder))
+        run('UPDATE statements SET profile=? WHERE id=?', JSON.stringify({ ...snapshot, bank: payee.bank, account: payee.account, holder: payee.holder }), s.id)
       // 지급 직전에 확정 뒤 생긴 환불·반품을 먼저 뺍니다.
       const deducted = deductCarry(s.uid)
       // 기한 지난 환수 입금 요청이 있으면 이번 지급액에서 먼저 뺍니다.

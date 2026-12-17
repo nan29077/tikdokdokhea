@@ -211,6 +211,11 @@ export function openChange(u: Row, action: string, b: Row): Row | undefined {
       check(one("SELECT 1 FROM users WHERE id=? AND role='creator' AND left_at IS NULL", who) && manages(who))
       valid(!one('SELECT 1 FROM campaigns WHERE product=? AND creator=?', product, who), '이미 이 상품으로 제휴 중입니다.')
       valid(!one("SELECT 1 FROM open_applications WHERE product=? AND creator=? AND status='대기'", product, who), '이미 신청해서 결과를 기다리고 있어요.')
+      // TikTok Shop 제휴 자격이 없다고 확인된 계정은 TAP과 같이 신청할 수 없습니다(확인 전이면 신청 가능).
+      valid(
+        one('SELECT affiliate FROM tiktok_accounts WHERE uid=?', who)?.affiliate !== '자격 없음',
+        'TikTok Shop 제휴 자격이 없다고 확인된 계정은 오픈 제휴를 신청할 수 없습니다. TikTok 연동 메뉴에서 자격을 확인해 주세요.',
+      )
       const person = one('SELECT u.name,t.followers,t.followers_checked FROM users u LEFT JOIN tiktok_accounts t ON t.uid=u.id WHERE u.id=?', who)!
       const note = maybe.parse(b.note)
       // 직접 입력해 아직 확인하지 않은 팔로워 수로는 자동 승인하지 않고 브랜드 검토로 넘깁니다.
@@ -246,6 +251,7 @@ export function openChange(u: Row, action: string, b: Row): Row | undefined {
         const o = one('SELECT * FROM open_offers WHERE product=?', a.product)
         valid(o && offerOpen(o), '모집 기간과 상품 승인 상태, 재고를 확인해 주세요.')
         valid(one("SELECT 1 FROM users WHERE id=? AND role='creator' AND left_at IS NULL", a.creator), '현재 활동하는 크리에이터가 아닙니다.')
+        valid(one('SELECT affiliate FROM tiktok_accounts WHERE uid=?', a.creator)?.affiliate !== '자격 없음', 'TikTok Shop 제휴 자격이 없다고 확인된 크리에이터입니다. 자격을 확인한 뒤 승인해 주세요.')
         cid = makeCampaign(o, a.creator)
       }
       run('UPDATE open_applications SET status=?,reply=?,campaign=?,decided=CURRENT_TIMESTAMP WHERE id=?', ok ? '승인' : '거절', reply, cid, a.id)

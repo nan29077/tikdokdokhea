@@ -961,7 +961,9 @@ export default function Dashboard({ d }: { d: PublicData }) {
   const liveState = (x: Row) =>
     admin && x.overdue
       ? '정리 필요'
-      : fixedLive(x) && x.status === '방송 예정' && x.brand_ok !== 1
+      : x.ended
+        ? '제휴 종료'
+        : fixedLive(x) && x.status === '방송 예정' && x.brand_ok !== 1
         ? x.brand_ok === -1
           ? cancelledNote(x) ? '청구 취소' : '반려'
           : '승인 대기'
@@ -984,7 +986,12 @@ export default function Dashboard({ d }: { d: PublicData }) {
             {x.visible ? '공개' : '비공개'} · {x.test ? '시연' : '수동 편성'} · 순서 {x.priority} ·{' '}
             {x.link}
           </p>
-          {fixedLive(x) && (
+          {x.ended === 1 && (
+            <p className="hint">
+              제휴가 끝났거나 크리에이터가 탈퇴해 열 수 없는 방송입니다{x.brand_note ? ` (${x.brand_note})` : ''}. 결제 전 청구는 취소되고 결제한 청구는 환불 규칙대로 처리됩니다.
+            </p>
+          )}
+          {fixedLive(x) && !x.ended && (
             <p className="hint">
               고정비 방송 ({money(x.fixed_fee)} + 부가세) ·{' '}
               {x.brand_ok === 1
@@ -1007,7 +1014,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
           {(admin || brand) && fixedLive(x) && x.brand_ok !== 1 && x.status === '방송 예정' && x.overdue && (
             <p className="hint">방송 일정이 지나 승인할 수 없습니다. 크리에이터가 일정을 고쳐 다시 요청하면 승인할 수 있습니다.</p>
           )}
-          {(admin || brand) && fixedLive(x) && x.brand_ok !== 1 && x.status === '방송 예정' && !x.overdue && (
+          {(admin || brand) && fixedLive(x) && x.brand_ok !== 1 && x.status === '방송 예정' && !x.overdue && !x.ended && (
             <>
               {action('방송 일정 승인', 'liveApprove', { id: x.id, approve: true })}
               {x.brand_ok !== -1 && action('반려', 'liveApprove', { id: x.id, approve: false }, [['note', '반려 사유 (일정 조정 요청 등)']])}

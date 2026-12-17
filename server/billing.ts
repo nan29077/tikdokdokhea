@@ -145,9 +145,13 @@ export function dropEndedLives(by: number | null = null) {
     const left = l.creatorRole !== 'creator'
     const reason = left ? '크리에이터 사정 취소' : '운영 사정 취소'
     const note = left ? '크리에이터 탈퇴로 방송 취소' : '제휴 종료로 방송 취소'
-    run(`UPDATE lives SET visible=0,brand_ok=CASE WHEN brand_ok=0 THEN -1 ELSE brand_ok END,brand_note=CASE WHEN brand_ok=0 THEN ? ELSE brand_note END WHERE id=?`, note, l.id)
+    // 청구 정리 뒤에 방송 메모를 남겨, 화면에 '다시 승인받으면 방송' 대신 취소 사유가 보이게 합니다.
+    const mark = () => run('UPDATE lives SET visible=0,brand_ok=CASE WHEN brand_ok=1 THEN 1 ELSE -1 END,brand_note=? WHERE id=?', note, l.id)
     const g = one(`SELECT * FROM charges WHERE live=? AND ${ACTIVE} ORDER BY id DESC LIMIT 1`, l.id)
-    if (!g) continue
+    if (!g) {
+      mark()
+      continue
+    }
     if (g.status === '결제 대기') {
       run("UPDATE charges SET status='취소',refund_reason=? WHERE id=?", reason, g.id)
       cancelCharge(g.id, reason)
@@ -159,6 +163,7 @@ export function dropEndedLives(by: number | null = null) {
       cancelCharge(g.id, reason)
       chargeNotice(g.id, 'charge_refund', (refund ? '취소 · 환불 대기(' : '취소 · 환불 없음(') + note + ')', by ?? undefined)
     }
+    mark()
   }
   return list.length
 }
