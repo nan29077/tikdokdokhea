@@ -15,7 +15,7 @@ const admin = user(1),
   creator = user(3),
   brand = user(4)
 const act = (u: Row, a: string, b: Row) => transaction(() => change(u, a, b))
-const plan = { title: '편성', at: '2026-12-20T20:00', image: '', link: '', post: '', priority: 1 }
+const plan = { title: '편성', at: '2099-12-20T20:00', image: '', link: '', post: '', priority: 1 }
 
 test('creator plans start unpublished', () => {
   act(creator, 'live', { ...plan, campaign: 1, status: '방송 예정' })

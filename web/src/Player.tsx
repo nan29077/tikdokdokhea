@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { type PublicData, type Row } from './catalog'
 import './player.css'
+import { playLive, type LiveIssue } from './liveStream'
 import { pageHref } from './studio'
 export type Selection = { short: boolean; id: string | number }
 export type OpenPanel = (panel: string, selection?: Selection) => void
@@ -108,66 +109,28 @@ function Stream({
   fallback?: string
 }) {
   const ref = useRef<HTMLVideoElement>(null)
-  const [error, fail] = useState(false),
-    [attempt, retry] = useState(0)
+  const player = useRef<ReturnType<typeof playLive> | null>(null)
+  const [issue, show] = useState<LiveIssue>('')
   useEffect(() => {
-    const video = ref.current!
-    let stopped = false,
-      dispose = () => {}
-    const failed = () => {
-      if (!stopped) fail(true)
-    }
-    const timer = setTimeout(failed, 18000)
-    const ready = () => {
-      clearTimeout(timer)
-      fail(false)
-    }
-    video.addEventListener('error', failed)
-    video.addEventListener('loadeddata', ready)
-    const native = () => {
-      if (video.canPlayType('application/vnd.apple.mpegurl')) video.src = url
-      else failed()
-    }
-    if (!window.MediaSource) native()
-    else
-      import('hls.js')
-        .then(({ default: Hls }) => {
-          if (stopped) return
-          if (!Hls.isSupported()) return native()
-          const hls = new Hls({ enableWorker: false, maxBufferLength: 18 })
-          dispose = () => hls.destroy()
-          hls.on(Hls.Events.ERROR, (_, event) => {
-            if (event.fatal) failed()
-          })
-          hls.loadSource(url)
-          hls.attachMedia(video)
-        })
-        .catch(failed)
-    return () => {
-      stopped = true
-      clearTimeout(timer)
-      dispose()
-      video.removeEventListener('error', failed)
-      video.removeEventListener('loadeddata', ready)
-      video.pause()
-      video.removeAttribute('src')
-      video.load()
-    }
-  }, [url, attempt])
+    const live = playLive(ref.current!, url, show)
+    player.current = live
+    return () => live.stop()
+  }, [url])
   return (
     <div className="shortFrame">
       <video ref={ref} aria-label={title} controls autoPlay playsInline muted poster={poster} />
-      {error && (
-        <div className="playerIssue">
-          <span>방송을 불러오지 못했어요.</span>
-          <button
-            onClick={() => {
-              fail(false)
-              retry((n) => n + 1)
-            }}
-          >
-            다시 시도
-          </button>
+      {issue && (
+        <div className="playerIssue" role="status">
+          <span>
+            {issue === 'offline'
+              ? '인터넷 연결을 확인해 주세요. 연결되면 바로 이어집니다.'
+              : issue === 'retry'
+                ? '방송을 다시 연결하고 있어요.'
+                : '이 브라우저에서는 방송을 재생할 수 없어요.'}
+          </span>
+          {issue !== 'unsupported' && (
+            <button onClick={() => player.current?.again()}>다시 시도</button>
+          )}
           {fallback && (
             <a href={fallback} target="_blank" rel="noreferrer">
               TikTok에서 보기 <ArrowUpRight size={14} />
