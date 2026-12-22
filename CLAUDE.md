@@ -44,7 +44,6 @@ V1 헤더와 모바일 메뉴에는 공간 둘러보기를 표시하지 않습�
 | web/src/Support.tsx, SupportDesk.tsx, support.css | 문의하기 팝업, FAQ, 상담 이력과 최고 관리자 문의 관리 화면 |
 | server/support.ts | 상담 소유자 확인, 관리자 답변(회원 문의는 support_reply 알림, 누르면 /?help=list로 내 상담 목록), FAQ와 운영 시간 저장 |
 | web/src/Player.tsx, player.css | LIVE와 숏폼 탭, 게시물 플레이어, 제휴 상품 연결, 좌우 탐색 |
-| web/src/liveStream.ts | 자체 동시 송출(HLS) 재생 유지: 자동 재시도, 통신·화면 복귀 시 즉시 재연결, 첫 화면 15초, 지연 감시. PC·안드로이드는 hls.js, 아이폰은 자체 재생. 기준값은 LIVE 상수, 검사는 tests/live-stream.test.ts |
 | web/src/style.css, media.css | 공개 페이지와 760px 이하 전용 배치, 동작 줄이기 |
 | web/src/dashboard.tsx, dashboard.css | 역할별 메뉴, 검색, 요약과 상세, 양식. 경로는 /dashboard#메뉴키 |
 | web/src/navigation.css, dashboard-mobile.css | 모든 계정에서 왼쪽 운영 메뉴를 공유합니다. 모바일은 상단 메뉴 버튼으로 열고, 프로필과 메인·로그아웃은 고정한 채 가운데 목록만 스크롤합니다. |
