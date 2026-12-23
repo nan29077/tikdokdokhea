@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Copy, CreditCard, MessageSquareText, Sparkles, Trophy } from 'lucide-react'
 import { api, avatar, Modal, money } from './shared'
+import { confirmBox } from './ui'
 import { chargeSummary } from './adminStats'
 import { Badge, type Kit } from './partner'
 import type { PublicData, Row } from './catalog'
@@ -213,7 +214,7 @@ export function Ranking({ u, data, action, List, userOptions }: Kit) {
 }
 
 /** 7번: 고정비 청구·결제(계좌 이체·카드)와 취소·환불 */
-export function Billing({ u, data, action, List, notify }: Kit) {
+export function Billing({ u, data, action, List, notify, refresh }: Kit) {
   const admin = u.role === 'admin',
     brand = u.role === 'brand'
   const info = data.billing
@@ -245,10 +246,12 @@ export function Billing({ u, data, action, List, notify }: Kit) {
     }
   }
   const cardCancel = async (g: Row, reason: string) => {
+    // 카드사에 바로 환불을 요청하는 되돌릴 수 없는 작업이라 금액을 보여 주고 확인받습니다.
+    if (!(await confirmBox(`${g.productName} 고정비를 '${reason}' 사유로 카드 취소할까요?\n결제 ${money(g.total)} 중 ${money(g.refundPreview?.[reason])}이 환불되며 되돌릴 수 없습니다.`, '카드 취소', true))) return
     try {
       const r = await api('pay/cancel', { id: g.id, reason })
       notify(`카드 환불 ${money(r.refund)}을 요청했습니다.`)
-      location.reload()
+      await refresh()
     } catch (e) {
       notify(String((e as Error).message || e))
     }
@@ -257,7 +260,7 @@ export function Billing({ u, data, action, List, notify }: Kit) {
     try {
       const r = await api('pay/check', { id: g.id })
       notify(r.message)
-      location.reload()
+      await refresh()
     } catch (e) {
       notify(String((e as Error).message || e))
     }
@@ -343,18 +346,19 @@ export function Billing({ u, data, action, List, notify }: Kit) {
               {g.status === '카드 처리 중' && <span className="hint">카드사에서 처리 중입니다. 잠시 뒤 새로고침해 주세요.</span>}
               {admin && g.status === '카드 처리 중' && <button onClick={() => cardCheck(g)}>카드사 상태 확인</button>}
               {g.cancelled_at && !['취소', '환불 완료', '부분 환불', '환불 대기'].includes(g.status) && <span className="hint">취소됨 · 환불 없음{g.refund_reason ? ' · ' + g.refund_reason : ''}</span>}
-              {admin && g.liveDropped === 1 && !g.cancelled_at && (g.status === '입금 확인 중' || (g.status === '결제 완료' && g.payment_key)) && <span className="hint">제휴가 끝났거나 크리에이터가 탈퇴해 열 수 없는 방송입니다. {g.status === '입금 확인 중' ? '입금 확인 후 자동으로 환불 대기로 바뀝니다.' : '운영 사정(탈퇴는 크리에이터 사정) 사유로 카드 취소해 주세요.'}</span>}
+              {admin && g.liveDropped === 1 && !g.cancelled_at && (g.status === '입금 확인 중' || (g.status === '결제 완료' && g.payment_key)) && <span className="hint">제휴가 끝났거나 크리에이터가 탈퇴해 열 수 없는 방송입니다. {g.status === '입금 확인 중' ? '입금 확인 후 자동으로 환불 대기로 바뀝니다.' : '운영 사정(크리에이터 탈퇴는 크리에이터 사정, 브랜드 탈퇴는 브랜드 취소) 사유로 카드 취소해 주세요.'}</span>}
               {admin && g.liveStatus === '노쇼' && g.status === '결제 완료' && g.payment_key && !g.cancelled_at && <span className="hint">노쇼 처리된 방송입니다. 노쇼 사유로 카드 취소해 주세요.</span>}
               {(admin || brand) &&
                 !g.cancelled_at &&
                 !['취소', '환불 완료', '부분 환불', '환불 대기', '입금 확인 중', '카드 처리 중'].includes(g.status) &&
                 (g.method === '카드' && g.status === '결제 완료'
-                  ? reasons.map((r) => (
+                  ? reasons.filter((r) => g.refundPreview?.[r] > 0).map((r) => (
                       <button key={r} onClick={() => cardCancel(g, r)}>
-                        카드 취소 · {r}
+                        카드 취소 · {r} ({money(g.refundPreview[r])} 환불)
                       </button>
                     ))
-                  : action('취소·환불 신청', 'chargeCancel', { id: g.id }, [['reason', '사유', reasons, '브랜드 취소']]))}
+                  : action('취소·환불 신청', 'chargeCancel', { id: g.id }, [['reason', '사유', reasons.map((r): [string, string] => [r, g.refundPreview ? `${r} · 환불 ${money(g.refundPreview[r])}` : r]), '브랜드 취소']]))}
+              {g.method === '카드' && g.refundPreview && !Object.values(g.refundPreview).some((n) => Number(n) > 0) && <span className="hint">환불 규칙상 지금 취소하면 환불되는 금액이 없어 카드 취소를 할 수 없습니다.</span>}
               {admin && g.status === '환불 대기' && action('환불 완료 기록', 'chargeRefunded', { id: g.id })}
               {admin && ['결제 완료', '부분 환불'].includes(g.status) && action(g.creator_paid ? '지급 기록 취소' : '크리에이터 지급 완료', 'creatorPaid', { id: g.id })}
             </div>
@@ -427,7 +431,7 @@ export function Templates({ u, data, action, List, userOptions }: Kit) {
     ...(admin && !t.id ? [['owner','사용 범위', [['','전체 공통'], ...userOptions('agency')], data.focus?.id ?? '']] as Field[] : []),
     ['kind', '용도', ['영입', '계약 요청', '제휴 제안'], t.kind || '영입'],
     ['title', '템플릿 이름'],
-    ['body', '내용 ({이름} {상품} {수수료율} {링크} {소속사} {기간} {형식} 자리에 자동으로 채워집니다)'],
+    ['body', '내용 ({이름} {상품} {수수료율} {링크} {소속사} {기간} {형식} 자리에 자동으로 채워집니다)', 'textarea'],
   ]
   return (
     <>
@@ -642,9 +646,9 @@ export function BriefBlock({ u, data, action, x }: Kit & { x: Row }) {
       <div className="rowActions">
         {editable &&
           action(brief ? '브리프 수정' : '브리프 작성', 'brief', { campaign: x.id, ...(brief || {}) }, [
-            ['points', '촬영 포인트 (줄마다 하나)'],
-            ['must', '필수 문구 (선택)'],
-            ['banned', '금지 표현 (선택, 예: 효능 과장)'],
+            ['points', '촬영 포인트 (줄마다 하나)', 'textarea'],
+            ['must', '필수 문구 (선택, 줄마다 하나)', 'textarea'],
+            ['banned', '금지 표현 (선택, 예: 효능 과장)', 'textarea'],
             ['hashtags', '해시태그 (선택)'],
             ['due', '제출 마감일 (선택)', 'date'],
             ['copy', '같은 상품의 다른 제휴에도 복사', 'checkbox'],
@@ -653,7 +657,7 @@ export function BriefBlock({ u, data, action, x }: Kit & { x: Row }) {
           x.content &&
           x.content_review !== '승인' &&
           action('콘텐츠 승인', 'contentReview', { campaign: x.id, status: '승인', checks: items }, items.map((it, i): Field => [`c${i}`, '확인: ' + it, 'checkbox', true]))}
-        {editable && x.content && action('수정 요청', 'contentReview', { campaign: x.id, status: '수정 요청' }, [['note', '수정 요청 내용']])}
+        {editable && x.content && action('수정 요청', 'contentReview', { campaign: x.id, status: '수정 요청' }, [['note', '수정 요청 내용', 'textarea']])}
       </div>
     </div>
   )

@@ -46,7 +46,7 @@ import {
   Bell,
   BellRing,
 } from 'lucide-react'
-import { api, ApiError, avatar, labels, Logo, logout, Modal, money, thumbnail } from './shared'
+import { api, ApiError, avatar, errorText, labels, Logo, logout, Modal, money, thumbnail } from './shared'
 import { type PublicData, type Row, roles, statuses } from './catalog'
 import { Editor, ImageField } from './editor'
 import { SupportDesk } from './SupportDesk'
@@ -308,7 +308,7 @@ function DialogForm({
             await submit({ ...task.base, ...data })
             close()
           } catch (e) {
-            error(e instanceof Error ? e.message : String(e))
+            error(errorText(e))
           } finally {
             wait(false)
           }
@@ -342,6 +342,8 @@ function DialogForm({
               {conditional ? n.split(' (')[0] + ' (필수)' : n}
               {t === 'checkbox' ? (
                 <input name={k} type={t} defaultChecked={!!value} />
+              ) : t === 'textarea' ? (
+                <textarea name={k} required={!optional} rows={4} defaultValue={value} />
               ) : (
                 <input
                   type={t}
@@ -692,7 +694,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
     try {
       await run(a, b)
     } catch (e) {
-      notify(String(e))
+      notify(errorText(e))
     }
   }
   const action = (name: string, a: string, base: Row, fields: Field[] = []) => (
@@ -983,8 +985,8 @@ export default function Dashboard({ d }: { d: PublicData }) {
       details={(x) => (
         <>
           <p>
-            {x.visible ? '공개' : '비공개'} · {x.test ? '시연' : '수동 편성'} · 순서 {x.priority} ·{' '}
-            {x.link}
+            {x.visible ? '공개' : '비공개'} · {x.test ? '시연' : '수동 편성'} · 순서 {x.priority}
+            {x.link ? ' · ' + x.link : ''}
           </p>
           {x.ended === 1 && (
             <p className="hint">
@@ -1004,20 +1006,20 @@ export default function Dashboard({ d }: { d: PublicData }) {
               {x.live_limit != null ? ` · 방송 횟수 상한 ${x.live_limit}회` : ''}
             </p>
           )}
-          {admin && x.overdue && (
+          {admin && !!x.overdue && (
             <p className="inviteRow">
               방송일이 지났습니다. 실제 방송 여부에 맞게 정리해 주세요.{' '}
               {action('방송 종료로 처리', 'liveClose', { id: x.id, result: '종료' })}
               {action('노쇼 처리', 'liveClose', { id: x.id, result: '노쇼' })}
             </p>
           )}
-          {(admin || brand) && fixedLive(x) && x.brand_ok !== 1 && x.status === '방송 예정' && x.overdue && (
+          {(admin || brand) && fixedLive(x) && x.brand_ok !== 1 && x.status === '방송 예정' && !!x.overdue && (
             <p className="hint">방송 일정이 지나 승인할 수 없습니다. 크리에이터가 일정을 고쳐 다시 요청하면 승인할 수 있습니다.</p>
           )}
           {(admin || brand) && fixedLive(x) && x.brand_ok !== 1 && x.status === '방송 예정' && !x.overdue && !x.ended && (
             <>
               {action('방송 일정 승인', 'liveApprove', { id: x.id, approve: true })}
-              {x.brand_ok !== -1 && action('반려', 'liveApprove', { id: x.id, approve: false }, [['note', '반려 사유 (일정 조정 요청 등)']])}
+              {x.brand_ok !== -1 && action('반려', 'liveApprove', { id: x.id, approve: false }, [['note', '반려 사유 (일정 조정 요청 등)', 'textarea']])}
             </>
           )}
           {(admin || ((creator || agency) && !x.visible)) &&
@@ -1206,8 +1208,8 @@ export default function Dashboard({ d }: { d: PublicData }) {
                     ] as Field[])
                   : []),
                 ['name', '상품명'],
-                ['info', '공개 상품 설명'],
-                ['evidence', '판매 권한 · 자료 (비공개, 선택)'],
+                ['info', '공개 상품 설명', 'textarea'],
+                ['evidence', '판매 권한 · 자료 (비공개, 선택)', 'textarea'],
                 ext,
                 ['link', 'TikTok Shop 링크 (선택)', 'url'],
                 ['image', '상품 이미지', 'image'],
@@ -1227,7 +1229,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
                 .filter((i) => i.status === '초대')
                 .map((i) => (
                   <p key={i.id} className="inviteNotice">
-                    {i.team}에서 소속 초대를 보냈습니다. {action('소속 초대 수락', 'join', { id: i.id })}
+                    {i.team}에서 소속 초대를 보냈습니다. {action('소속 초대 수락', 'join', { id: i.id })} {action('소속 초대 거절', 'inviteDecline', { id: i.id })}
                   </p>
                 ))}
             {admin && page === 'offers' &&
@@ -1267,6 +1269,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
                     기간 {x.starts || '즉시'} ~ {x.ends || '종료일 없음'} · 콘텐츠 {x.format} · 샘플 조건 {x.sample_rule} · 샘플 진행 {x.sample}
                   </p>
                   <p>정산 방식 {pricingText(x)} · 사이트 수락과 TikTok Shop 확인은 별도로 기록됩니다. 샘플·교육 진행은 샘플·교육·리허설 메뉴에서 관리합니다.</p>
+                  {!!x.declined && !!x.closed && <p className="hint">크리에이터가 제안을 거절했습니다.{admin && ' 조건을 바꿔 다시 제안하려면 제휴 조건 변경에서 제휴 종료를 해제해 주세요.'}</p>}
                   <BriefBlock {...kit} x={x} />
                   {admin &&
                     !x.tap &&
@@ -1278,10 +1281,11 @@ export default function Dashboard({ d }: { d: PublicData }) {
                   {(admin || brand) && x.pricing && x.pricing !== '커미션형' && x.stage !== '종료' && (
                     <>
                       <p className="hint">방송 횟수 상한 {x.live_limit != null ? x.live_limit + '회' : '제한 없음'} · 크리에이터가 등록한 방송 일정은 브랜드가 승인해야 고정비가 청구됩니다.</p>
-                      {action('방송 횟수 상한', 'liveLimit', { id: x.id, live_limit: x.live_limit ?? '' }, [['live_limit', '방송 횟수 상한 (회, 비우면 제한 없음)', 'number']])}
+                      {action('방송 횟수 상한', 'liveLimit', { id: x.id, live_limit: x.live_limit ?? '' }, [['live_limit', '방송 횟수 상한 (선택, 회, 비우면 제한 없음)', 'number']])}
                     </>
                   )}
                   {creator && !x.accepted && x.stage !== '종료' && action('제안 수락', 'accept', { campaign: x.id })}
+                  {creator && !x.tap && !x.accepted && x.stage !== '종료' && action('제안 거절', 'offerDecline', { campaign: x.id }, [['note', '거절 사유 (선택, 브랜드와 관리자에게 전달돼요)', 'textarea']])}
                   {admin &&
                     action(x.confirmed ? 'Shop 확인 취소' : 'Shop 수동 확인', 'confirm', {
                       id: x.id,

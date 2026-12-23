@@ -43,7 +43,7 @@
 .actions .liveButton {
   gap: 0;
   background: #fff;
-  color: #fa2456;
+  color: #d4103f;
   font: bold 10px/1.1 Arial;
   letter-spacing: 0.03em;
 }
@@ -54,7 +54,7 @@
   transform: translateY(-3px);
 }
 .stage .actions .liveButton {
-  background: #ff2858;
+  background: #d91746;
   color: white;
   border: 1px solid #ff9db3;
   box-shadow:

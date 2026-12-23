@@ -1,6 +1,6 @@
 // 앱 안 알림함과 알림톡 수신 설정, 최고 관리자의 알림 문구 관리.
 import { Bell } from 'lucide-react'
-import { api } from './shared'
+import { api, errorText } from './shared'
 import { Badge, type Kit } from './partner'
 import type { Row } from './catalog'
 
@@ -20,7 +20,7 @@ export function Notices({ data, action, refresh, notify }: Kit) {
       if (n.link?.startsWith('/')) location.href = n.link
       else if (n.link) location.hash = n.link
     } catch (e) {
-      notify(String(e))
+      notify(errorText(e))
     }
   }
   return (
@@ -99,7 +99,7 @@ export function NoticeSettings({ data, action, List }: Kit) {
             <div className="rowActions">
               {action('문구 수정', 'noticeTemplate', { kind: t.kind }, [
                 ['title', '제목', 'text', t.title],
-                ['body', '본문', 'text', t.body],
+                ['body', '본문', 'textarea', t.body],
                 ['template_code', '알림톡 템플릿 코드 (선택, 심사 승인 후)', 'text', t.template_code],
                 ['enabled', '이 알림 보내기', 'checkbox', !!t.enabled],
                 ['kakao', '알림톡으로도 보내기 (수신 동의한 사람만)', 'checkbox', !!t.kakao],

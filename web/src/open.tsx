@@ -40,7 +40,7 @@ export function OpenDeals({ u, data, action, List }: Kit) {
     ['min_followers', '최소 팔로워 수 (선택, 0이면 제한 없음)', 'number', o.min_followers ?? ''],
     ['format', '콘텐츠 형식', formats, o.format || '영상+LIVE'],
     ['sample_rule', '샘플 조건', sampleRules, o.sample_rule || '무료 샘플'],
-    ['note', '크리에이터 안내 (선택, 소구점·주의 사항)', 'text', o.note ?? ''],
+    ['note', '크리에이터 안내 (선택, 소구점·주의 사항)', 'textarea', o.note ?? ''],
   ]
   const waiting = apps.filter((a) => a.status === '대기')
   return (
@@ -121,7 +121,7 @@ export function OpenDeals({ u, data, action, List }: Kit) {
                 {manager && action('조건 수정', 'openOffer', { product: o.product }, offerFields(o))}
                 {manager && o.status !== '마감' && action('모집 마감', 'openClose', { product: o.product })}
                 {manager && action('오픈 제휴 삭제', 'openRemove', { product: o.product })}
-                {creator && !o.taken?.includes(u.id) && !mine && action('신청하기', 'openApply', { product: o.product }, [['note', '브랜드에게 남길 말 (선택, 콘텐츠 계획 등)']])}
+                {creator && !o.taken?.includes(u.id) && !mine && action('신청하기', 'openApply', { product: o.product }, [['note', '브랜드에게 남길 말 (선택, 콘텐츠 계획 등)', 'textarea']])}
                 {creator && mine && <span>결과를 기다리는 중</span>}
                 {agency &&
                   (team.length

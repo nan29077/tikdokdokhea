@@ -137,7 +137,7 @@
   align-items: center;
   gap: 10px;
   margin: 16px 0 12px;
-  color: #8e899f;
+  color: #6f6b80;
   font-size: 13px;
 }
 .loginPanel .or::before,
@@ -239,7 +239,7 @@
   color: #c4183f;
 }
 .field small {
-  color: #8e899f;
+  color: #6f6b80;
   font-weight: 500;
 }
 .toolbar .listFilter {

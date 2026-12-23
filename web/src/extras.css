@@ -85,6 +85,7 @@
   align-items: center;
 }
 .adCode code {
+  color: #4a4659;
   max-width: 100%;
   padding: 6px 10px;
   border-radius: 8px;
@@ -134,7 +135,7 @@
   font-weight: 700;
 }
 .taxLines .reference td {
-  color: #9a94ab;
+  color: #6b6679;
 }
 @media (max-width: 760px) {
   .dash .noticeList li button {

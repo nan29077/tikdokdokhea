@@ -69,7 +69,7 @@ function valid(test: unknown, msg = '입력값을 확인해 주세요.'): assert
 }
 const id = z.coerce.number().int().positive().max(1e9)
 const maybe = z.string().trim().max(1000).default('')
-const date = z.string().regex(/^\d{4}-\d\d-\d\d$/, '날짜를 입력해 주세요.')
+const date = z.iso.date('날짜를 확인해 주세요.')
 const fee = z.coerce.number().min(1, '관리 수수료율은 1~100%입니다.').max(100, '관리 수수료율은 1~100%입니다.')
 const liveFee = z.any().transform((v, ctx) => {
   if (v === '' || v == null) return null
@@ -719,7 +719,11 @@ export function importCap(u: Row, table: string[][], name: string, apply: boolea
         push('건너뜀', '금액 없음')
         continue
       }
-      const before = one('SELECT amount FROM cap_settlements WHERE creator=? AND order_ext=?', acc.uid, order)
+      const before = one('SELECT agency,amount FROM cap_settlements WHERE creator=? AND order_ext=?', acc.uid, order)
+      if (before && u.role === 'agency' && before.agency !== u.id) {
+        push('건너뜀', '다른 소속사가 이미 기록한 주문입니다. TikTok똑해 상담팀에 문의해 주세요.')
+        continue
+      }
       run(
         'INSERT INTO cap_settlements(agency,creator,order_ext,month,base,amount) VALUES(?,?,?,?,?,?) ON CONFLICT(creator,order_ext) DO UPDATE SET agency=excluded.agency,month=excluded.month,base=excluded.base,amount=excluded.amount',
         l.agency, acc.uid, order, month, money(get('base')), amount,

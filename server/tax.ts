@@ -62,6 +62,11 @@ const CM = "substr(datetime(g.cancelled_at,'+9 hours'),1,7)"
 /** 방송 전에 취소돼 남은 금액(취소 수수료)의 몫은 취소한 달에 넣습니다. */
 const LM = `CASE WHEN g.live IS NULL THEN ${PM} WHEN l.status='노쇼' THEN NULL WHEN l.status='종료' THEN substr(replace(l.at,'T',' '),1,7) WHEN g.cancelled_at IS NOT NULL THEN (CASE WHEN ${CM}>${PM} THEN ${CM} ELSE ${PM} END) END`
 /** 한 달의 정산 명세서 초안(확정 전 계산값). uid를 주면 그 계정만 계산합니다. */
+// 관리 수수료를 받을 소속사(직속 관리자 몫은 지급 대상이 아님). 탈퇴한 소속사도 탈퇴 전 거래의 몫은 지급합니다.
+const PAYEE_AGENCY = "SELECT id FROM users WHERE id=? AND role IN ('agency','left')"
+/** 소속사 몫 지급인지. 소속사는 사업자라 지급 정보 없이 개인 원천징수로 확정하면 안 됩니다(탈퇴한 소속사 포함). */
+const agencyPayout = (d: Row, role?: string) =>
+  d.direction !== '청구' && (role === 'agency' || (role === 'left' && d.lines.some((l: Row) => String(l.label).includes('관리 수수료'))))
 export function draftStatements(month: string, uid?: number, carry = true): Row[] {
   const out: Record<number, Row> = {}
   const add = (who: number, direction: '지급' | '청구', line: Row) => {
@@ -88,7 +93,7 @@ export function draftStatements(month: string, uid?: number, carry = true): Row[
     if (g.payMonth === month) add(g.brand, '청구', { label: '고정비 방송', detail: what, amount: net, vat })
     if (g.workMonth !== month) continue
     add(g.creator, '지급', { label: '고정비 방송 정산', detail: what, amount: net - platform - agencyShare })
-    const agency = g.mgmt_agency && one("SELECT id FROM users WHERE id=? AND role='agency'", g.mgmt_agency)
+    const agency = g.mgmt_agency && one(PAYEE_AGENCY, g.mgmt_agency)
     if (agency && agencyShare) add(g.mgmt_agency, '지급', { label: '고정비 방송 관리 수수료', detail: what, amount: agencyShare })
   }
   const items = rows(
@@ -105,7 +110,7 @@ export function draftStatements(month: string, uid?: number, carry = true): Row[
     const platform = Math.round((i.actual * (i.platform_rate || 0)) / 100)
     const mgmt = i.mgmt_rate ? Math.round((i.actual * i.mgmt_rate) / 100) : 0
     add(i.creator, '지급', { label: '별도 계약 커미션', detail: what, amount: i.actual - platform - mgmt })
-    const agency = i.mgmt_agency && one("SELECT id FROM users WHERE id=? AND role='agency'", i.mgmt_agency)
+    const agency = i.mgmt_agency && one(PAYEE_AGENCY, i.mgmt_agency)
     if (agency && mgmt) add(i.mgmt_agency, '지급', { label: '별도 계약 관리 수수료', detail: what, amount: mgmt })
   }
   // 확정한 뒤에 생긴 환불·반품·늦게 확정된 수수료는 지난 명세서를 바꾸지 않고 이번 달 명세서에 조정 줄로 넣습니다.
@@ -299,7 +304,7 @@ function taxView(u: Row) {
     .map((d): Row => {
       const who = one('SELECT name,role FROM users WHERE id=?', d.uid)
       return { ...d, id: 'd' + d.month + '-' + d.uid, name: who?.name, role: who?.role, status: '확정 전', draft: true,
-        needsProfile: d.direction !== '청구' && who?.role === 'agency' && !one('SELECT 1 FROM tax_profiles WHERE uid=?', d.uid) }
+        needsProfile: agencyPayout(d, who?.role) && !one('SELECT 1 FROM tax_profiles WHERE uid=?', d.uid) }
     })
   return {
     taxProfile: mine,
@@ -393,8 +398,8 @@ export function taxChange(u: Row, action: string, b: Row): Row | undefined {
         const p = one('SELECT * FROM tax_profiles WHERE uid=?', d.uid)
         // MCN·에이전시는 사업자라 지급 정보가 없으면 개인 3.3%로 잘못 계산됩니다. 정보를 받은 뒤 확정합니다.
         const who = one('SELECT name,role FROM users WHERE id=?', d.uid)
-        if (d.direction !== '청구' && !p && who?.role === 'agency') {
-          waiting.push(who.name)
+        if (!p && agencyPayout(d, who?.role)) {
+          waiting.push(who!.name)
           notify(d.uid, 'tax_profile', {}, 'tax-profile-' + month)
           continue
         }

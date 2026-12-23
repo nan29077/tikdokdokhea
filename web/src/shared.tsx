@@ -25,6 +25,8 @@ export async function api(path: string, body?: Row | File) {
     (r.status === 429 ? '요청이 많습니다. 잠시 후 다시 시도해 주세요.' : '응답을 받지 못했습니다. 잠시 후 다시 시도해 주세요.'))
   return data
 }
+/** 화면에 보여 줄 오류 문구('Error: ' 머리말 없이). */
+export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 export async function logout() {
   try {
     await api('logout', {})

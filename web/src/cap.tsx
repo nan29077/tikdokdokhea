@@ -350,7 +350,7 @@ export function Violations({ u, data, action, List, userOptions }: Kit) {
     ['creator', '크리에이터', team, v.creator],
     ['at', '발생일', 'date', v.at || plus(0)],
     ['kind', '유형', kinds, v.kind || '기타'],
-    ['detail', '내용'],
+    ['detail', '내용', 'textarea'],
     ['action', '조치 (선택, 예: 경고, 상품 내림)'],
     ['retrain', '재교육 필요 (진행 중인 제휴의 교육을 다시 시작)', 'checkbox'],
     ['status', '처리 상태', ['처리 중', '완료'], v.status || '처리 중'],

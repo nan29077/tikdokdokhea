@@ -131,20 +131,38 @@ function cancelCharge(chargeId: number, reason: string) {
     )
 }
 /**
+ * 탈퇴한 회원에게 남은 연결을 끝냅니다. 여러 번 실행해도 결과가 같고, 예전에 탈퇴한 회원도 함께 정리합니다.
+ * 크리에이터: TAP 참여와 제휴 종료. 브랜드: TAP 상품과 제휴 종료. 공통: 가입 신청에 남은 연락처·신청 내용 삭제.
+ * 주문·정산·청구 기록은 그대로 둡니다. 1:1 문의는 상담 기록이라 여기서 지우지 않습니다.
+ */
+function closeLeftMembers() {
+  const left = "SELECT id FROM users WHERE role='left'"
+  run(`DELETE FROM tap_creators WHERE creator IN (${left})`)
+  run(`UPDATE tap_products SET status='반려' WHERE status<>'반려' AND product IN (SELECT id FROM products WHERE brand IN (${left}))`)
+  run(`UPDATE campaigns SET closed=1 WHERE closed=0 AND (creator IN (${left}) OR product IN (SELECT id FROM products WHERE brand IN (${left})))`)
+  run(
+    `UPDATE requests SET contact='',detail='{}',status=CASE WHEN status='승인' THEN status ELSE '보류' END
+     WHERE kind<>'문의' AND uid IN (${left}) AND (contact<>'' OR detail<>'{}')`,
+  )
+}
+/**
  * 제휴가 끝났거나(종료 처리, 종료일을 방송일보다 앞당김, TAP 참여 종료) 크리에이터가 탈퇴해 열 수 없게 된 예정 방송을 정리합니다.
- * 공개를 내리고 승인 대기는 반려로 바꿉니다. 결제 전 청구는 취소, 계좌 이체로 결제한 청구는 환불 규칙(탈퇴는 크리에이터 사정,
- * 그 밖에는 운영 사정)대로 환불 대기로 돌립니다. 카드 결제·입금 확인 중·카드 처리 중 청구는 관리자 할 일로 남깁니다.
+ * 공개를 내리고 승인 대기는 반려로 바꿉니다. 결제 전 청구는 취소, 계좌 이체로 결제한 청구는 환불 규칙(크리에이터 탈퇴는
+ * 크리에이터 사정, 브랜드 탈퇴는 브랜드 취소, 그 밖에는 운영 사정)대로 환불 대기로 돌립니다. 카드 결제·입금 확인 중·카드 처리 중 청구는 관리자 할 일로 남깁니다.
  */
 export function dropEndedLives(by: number | null = null) {
+  closeLeftMembers()
   const list = rows(
-    `SELECT l.id,l.at,l.brand_ok,u.role creatorRole FROM lives l JOIN campaigns c ON c.id=l.campaign JOIN users u ON u.id=c.creator
+    `SELECT l.id,l.at,l.brand_ok,u.role creatorRole,b.role brandRole FROM lives l JOIN campaigns c ON c.id=l.campaign JOIN users u ON u.id=c.creator
+     JOIN products p ON p.id=c.product JOIN users b ON b.id=p.brand
      WHERE l.status='방송 예정' AND (c.closed=1 OR (coalesce(c.ends,'')<>'' AND c.ends<substr(l.at,1,10)) OR u.role<>'creator')
        AND (l.visible=1 OR l.brand_ok=0 OR EXISTS(SELECT 1 FROM charges g WHERE g.live=l.id AND ${ACTIVE} AND g.status IN ('결제 대기','결제 완료')))`,
   )
   for (const l of list) {
     const left = l.creatorRole !== 'creator'
-    const reason = left ? '크리에이터 사정 취소' : '운영 사정 취소'
-    const note = left ? '크리에이터 탈퇴로 방송 취소' : '제휴 종료로 방송 취소'
+    const brandLeft = l.brandRole === 'left'
+    const reason = left ? '크리에이터 사정 취소' : brandLeft ? '브랜드 취소' : '운영 사정 취소'
+    const note = left ? '크리에이터 탈퇴로 방송 취소' : brandLeft ? '브랜드 탈퇴로 방송 취소' : '제휴 종료로 방송 취소'
     // 청구 정리 뒤에 방송 메모를 남겨, 화면에 '다시 승인받으면 방송' 대신 취소 사유가 보이게 합니다.
     const mark = () => run('UPDATE lives SET visible=0,brand_ok=CASE WHEN brand_ok=1 THEN 1 ELSE -1 END,brand_note=? WHERE id=?', note, l.id)
     const g = one(`SELECT * FROM charges WHERE live=? AND ${ACTIVE} ORDER BY id DESC LIMIT 1`, l.id)
@@ -224,6 +242,11 @@ export function billingData(u: Row) {
       agencyName: g.mgmtRole === 'admin' ? 'TikTok똑해 직속' : g.mgmtName || '',
       creatorShare: paid ? net - platform - agencyShare : 0,
     }
+    // 취소하기 전에 사유별로 얼마가 환불되는지 보여 줍니다(결제 완료된 청구만).
+    if ((admin || brand) && g.status === '결제 완료' && !g.cancelled_at)
+      row.refundPreview = Object.fromEntries(
+        (admin ? cancelReasons : (['브랜드 취소'] as const)).map((r) => [r, Math.round((chargeTotal(g) * refundRate(r, g.liveAt)) / 100)]),
+      )
     // 크리에이터·에이전시에게는 결제 키와 입금자 정보를 보내지 않습니다.
     if (!admin && !brand) {
       delete row.payment_key
@@ -393,8 +416,8 @@ export function billingChange(u: Row, action: string, b: Row): Row | undefined {
       const note = maybe.parse(b.note).slice(0, 200)
       if (approve) {
         // 끝난 제휴나 지난 일정은 승인하지 않습니다(크리에이터가 일정을 고쳐 다시 요청).
-        valid(l.accepted && !l.closed && !(l.ends && l.ends < todayKst()) && !(l.ends && l.ends < String(l.at).slice(0, 10)), '종료된 제휴이거나 제휴 기간이 끝난 뒤의 방송은 승인할 수 없습니다.')
         valid(l.creatorRole === 'creator', '탈퇴했거나 활동하지 않는 크리에이터의 방송은 승인할 수 없습니다.')
+        valid(l.accepted && !l.closed && !(l.ends && l.ends < todayKst()) && !(l.ends && l.ends < String(l.at).slice(0, 10)), '종료된 제휴이거나 제휴 기간이 끝난 뒤의 방송은 승인할 수 없습니다.')
         valid(!livePast(l.at), '방송 일정이 이미 지났습니다. 크리에이터가 일정을 고쳐 다시 요청하면 승인할 수 있습니다.')
         if (l.live_limit != null) {
           const used = liveUsed(l.campaign, l.id)

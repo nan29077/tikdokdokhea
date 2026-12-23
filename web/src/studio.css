@@ -29,9 +29,9 @@
   height: 11px;
   border-radius: 50%;
 }
-.designGrid small {
+.dash .designGrid small {
   font-size: 11px;
-  color: #726c7a;
+  color: #645f6c;
 }
 .dash .area .designGrid button[aria-pressed='true'] {
   box-shadow: 0 0 0 2px #7941c9;

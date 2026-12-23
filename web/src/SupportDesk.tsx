@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Bot, Clock3, MessagesSquare, Plus, RefreshCw } from 'lucide-react'
-import { api, Modal } from './shared'
+import { api, errorText, Modal } from './shared'
 import { Conversation, useSupport } from './Support'
 import type { Row } from './catalog'
 import { Picker, confirmBox } from './ui'
@@ -26,7 +26,7 @@ export function SupportDesk() {
       edit(undefined)
       show('저장했습니다.')
     } catch (e) {
-      fail(String(e))
+      fail(errorText(e))
     } finally {
       wait(false)
     }

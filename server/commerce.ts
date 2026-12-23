@@ -9,7 +9,7 @@ import { matchData, matchChange } from './matches.ts'
 import { ACTIVE, billingChange, billingData, fixedLive, liveCharge, livePast, pricingOf } from './billing.ts'
 import { feeChange, feeData } from './fees.ts'
 import { normalizeHandle } from './tiktok.ts'
-import { campaignNotice, notify, noticeChange, noticeData } from './notify.ts'
+import { campaignNotice, notify, notifyAdmins, noticeChange, noticeData } from './notify.ts'
 import { openChange, openData } from './open.ts'
 import { taxChange, taxData } from './tax.ts'
 /** 승인된 크리에이터 신청서의 틱톡 아이디를 TikTok 연동 계정으로 등록합니다(이미 등록됐거나 다른 사람이 쓰는 아이디는 건드리지 않음). */
@@ -414,6 +414,7 @@ export function change(u: Row, action: string, b: Row) {
       valid(c, '쇼룸에 공개된 무소속 크리에이터만 초대할 수 있습니다.')
       valid(!one('SELECT 1 FROM invites WHERE agency=? AND creator=?',agency,key()), '이미 초대 내역이 있습니다.')
       run('INSERT INTO invites(agency,creator) VALUES(?,?)', agency, key())
+      notify(key(), 'invite', { 소속사: one('SELECT name FROM users WHERE id=?', agency)?.name })
       break
     }
     case 'join': {
@@ -422,12 +423,21 @@ export function change(u: Row, action: string, b: Row) {
       check(i)
       run('UPDATE users SET agency=? WHERE id=?', i.agency, u.id)
       run("UPDATE invites SET status='수락' WHERE id=?", key())
+      notify(i.agency, 'invite_result', { 셀러: u.name, 결과: '수락' })
       // 한 곳에 소속되면 다른 MCN의 대기 중인 초대는 마감합니다.
       run(
         "UPDATE invites SET status='다른 곳 소속' WHERE creator=? AND status='초대' AND id<>?",
         u.id,
         key(),
       )
+      break
+    }
+    case 'inviteDecline': {
+      check(u.role === 'creator')
+      const i = one("SELECT * FROM invites WHERE id=? AND creator=? AND status='초대'", key(), u.id)
+      check(i, '대기 중인 초대만 거절할 수 있습니다.', 400)
+      run("UPDATE invites SET status='거절' WHERE id=?", key())
+      notify(i.agency, 'invite_result', { 셀러: u.name, 결과: '거절' })
       break
     }
     case 'agencyCode': {
@@ -442,7 +452,8 @@ export function change(u: Row, action: string, b: Row) {
     }
     case 'cancelInvite': {
       check(admin || u.role === 'agency')
-      const i = one("SELECT id FROM invites WHERE id=? AND (agency=? OR ?=1) AND status='초대'", key(), u.id, Number(admin))
+      // 거절된 초대는 관리자가 기록을 지우면 소속사가 다시 초대할 수 있습니다.
+      const i = one("SELECT id FROM invites WHERE id=? AND ((agency=? AND status='초대') OR (?=1 AND status IN ('초대','거절')))", key(), u.id, Number(admin))
       valid(i, '대기 중인 초대만 취소할 수 있습니다.')
       run('DELETE FROM invites WHERE id=?', key())
       break
@@ -555,6 +566,17 @@ export function change(u: Row, action: string, b: Row) {
       if (!c.accepted) campaignNotice(c.id, ['brand'], 'offer_accepted', {})
       break
     }
+    case 'offerDecline': {
+      // 지정 제휴 제안 거절. TAP 제휴는 TAP 캠페인 참여 단계에서 정합니다.
+      const c = campaign()
+      check(c.creator === u.id)
+      valid(!c.tap && !c.accepted && campaignStatus(c) !== '종료', '아직 수락하지 않은 지정 제휴 제안만 거절할 수 있습니다.')
+      run('UPDATE campaigns SET closed=1,declined=1 WHERE id=?', c.id)
+      const vars = { 메모: maybe.parse(b.note) }
+      campaignNotice(c.id, ['brand'], 'offer_declined', vars)
+      notifyAdmins('offer_declined', { ...vars, 상품: one('SELECT name FROM products WHERE id=?', c.product)?.name, 셀러: u.name })
+      break
+    }
     case 'confirm':
       needAdmin()
       run('UPDATE campaigns SET confirmed=? WHERE id=?', b.confirmed ? 1 : 0, key())
@@ -634,7 +656,10 @@ export function change(u: Row, action: string, b: Row) {
       const l = z
         .object({
           title: str,
-          at: str.regex(/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d)?$/),
+          at: str
+            .regex(/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d)?$/)
+            // 2027-13-45처럼 없는 날짜는 환불 규칙 계산을 망가뜨리므로 막습니다.
+            .refine((s) => z.iso.date().safeParse(s.slice(0, 10)).success && z.iso.time().safeParse(s.slice(11)).success, '방송 날짜와 시각을 확인해 주세요.'),
           status: z.enum(statuses),
           image,
           link: tik,

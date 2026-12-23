@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Row } from './catalog'
-import { api } from './shared'
+import { api, errorText } from './shared'
 import { Badge, type Kit } from './partner'
 import { Recommend } from './growth'
 
@@ -15,7 +15,7 @@ export function MatchDesk(kit: Kit) {
     if (data.matches.some((m: Row) => m.product === product && m.creator === creator && m.status === '검토 대기'))
       return <Badge s="검토 대기" />
     if (data.campaigns.some((c: Row) => c.product === product && c.creator === creator)) return <Badge s="제휴 연결" />
-    return action('제휴 요청', 'matchRequest', { product, creator }, [['note', '관리자에게 보낼 요청 내용 (선택)']])
+    return action('제휴 요청', 'matchRequest', { product, creator }, [['note', '관리자에게 보낼 요청 내용 (선택)', 'textarea']])
   }
   const load = async (id: number) => {
     select(id)
@@ -24,7 +24,7 @@ export function MatchDesk(kit: Kit) {
     try {
       show((await api('action/matchCandidates', { product: id })).list)
     } catch (e) {
-      notify(String(e))
+      notify(errorText(e))
     } finally {
       wait(false)
     }

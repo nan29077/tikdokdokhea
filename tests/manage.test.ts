@@ -15,7 +15,9 @@ const admin = user(1),
   creator = user(3),
   brand = user(4)
 const act = (u: Row, a: string, b: Row) => transaction(() => change(u, a, b))
-const plan = { title: '편성', at: '2026-12-20T20:00', image: '', link: '', post: '', priority: 1 }
+// 방송 편성은 지난 시각을 받지 않으므로 항상 7일 뒤로 잡습니다.
+const planAt = new Date(Date.now() + 7 * 86400000 + 9 * 3600000).toISOString().slice(0, 10) + 'T20:00'
+const plan = { title: '편성', at: planAt, image: '', link: '', post: '', priority: 1 }
 
 test('creator plans start unpublished', () => {
   act(creator, 'live', { ...plan, campaign: 1, status: '방송 예정' })

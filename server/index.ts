@@ -1,6 +1,6 @@
 import { support } from './support.ts'
 import { createServer } from 'node:http'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { shareHtml, tunnelOrigin } from './share.ts'
 import { pages } from '../web/src/studio.ts'
 import express, { type ErrorRequestHandler } from 'express'
@@ -19,6 +19,9 @@ import { billing, dropEndedLives } from './billing.ts'
 import { normalizeHandle, publicClips, tiktok } from './tiktok.ts'
 import { change, check, dashboard, publicData, publicLives, mediaOrigins } from './commerce.ts'
 const app = express()
+// 서버는 127.0.0.1에만 열리므로 같은 기기의 프록시(HTTPS 종단)가 알려 준 접속자 주소를 믿습니다.
+// 믿지 않으면 모든 방문자가 프록시 주소 하나로 묶여 접속 횟수 제한에 함께 걸립니다.
+app.set('trust proxy', 'loopback')
 app.use(
   helmet({
     contentSecurityPolicy: dev
@@ -183,17 +186,18 @@ app.post(
     check(user(req))
     check(Buffer.isBuffer(req.body), 'JPG, PNG, WebP 이미지만 업로드할 수 있습니다.', 400)
     const file = token() + '.webp'
-    const img = sharp(req.body, { limitInputPixels: 20000000 })
-    check(
-      ['jpeg', 'png', 'webp'].includes((await img.metadata()).format || ''),
-      '이미지를 확인해 주세요.',
-      400,
-    )
-    await img
+    // 검사값만 어긋난 사진은 받아 다시 저장하고, 잘렸거나 읽을 수 없는 파일은 이유를 알려 줍니다.
+    const img = sharp(req.body, { limitInputPixels: 20000000, failOn: 'truncated' })
+    const format = await img.metadata().then((m) => m.format, () => '')
+    check(['jpeg', 'png', 'webp'].includes(format || ''), '이미지를 확인해 주세요.', 400)
+    const image = await img
       .rotate()
       .resize({ width: 2000, height: 2000, fit: 'inside', withoutEnlargement: true })
       .webp({ quality: 87 })
-      .toFile(folder + '/uploads/' + file)
+      .toBuffer()
+      .catch(() => null)
+    check(image, '이미지를 읽을 수 없습니다. 파일이 손상되지 않았는지 확인하고 다시 올려 주세요.', 400)
+    await writeFile(folder + '/uploads/' + file, image)
     res.json({ url: '/uploads/' + file })
   },
 )

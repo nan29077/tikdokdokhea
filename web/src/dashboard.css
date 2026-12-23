@@ -513,3 +513,9 @@
   border-radius: 12px;
   background: #f7f6fb;
 }
+
+/* 여러 줄로 적은 내용(브리프, 안내, 상품 설명 등)은 줄바꿈을 그대로 보여 줍니다. */
+.dash .records p,
+.dash dd {
+  white-space: pre-line;
+}

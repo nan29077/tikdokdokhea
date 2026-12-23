@@ -22,6 +22,8 @@ transaction(() => {
   column('shops', 'memo', "TEXT DEFAULT ''")
   // 지정 제휴(Target Collaboration) 조건과 샘플 진행
   column('campaigns', 'rate', 'REAL')
+  // 크리에이터가 제안을 거절한 제휴(closed=1과 함께 기록). 관리자가 다시 열면 0으로 돌립니다.
+  column('campaigns', 'declined', 'INTEGER DEFAULT 0')
   column('campaigns', 'starts', 'TEXT')
   column('campaigns', 'ends', 'TEXT')
   column('campaigns', 'format', "TEXT DEFAULT '영상+LIVE'")
@@ -308,6 +310,13 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
         const price = pricingOf(b)
         run('UPDATE campaigns SET pricing=?,fixed_fee=? WHERE id=?', price.pricing, price.fixed_fee, c.id)
       }
+      if (!b.closed) run('UPDATE campaigns SET declined=0 WHERE id=?', c.id)
+      // 이미 수락한 제휴의 조건이 바뀌거나 종료·재개되면 크리에이터(소속사 포함)와 브랜드에게 알립니다.
+      const now = one('SELECT * FROM campaigns WHERE id=?', c.id)!
+      const changed = (k: string) => (c[k] ?? '') !== (now[k] ?? '')
+      if (changed('closed')) campaignNotice(c.id, ['creator', 'brand'], 'offer_changed', { 결과: now.closed ? '종료' : '재개', 메모: now.closed ? '예정된 방송은 내려가고 청구는 규칙대로 정리됩니다.' : '' })
+      else if (c.accepted && ['rate', 'starts', 'ends', 'format', 'sample_rule', 'pricing', 'fixed_fee'].some(changed))
+        campaignNotice(c.id, ['creator', 'brand'], 'offer_changed', { 결과: '조건 변경', 메모: '바뀐 조건을 확인해 주세요.' })
       return { ok: true }
     }
     case 'shipSample': {
@@ -648,6 +657,17 @@ function slashOrder(values: string[]) {
   }
   return { dmy: dmy && !mdy, ambiguous: !dmy && !mdy && values.some((v) => /^\d{1,2}[/.-]\d{1,2}[/.-]\d{4}/.test(v.trim())), conflict: dmy && mdy }
 }
+/** 탈퇴한 크리에이터는 틱톡 계정 연결이 지워지므로, 이미 등록된 주문이면 그 주문의 제휴로 찾습니다(배송 상태·확정 수수료 갱신용). */
+function leftCreatorOf(order: string, sku: string, product: string) {
+  if (!sku && !product) return undefined
+  const found = rows(
+    `SELECT DISTINCT c.creator uid FROM items i JOIN orders o ON o.id=i.oid JOIN campaigns c ON c.id=i.campaign JOIN users u ON u.id=c.creator
+     JOIN skus s ON s.id=i.sku JOIN products p ON p.id=s.product
+     WHERE u.role='left' AND o.external=? AND (?='' OR s.external=?) AND (?='' OR p.external=?) LIMIT 2`,
+    order, sku, sku, product, product,
+  )
+  return found.length === 1 ? found[0] : undefined
+}
 export function importOrders(u: Row, csv: string, name: string, apply: boolean) {
   const table = parseCsv(csv)
   valid(table.length > 1, '머리글과 자료가 있는 CSV 파일을 올려 주세요.')
@@ -672,7 +692,9 @@ export function importOrders(u: Row, csv: string, name: string, apply: boolean) 
         continue
       }
       const handle = normalizeHandle(get('creator'))
-      const creator = handle && one('SELECT uid FROM tiktok_accounts WHERE handle=?', handle)
+      const creator =
+        (handle && one('SELECT uid FROM tiktok_accounts WHERE handle=?', handle)) ||
+        leftCreatorOf(order, get('sku'), get('product'))
       if (!creator) {
         push('건너뜀', '등록되지 않은 크리에이터 ' + get('creator'))
         continue

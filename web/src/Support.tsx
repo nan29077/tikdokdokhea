@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Bot, ChevronLeft, ChevronRight, Clock3, MessageCircle, Send, X } from 'lucide-react'
-import { api } from './shared'
+import { api, errorText } from './shared'
 import type { Row } from './catalog'
 import './support.css'
 
@@ -23,7 +23,7 @@ export function useSupport(path: string, polling = true) {
       } catch (e) {
         if (active) {
           set(undefined)
-          fail(String(e))
+          fail(errorText(e))
         }
       } finally {
         loading = false
@@ -98,7 +98,7 @@ export function Conversation({
             refresh()
             changed()
           } catch (e) {
-            fail(String(e))
+            fail(errorText(e))
           } finally {
             wait(false)
           }

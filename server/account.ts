@@ -278,6 +278,15 @@ export function accounts(app: Express) {
       u.role !== 'brand' || !one("SELECT 1 FROM charges WHERE brand=? AND status IN ('결제 대기','입금 확인 중')", u.id),
       '결제 대기·입금 확인 중인 고정비 청구가 있어 탈퇴할 수 없습니다. 고정비 청구·결제에서 정리한 뒤 탈퇴해 주세요.',
     )
+    valid(
+      u.role !== 'brand' || !one("SELECT 1 FROM charges WHERE brand=? AND status IN ('카드 처리 중','환불 대기')", u.id),
+      '환불이 끝나지 않은 고정비 청구가 있어 탈퇴할 수 없습니다. 환불이 완료된 뒤 탈퇴해 주세요.',
+    )
+    valid(
+      u.role !== 'brand' ||
+        !one("SELECT 1 FROM charges g JOIN lives l ON l.id=g.live WHERE g.brand=? AND g.status='결제 완료' AND g.cancelled_at IS NULL AND l.status IN ('방송 예정','방송 중')", u.id),
+      '고정비를 결제한 예정 방송이 있어 탈퇴할 수 없습니다. 방송이 끝난 뒤, 또는 고정비 청구·결제에서 취소한 뒤 탈퇴해 주세요.',
+    )
     transaction(() => {
       run(
         "UPDATE users SET name='탈퇴한 회원',email=NULL,password=NULL,bio='',custom=NULL,visible=0,code=NULL,agreed=NULL,agency=NULL,role='left',left_at=CURRENT_TIMESTAMP WHERE id=?",

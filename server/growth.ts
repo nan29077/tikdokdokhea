@@ -44,7 +44,7 @@ function valid(test: unknown, msg = '입력값을 확인해 주세요.'): assert
 }
 const id = z.coerce.number().int().positive().max(1e9)
 const maybe = z.string().trim().max(1000).default('')
-const date = z.string().regex(/^\d{4}-\d\d-\d\d$/, '날짜를 입력해 주세요.')
+const date = z.iso.date('날짜를 확인해 주세요.')
 const kst = () => new Date(Date.now() + 9 * 3600000)
 const month = (offset = 0) => {
   const d = kst()
@@ -73,7 +73,7 @@ const teamOf = (agency: number) =>
   ).map((r) => r.id as number)
 
 // ---- 순위: 월간 판매·라이브·신인 ----
-export function rankings(target = month()) {
+export function rankings(target = month(), limit = 10) {
   const sales = rows(
     `SELECT c.creator id,sum(t.price*i.qty) sales,sum(i.qty) orders,sum(CASE WHEN i.channel='LIVE' THEN t.price*i.qty ELSE 0 END) liveSales
      FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN campaigns c ON c.id=i.campaign WHERE ${OK} AND ${KM}=? GROUP BY c.creator`,
@@ -101,7 +101,7 @@ export function rankings(target = month()) {
           y = key(b)
         return y[0] - x[0] || y[1] - x[1] || String(a.name).localeCompare(String(b.name))
       })
-      .slice(0, 10)
+      .slice(0, limit)
       .map((r, i): Row => ({ ...r, rank: i + 1 }))
   return {
     month: target,
@@ -115,11 +115,13 @@ export function rankings(target = month()) {
 }
 /** 메인 사이트용 순위: 쇼룸 공개 크리에이터만, 금액 없이 순위와 이름만. 이번 달 기록이 없으면 지난달을 보여 줍니다. */
 export function publicRanking() {
-  let r = rankings()
-  if (!r.sales.length) r = rankings(month(-1))
+  // 비공개 크리에이터를 뺀 뒤 10명을 채우도록 전체에서 고릅니다.
+  let r = rankings(month(), Infinity)
+  if (!r.sales.length) r = rankings(month(-1), Infinity)
   const strip = (list: Row[]) =>
     list
       .filter((x) => x.visible)
+      .slice(0, 10)
       .map((x, i) => ({ id: x.id, name: x.name, avatar: x.avatar, custom: x.custom, handle: x.handle, rank: i + 1 }))
   return { month: r.month, sales: strip(r.sales), live: strip(r.live), rookie: strip(r.rookie) }
 }

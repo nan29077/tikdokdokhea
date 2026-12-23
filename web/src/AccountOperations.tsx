@@ -118,6 +118,7 @@ function AccountDetail({ kit, person }: { kit: Kit; person: Row }) {
             <div key={x.id} className="opsEvent">
               {agency ? x.person : x.team} · {x.status}
               {x.status === '초대' && kit.action('초대 취소', 'cancelInvite', { id: x.id })}
+              {x.status === '거절' && kit.action('거절 기록 지우기 (다시 초대 가능)', 'cancelInvite', { id: x.id })}
             </div>
           ))}
           {!d.invites.length && (!agency || !team.length) && <p>표시할 내역이 없습니다.</p>}
