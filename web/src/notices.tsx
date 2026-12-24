@@ -26,7 +26,7 @@ export function Notices({ data, action, refresh, notify }: Kit) {
   return (
     <>
       <p className="hint">
-        제휴 제안, 소속 계약, 오픈 제휴, 광고 코드, 정산 소식이 여기에 모입니다. 알림을 누르면 해당 메뉴로 이동해요.
+        제휴 제안, 소속 계약, 방송 일정, 결제 기한, 광고 코드, 정산 소식이 여기에 모입니다. 알림을 누르면 해당 메뉴로 이동해요.
       </p>
       <div className="rowActions">
         {data.unread > 0 && action('모두 읽음', 'noticeRead', { all: true })}

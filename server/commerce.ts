@@ -1,15 +1,15 @@
 import { z } from 'zod'
-import { config, demo, newCode, one, rows, run } from './db.ts'
+import { column, config, demo, newCode, one, rows, run } from './db.ts'
 import { statuses, themes, type Row } from '../web/src/catalog.ts'
 import { accountChange, handovers } from './account.ts'
 import { campaignStatus, partnerChange, partnerData, sampleSteps } from './partner.ts'
 import { capChange, capData, stampItem } from './cap.ts'
 import { growthChange, growthData, publicRanking } from './growth.ts'
 import { matchData, matchChange } from './matches.ts'
-import { ACTIVE, billingChange, billingData, fixedLive, liveCharge, livePast, pricingOf } from './billing.ts'
+import { ACTIVE, billingChange, chargeNotice, billingData, fixedLive, liveCharge, livePast, pricingOf } from './billing.ts'
 import { feeChange, feeData } from './fees.ts'
 import { normalizeHandle } from './tiktok.ts'
-import { campaignNotice, notify, notifyAdmins, noticeChange, noticeData } from './notify.ts'
+import { campaignNotice, notify, notifyAdmins, noticeChange, noticeData, todo } from './notify.ts'
 import { openChange, openData } from './open.ts'
 import { taxChange, taxData } from './tax.ts'
 /** 승인된 크리에이터 신청서의 틱톡 아이디를 TikTok 연동 계정으로 등록합니다(이미 등록됐거나 다른 사람이 쓰는 아이디는 건드리지 않음). */
@@ -194,7 +194,7 @@ export function dashboard(u: Row) {
         scope +
         ' ORDER BY id DESC',
       ...args,
-    ),
+    ).map(({ review_note, edited, ...p }): Row => (a || brand ? { ...p, review_note, edited } : p)),
     skus: rows(
       'SELECT s.id,s.product,s.name,s.price,s.stock,s.external' +
         (a || brand ? ',s.cost' : '') +
@@ -277,6 +277,10 @@ export function dashboard(u: Row) {
       : {}),
   }
 }
+// 상품을 보류할 때 브랜드에게 보여 주는 사유
+column('products', 'review_note', "TEXT DEFAULT ''")
+// 1이면 승인된 상품의 공개 내용을 브랜드가 고쳐 편집숍에서 내려간 상태(관리자 확인 대기)
+column('products', 'edited', 'INTEGER DEFAULT 0')
 /** 크리에이터·에이전시가 직접 고치거나 지울 수 있는 편성 상태 */
 const partnerEditable = ['방송 예정', '하이라이트']
 const terms = z.object({
@@ -287,6 +291,13 @@ const terms = z.object({
 function newTerms(sku: number, b: Row) {
   const t = terms.parse(b)
   run('INSERT INTO terms(sku,cost,price,rate) VALUES(?,?,?,?)', sku, t.cost, t.price, t.rate)
+}
+/** 방송과 함께 없어지는 결제 전 청구를 지우고, 청구 알림을 받은 브랜드에게 취소를 알립니다. */
+function dropUnpaid(live: number, why: string) {
+  for (const g of rows("SELECT id FROM charges WHERE live=? AND status='결제 대기'", live)) {
+    chargeNotice(g.id, 'charge_refund', '취소(' + why + ')')
+    run('DELETE FROM charges WHERE id=?', g.id)
+  }
 }
 export function change(u: Row, action: string, b: Row) {
   const admin = u.role === 'admin'
@@ -410,14 +421,14 @@ export function change(u: Row, action: string, b: Row) {
       run('INSERT INTO revisions(settings,draft) VALUES(?,?)', data, Number(action === 'save'))
       break
     }
-    case 'brand':
+    case 'brand': {
       needAdmin()
-      run(
-        "UPDATE users SET visible=? WHERE id=? AND role IN ('brand','creator')",
-        b.visible ? 1 : 0,
-        key(),
-      )
+      const before = one("SELECT visible FROM users WHERE id=? AND role IN ('brand','creator')", key())
+      check(before, '쇼룸에 공개할 브랜드나 크리에이터를 선택해 주세요.', 400)
+      run('UPDATE users SET visible=? WHERE id=?', b.visible ? 1 : 0, key())
+      if (!!before.visible !== !!b.visible) notify(key(), 'showroom', { 결과: b.visible ? '공개' : '비공개' })
       break
+    }
     case 'invite': {
       const agency = admin ? id.parse(b.agency) : u.id
       check((admin || u.role === 'agency') && one("SELECT 1 FROM users WHERE id=? AND role='agency'", agency))
@@ -526,17 +537,45 @@ export function change(u: Row, action: string, b: Row) {
       // 브랜드가 상품을 제공할 때 고르는 정산 방식(커미션형 / 고정비+커미션형 / 고정비형)과 분야
       const price = pricingOf(b)
       run('UPDATE products SET pricing=?,fixed_fee=?,category=? WHERE id=?', price.pricing, price.fixed_fee, maybe.parse(b.category).slice(0, 20), product)
+      if (!admin) todo('products', '새 상품 검토', `${u.name} 브랜드가 ${str.parse(b.name)} 상품을 제안했습니다.`)
       break
     }
-    case 'review':
-      needAdmin()
-      run(
-        'UPDATE products SET status=?,visible=? WHERE id=?',
-        z.enum(['검토', '승인', '보류']).parse(b.status),
-        b.visible ? 1 : 0,
-        key(),
-      )
+    case 'productEdit': {
+      // 상품 기본 정보 수정. 브랜드가 공개 내용을 바꾸면 관리자가 다시 확인할 때까지 편집숍에서만 내리고, 진행 중인 제휴·주문은 그대로 둡니다.
+      const p = one('SELECT * FROM products WHERE id=?', key())
+      check(p && (admin || (u.role === 'brand' && p.brand === u.id)))
+      const f = {
+        name: str.parse(b.name),
+        info: str.parse(b.info),
+        image: image.parse(b.image ?? p.image),
+        link: tik.parse(b.link ?? p.link ?? ''),
+        // 외부 ID는 주문 자료를 맞추는 기준이라 승인된 뒤에는 관리자만 바꿉니다.
+        external: admin || p.status !== '승인' ? maybe.parse(b.external ?? p.external ?? '') || null : p.external,
+      }
+      const changed = (['name', 'info', 'image', 'link', 'external'] as const).some((k) => (f[k] ?? '') !== (p[k] ?? ''))
+      const evidence = maybe.parse(b.evidence ?? one('SELECT description FROM evidence WHERE product=?', p.id)?.description ?? '')
+      const proof = evidence !== (one('SELECT description FROM evidence WHERE product=?', p.id)?.description ?? '')
+      run('UPDATE products SET name=?,info=?,image=?,link=?,external=? WHERE id=?', f.name, f.info, f.image, f.link, f.external, p.id)
+      run('INSERT INTO evidence VALUES(?,?) ON CONFLICT(product) DO UPDATE SET description=excluded.description', p.id, evidence)
+      if (!admin && (changed || proof)) {
+        if (changed) run('UPDATE products SET visible=0,edited=? WHERE id=?', p.status === '승인' ? 1 : 0, p.id)
+        // 보류된 상품은 고쳐서 내면 다시 검토를 받습니다.
+        if (p.status === '보류') run("UPDATE products SET status='검토' WHERE id=?", p.id)
+        todo('products', '수정한 상품 검토', `${u.name} 브랜드가 ${f.name} 상품 정보를 고쳤습니다.${changed && p.visible ? ' 편집숍에서 잠시 내려갔으니 확인 후 다시 공개해 주세요.' : ''}`)
+      }
       break
+    }
+    case 'review': {
+      needAdmin()
+      const p = one('SELECT * FROM products WHERE id=?', key())
+      check(p, '상품을 찾을 수 없습니다.', 404)
+      const status = z.enum(['검토', '승인', '보류']).parse(b.status)
+      const note = status === '승인' ? '' : maybe.parse(b.review_note ?? '').slice(0, 300)
+      run('UPDATE products SET status=?,visible=?,review_note=?,edited=0 WHERE id=?', status, b.visible ? 1 : 0, note, p.id)
+      if (p.status !== status && status !== '검토') notify(p.brand, 'product_result', { 상품: p.name, 결과: status, 메모: note ? '사유: ' + note : '' })
+      else if (status === '승인' && !p.visible && b.visible) notify(p.brand, 'product_result', { 상품: p.name, 결과: '편집숍 공개', 메모: '' })
+      break
+    }
     case 'sku':
       needAdmin()
       newTerms(
@@ -638,6 +677,7 @@ export function change(u: Row, action: string, b: Row) {
         admin && b.visible ? 1 : 0,
         demo ? 1 : 0,
       )
+      if (!admin) todo('live', '숏폼 커머스 공개', `${u.name}님이 ${str.parse(b.title)} 숏폼을 등록했습니다.`)
       break
     }
     case 'onAir': {
@@ -751,9 +791,10 @@ export function change(u: Row, action: string, b: Row) {
       // 고정비 제휴는 관리자가 편성한 방송도 브랜드(또는 관리자의 승인 처리)가 일정을 승인해야 청구됩니다(사용자 결정 2026-12-17).
       const fixed = fixedLive(c, l.status)
       let pending = false
+      let original: Row | undefined
       if (b.id) {
         liveId = key()
-        const original = one('SELECT campaign,visible,status,at,brand_ok FROM lives WHERE id=?', key())
+        original = one('SELECT campaign,visible,status,at,brand_ok FROM lives WHERE id=?', key())
         check(original && (admin || !original.visible))
         // 끝났거나 노쇼로 정리된 기록을 크리에이터가 다시 예정으로 되살리지 못하게 합니다.
         valid(admin || partnerEditable.includes(original.status), '이미 진행했거나 정리된 방송은 고칠 수 없습니다. 새 편성을 등록해 주세요.')
@@ -789,7 +830,7 @@ export function change(u: Row, action: string, b: Row) {
             !one("SELECT 1 FROM charges WHERE live=? AND status NOT IN ('결제 대기','취소','환불 완료')", liveId),
             '결제 중이거나 결제된 방송입니다. 제휴 또는 하이라이트로 변경하기 전에 청구 내역을 확인해 주세요.',
           )
-          run("DELETE FROM charges WHERE live=? AND status='결제 대기'", liveId)
+          dropUnpaid(liveId, '방송 변경')
           run('UPDATE charges SET live=NULL WHERE live=?', liveId)
         }
         run(
@@ -817,6 +858,13 @@ export function change(u: Row, action: string, b: Row) {
       }
       // 고정비가 있는 제휴는 방송 편성 시 청구서를 만듭니다.
       liveCharge(liveId)
+      const when = l.at.replace('T', ' ').slice(0, 16)
+      if (admin && l.status === '방송 예정') {
+        // 관리자가 방송을 공개하거나 날짜를 옮기면 크리에이터·소속사(날짜 변경은 브랜드도)에게 알립니다.
+        const moved = !!original && original.campaign === c.id && String(original.at).replace('T', ' ').slice(0, 16) !== when
+        if (moved) campaignNotice(c.id, ['creator', 'brand'], 'live_result', { 일정: when, 결과: '변경', 메모: '관리자가 방송 일정을 바꿨습니다. 새 일정을 확인해 주세요.' })
+        else if (b.visible && !original?.visible) campaignNotice(c.id, ['creator'], 'live_result', { 일정: when, 결과: '공개', 메모: '방송을 시작하면 라이브·숏폼 메뉴에서 LIVE 링크를 입력해 주세요.' })
+      } else if (!admin && !original && !fixed) todo('live', '새 방송 편성 공개', `${u.name}님이 ${l.title} 편성을 등록했습니다${l.status === '방송 예정' ? ` (${when})` : ''}.`)
       if (admin && stream !== undefined) {
         if (stream)
           run(
@@ -979,7 +1027,7 @@ export function change(u: Row, action: string, b: Row) {
         !one("SELECT 1 FROM charges WHERE live=? AND status NOT IN ('결제 대기','취소','환불 완료')", live.id),
         '결제가 진행된 고정비 청구가 있는 방송입니다. 고정비 청구·결제에서 취소·환불한 뒤 삭제해 주세요.',
       )
-      run("DELETE FROM charges WHERE live=? AND status='결제 대기'", live.id)
+      dropUnpaid(live.id, '방송 삭제')
       run('UPDATE charges SET live=NULL WHERE live=?', live.id)
       run('DELETE FROM live_streams WHERE live=?', live.id)
       run('DELETE FROM lives WHERE id=?', live.id)

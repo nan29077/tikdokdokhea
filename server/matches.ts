@@ -3,7 +3,7 @@ import type { Row } from '../web/src/catalog.ts'
 import { check, change } from './commerce.ts'
 import { db, one, rows, run } from './db.ts'
 import { creatorFields, recommend } from './growth.ts'
-import { notify } from './notify.ts'
+import { notify, todo } from './notify.ts'
 
 // 제휴 요청은 관리자 검토와 셀러의 실제 제안 수락을 분리한다.
 db.exec(`CREATE TABLE IF NOT EXISTS match_requests(
@@ -89,6 +89,7 @@ export function matchChange(u: Row, action: string, b: Row): Row | undefined {
       creator,
       note.parse(b.note),
     )
+    todo('matches', '제휴 요청 검토', `${u.name}님이 ${one('SELECT name FROM products WHERE id=?', product)?.name} · ${one('SELECT name FROM users WHERE id=?', creator)?.name} 제휴를 요청했습니다.`)
     return { ok: true }
   }
   if (action !== 'matchReview' && action !== 'matchCancel') return

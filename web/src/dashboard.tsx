@@ -44,6 +44,7 @@ import {
   KeyRound,
   Receipt,
   Bell,
+  Download,
   BellRing,
 } from 'lucide-react'
 import { api, ApiError, avatar, errorText, labels, Logo, logout, Modal, money, thumbnail } from './shared'
@@ -69,6 +70,8 @@ import { MatchDesk } from './MatchDesk'
 import { partnerTasks } from './RolePanels'
 import { AdCodes, OpenDeals } from './open'
 import { Tax } from './tax'
+import { LiveCalendar } from './LiveCalendar'
+import { download } from './csv'
 import { NoticeSettings, Notices } from './notices'
 import { adminTasks, needsSettlement, orderDay, orderStages, periodItems } from './adminStats'
 const pages: Record<string, [string, typeof Menu]> = {
@@ -372,8 +375,11 @@ function List({
   render,
   details,
   tag = 'status',
+  tools,
 }: {
   data: Row[]
+  /** 검색·필터로 좁힌 목록 전체를 받아 목록 위에 표시할 버튼 */
+  tools?: (rows: Row[]) => ReactNode
   render: (r: Row) => ReactNode
   details?: (r: Row) => ReactNode
   tag?: string
@@ -411,6 +417,7 @@ function List({
           />
         )}
         <small aria-live="polite">{filtered.length}건</small>
+        {tools?.(filtered)}
       </div>
       {filtered.slice(0, n).map((r) => (
         <details className="record" key={r.id}>
@@ -591,6 +598,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
     agency = role === 'agency'
   const [snapshot, set] = useState<Row>(),
     [failed, setFailed] = useState(false),
+    [calendar, showCalendar] = useState(false),
     [mobile, show] = useState(false),
     [task, ask] = useState<Task>(),
     [message, notify] = useState(''),
@@ -814,11 +822,43 @@ export default function Dashboard({ d }: { d: PublicData }) {
   const days = Number(orderParams.get('days'))
   const filteredOrders = orderStages.includes(view) || view === '확정 대기'
   const inPeriod = [1, 7, 30].includes(days)
+  // 지금 검색·필터로 보고 있는 주문만 내려받습니다. 역할별로 화면에 보이는 금액만 넣습니다.
+  const orderCsv = (list: Row[]) => {
+    const cols: [string, (x: Row) => string | number][] = [
+      ['주문번호', (x) => x.external],
+      ['주문일', orderDay],
+      ['상태', (x) => x.status],
+      ['상품', (x) => x.name],
+      ['옵션', (x) => x.optionName],
+      ['수량', (x) => x.qty],
+      ['판매가', (x) => x.price],
+      ['판매액', (x) => x.price * x.qty],
+      ...((admin || brand ? [['공급가', (x) => x.cost], ['위탁 공급액', (x) => x.supply]] : []) as [string, (x: Row) => number][]),
+      ...((brand
+        ? []
+        : [
+            ['크리에이터', (x) => x.creator],
+            ['수수료율(%)', (x) => x.rate],
+            ['예상 수수료', (x) => x.estimate],
+            ['확정 수수료', (x) => x.actual ?? ''],
+            ['지급 주체', (x) => x.payment ?? ''],
+          ]) as [string, (x: Row) => string | number][]),
+      ...((admin ? [['운송장', (x) => x.tracking ?? '']] : []) as [string, (x: Row) => string][]),
+    ]
+    const day = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)
+    download(`orders-${day}.csv`, [cols.map((c) => c[0]), ...list.map((x) => cols.map((c) => c[1](x)))])
+    notify(`주문 ${list.length}건을 내려받았습니다.`)
+  }
   const orderList = (
     <List
       data={filteredOrders ? periodItems(items, inPeriod ? days : 0, Date.now()).filter((x) =>
         view === '확정 대기' ? needsSettlement(x) : x.status === view) : items}
       tag={filteredOrders ? '' : 'status'}
+      tools={(list) => (
+        <button className="csvButton" disabled={!list.length} onClick={() => orderCsv(list)}>
+          <Download size={15} aria-hidden /> CSV 내려받기
+        </button>
+      )}
       render={(x) => (
         <>
           <strong>{x.external}</strong>
@@ -885,6 +925,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
             <mark>
               {x.status}
               {x.visible ? ' · 공개' : ''}
+              {x.edited ? ' · 수정 확인 대기' : ''}
             </mark>
             <b>{variants.length ? money(Math.min(...variants.map((s) => s.price))) : '가격 미설정'}</b>
             <span>
@@ -902,8 +943,26 @@ export default function Dashboard({ d }: { d: PublicData }) {
           <p>
             정산 방식 {pricingText(x)} · 분야 {x.category || '미지정'}
           </p>
+          {(admin || brand) && x.review_note && <p className="reviewNote">{x.status} 사유 · {x.review_note}</p>}
+          {brand && x.status === '보류' && <p className="hint">상품 정보 수정에서 내용을 고쳐 저장하면 관리자가 다시 검토합니다.</p>}
+          {!!x.edited && (
+            <p className="hint">
+              {admin
+                ? '브랜드가 공개 내용을 고쳐 편집숍에서 내려가 있습니다. 확인한 뒤 판매 권한·공개 검토에서 다시 공개해 주세요.'
+                : '수정한 내용을 관리자가 확인하면 편집숍에 다시 공개됩니다. 진행 중인 제휴와 주문은 그대로 유지됩니다.'}
+            </p>
+          )}
           {(admin || brand) && (
             <div className="rowActions">
+              {action('상품 정보 수정', 'productEdit', x, [
+                ['name', '상품명'],
+                ['info', '공개 상품 설명', 'textarea'],
+                ['evidence', '판매 권한 · 자료 (비공개, 선택)', 'textarea'],
+                // 승인된 상품의 외부 ID는 주문 자료를 맞추는 기준이라 관리자만 바꿉니다.
+                ...(admin || x.status !== '승인' ? [ext] : []),
+                ['link', 'TikTok Shop 링크 (선택)', 'url'],
+                ['image', '상품 이미지', 'image'],
+              ])}
               {action('정산 방식 변경', 'productPricing', { id: x.id }, pricingFields(x))}
               {action('분야 지정', 'productCategory', { id: x.id }, [['category', '상품 분야', categoryOptions, x.category || undefined]])}
             </div>
@@ -913,6 +972,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
               {action('판매 권한·공개 검토', 'review', x, [
                 ['status', '자료 및 권한 검토', ['검토', '승인', '보류']],
                 ['visible', '편집숍 공개', 'checkbox'],
+                ['review_note', '브랜드에게 전할 사유 (보류·재검토일 때, 선택)', 'textarea'],
               ])}
               {action('SKU 추가', 'sku', { product: x.id }, [
                 ['name', '옵션명'],
@@ -972,9 +1032,10 @@ export default function Dashboard({ d }: { d: PublicData }) {
         : x.status
   // 크리에이터·에이전시는 아직 공개되지 않은 예정 방송과 하이라이트만 고치거나 지웁니다(끝난 방송 기록은 관리자만).
   const editable = (x: Row) => (creator || agency) && !x.visible && ['방송 예정', '하이라이트'].includes(x.status)
+  const liveRows = lives.map((x: Row): Row => ({ ...x, state: liveState(x) }))
   const liveList = (
     <List
-      data={lives.map((x: Row) => ({ ...x, state: liveState(x) }))}
+      data={liveRows}
       tag="state"
       render={(x) => (
         <>
@@ -1390,7 +1451,11 @@ export default function Dashboard({ d }: { d: PublicData }) {
               {!admin&&<p>신규 편성은 관리자 공개 후 시작할 수 있습니다. {agency?'소속 크리에이터의 수락된 제휴만 선택할 수 있습니다.':''}</p>}
             </>}
             {creator&&<a className="shortConnect" href="#connect">일반 숏폼 등록 · TikTok 계정 연동 <ArrowUpRight size={16}/></a>}
-            {liveList}
+            <div className="viewSwitch" role="group" aria-label="편성 보기 방식">
+              <button aria-pressed={!calendar} onClick={() => showCalendar(false)}>목록</button>
+              <button aria-pressed={calendar} onClick={() => showCalendar(true)}>달력</button>
+            </div>
+            {calendar ? <LiveCalendar lives={liveRows} notify={notify} /> : liveList}
           </>
         )
       case 'orders':

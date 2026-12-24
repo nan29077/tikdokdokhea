@@ -9,7 +9,7 @@ import { changes, column, db, demo, one, rows, run, transaction } from './db.ts'
 import { check } from './commerce.ts'
 import type { Row } from '../web/src/catalog.ts'
 import { activePg, agencyOf, fee as feeOf, pgs, refundLabels, refundRules, type Pg } from './fees.ts'
-import { notify, notifyMany } from './notify.ts'
+import { notify, notifyMany, todo } from './notify.ts'
 
 export const pricings = ['커미션형', '고정비+커미션형', '고정비형'] as const
 export const cancelReasons = ['브랜드 취소', '크리에이터 노쇼', '크리에이터 사정 취소', '운영 사정 취소'] as const
@@ -70,7 +70,7 @@ export const vatOf = (amount: number) => Math.round((amount * VAT_RATE) / 100)
 /** 브랜드가 내는 금액(고정비 + 부가세) */
 export const chargeTotal = (g: Row) => Number(g.amount) + Number(g.vat || 0)
 /** 고정비 청구·환불을 상대편에게 알립니다. 청구는 브랜드에게, 결제 뒤 취소·환불은 브랜드와 크리에이터·관리 소속사에게 갑니다. */
-function chargeNotice(charge: number, kind: 'charge_request' | 'charge_refund', 결과 = '', skip?: number) {
+export function chargeNotice(charge: number, kind: 'charge_request' | 'charge_refund', 결과 = '', skip?: number) {
   const g = one('SELECT g.*,c.creator,c.tap,p.name FROM charges g JOIN campaigns c ON c.id=g.campaign JOIN products p ON p.id=c.product WHERE g.id=?', charge)
   if (!g) return
   if (kind === 'charge_request') return notify(g.brand, kind, { 상품: g.name, 금액: chargeTotal(g).toLocaleString('ko-KR') + '원' })
@@ -418,6 +418,7 @@ export function billingChange(u: Row, action: string, b: Row): Row | undefined {
       const g = charge()
       valid(g.status === '결제 대기', '결제할 수 있는 청구가 아닙니다.')
       run("UPDATE charges SET status='입금 확인 중',method='계좌 이체',depositor=? WHERE id=?", z.string().trim().min(1, '입금자명을 입력해 주세요.').max(40).parse(b.depositor), g.id)
+      if (!admin) todo('billing', '고정비 입금 확인', `${u.name} 브랜드가 고정비 ${chargeTotal(g).toLocaleString('ko-KR')}원을 입금했다고 알렸습니다.`)
       return { ok: true }
     }
     case 'chargeConfirm': {
@@ -425,6 +426,7 @@ export function billingChange(u: Row, action: string, b: Row): Row | undefined {
       const g = charge()
       valid(['결제 대기', '입금 확인 중'].includes(g.status), '입금 확인할 수 있는 청구가 아닙니다.')
       run("UPDATE charges SET status='결제 완료',method=CASE WHEN method='' THEN '계좌 이체' ELSE method END,paid_at=CURRENT_TIMESTAMP WHERE id=?", g.id)
+      chargeNotice(g.id, 'charge_refund', '입금 확인 완료', u.id)
       return { ok: true }
     }
     case 'chargeTransferReject': {

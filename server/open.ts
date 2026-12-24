@@ -113,7 +113,7 @@ const adEligible = `c.accepted=1 AND c.closed=0 AND (c.starts IS NULL OR c.start
   AND (coalesce(c.ends,'')='' OR c.ends>=date('now','+9 hours'))
   AND EXISTS(SELECT 1 FROM users WHERE id=c.creator AND role='creator')
   AND EXISTS(SELECT 1 FROM users WHERE id=p.brand AND role='brand')`
-function adData(u: Row) {
+export function adData(u: Row) {
   const admin = u.role === 'admin',
     brand = u.role === 'brand',
     agency = u.role === 'agency'

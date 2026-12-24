@@ -1,0 +1,193 @@
+.viewSwitch {
+  display: flex;
+  gap: 6px;
+  margin: 18px 0 10px;
+}
+.dash .viewSwitch button[aria-pressed='true'] {
+  background: #2b2640;
+  border-color: #2b2640;
+  color: #fff;
+}
+.liveCalendar {
+  margin-bottom: 24px;
+  padding: 18px;
+  border: 1px solid #ebe8f2;
+  border-radius: 18px;
+  background: #fff;
+}
+.calendarHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.calendarHead h3 {
+  min-width: 108px;
+  margin: 0;
+  text-align: center;
+}
+.dash .calendarHead button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dash .calendarHead .calendarSave {
+  margin-left: auto;
+}
+.calendarGrid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.calendarGrid b {
+  padding: 4px 0;
+  color: #6b6580;
+  font-size: 12px;
+  text-align: center;
+}
+.dash .calendarGrid button {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 3px;
+  min-width: 0;
+  min-height: 86px;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid #f0edf6;
+  border-radius: 10px;
+  background: #fff;
+  color: #2b2640;
+  text-align: left;
+}
+.dash .calendarGrid button[aria-pressed='true'] {
+  border-color: #fe2c55;
+  box-shadow: inset 0 0 0 1px #fe2c55;
+}
+.calendarGrid .today > span {
+  align-self: flex-start;
+  min-width: 22px;
+  border-radius: 11px;
+  background: #2b2640;
+  color: #fff;
+  text-align: center;
+}
+.calendarGrid span {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 22px;
+}
+.calendarGrid em {
+  overflow: hidden;
+  padding: 2px 5px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.calendarGrid small {
+  color: #6b6580;
+  font-size: 11px;
+}
+.calendarGrid small u {
+  display: none;
+}
+.liveCalendar .plan {
+  background: #e3fafa;
+  color: #0b5c5a;
+}
+.liveCalendar .on {
+  background: #ffe3e9;
+  color: #a80f33;
+}
+.liveCalendar .wait {
+  background: #fff1d6;
+  color: #7a4b00;
+}
+.liveCalendar .done {
+  background: #f0eef5;
+  color: #575069;
+}
+.calendarDay {
+  margin-top: 16px;
+}
+.calendarDay h4 {
+  margin: 0 0 8px;
+}
+.calendarDay p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 0;
+  padding: 10px 2px;
+  border-top: 1px solid #f0edf6;
+}
+.calendarDay time {
+  font-weight: 700;
+}
+.calendarDay strong {
+  overflow-wrap: anywhere;
+}
+.calendarDay mark {
+  margin-left: auto;
+  padding: 3px 9px;
+  border-radius: 9px;
+  font-size: 12px;
+}
+.csvButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.reviewNote {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #fff1d6;
+  color: #7a4b00;
+}
+@media (max-width: 760px) {
+  .liveCalendar {
+    padding: 14px 10px;
+  }
+  .dash .calendarHead .calendarSave {
+    width: 100%;
+    margin-left: 0;
+    justify-content: center;
+  }
+  .dash .calendarGrid button {
+    align-items: center;
+    min-height: 54px;
+    padding: 5px 2px;
+  }
+  .calendarGrid .today > span {
+    align-self: center;
+  }
+  .dash .records .toolbar:has(.csvButton) {
+    flex-wrap: wrap;
+  }
+  .dash .records .toolbar .csvButton {
+    width: 100%;
+    margin: 0;
+    justify-content: center;
+  }
+  .calendarGrid em {
+    display: none;
+  }
+  .calendarGrid small {
+    font-size: 0;
+  }
+  .calendarGrid small u {
+    display: block;
+    min-width: 20px;
+    padding: 2px 6px;
+    border-radius: 9px;
+    font-size: 11px;
+    font-weight: 700;
+    text-align: center;
+    text-decoration: none;
+  }
+}

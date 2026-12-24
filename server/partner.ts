@@ -9,7 +9,7 @@ import { check } from './commerce.ts'
 import { normalizeHandle } from './tiktok.ts'
 import { channelOf, importCap, stampItem } from './cap.ts'
 import { afterSample } from './growth.ts'
-import { campaignNotice, notify, notifyAdmins } from './notify.ts'
+import { campaignNotice, notify, notifyAdmins, todo } from './notify.ts'
 import { pricings, pricingOf, repriceLives } from './billing.ts'
 import { shopApiStatus } from './tiktokShop.ts'
 import type { Row } from '../web/src/catalog.ts'
@@ -374,6 +374,8 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
       afterSample(c.id, next)
       // 다음 단계를 맡은 쪽에 알립니다.
       const now = one('SELECT sample,sample_note FROM campaigns WHERE id=?', c.id)!
+      if (!admin && now.sample === '신청')
+        todo('training', '샘플 승인', `${one('SELECT name FROM users WHERE id=?', c.creator)?.name}님의 ${one('SELECT name FROM products WHERE id=?', c.product)?.name} 샘플 신청 · ${now.sample_note || '검토 필요'}`)
       if (now.sample === '승인' && (admin || next === '신청')) {
         campaignNotice(c.id, ['brand'], 'sample_update', { 결과: '샘플 승인 · 발송 필요', 메모: '샘플·교육·리허설 메뉴에서 송장 번호를 입력해 주세요.' }, u.id)
         campaignNotice(c.id, ['creator'], 'sample_update', { 결과: '샘플 승인', 메모: now.sample_note === '자동 승인' ? '자동 승인 기준을 충족했어요.' : '' }, u.id)
@@ -427,6 +429,7 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
         admin ? z.string().trim().max(64).regex(/^[\w-]*$/, 'TikTok 상품 ID는 영문·숫자만 입력해 주세요.').default('').parse(b.external ?? '') : '',
         admin ? 1 : 0,
       )
+      if (!admin) todo('tap', 'TAP 상품 심사', `${u.name} 브랜드가 ${campaign.name} 캠페인에 ${p.name} 상품을 냈습니다.`)
       syncTap(campaign.id)
       return { ok: true }
     }
@@ -436,6 +439,10 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
       check(tp)
       valid(b.status !== '승인' || !tapOver(one('SELECT * FROM tap_campaigns WHERE id=?', tp.campaign)!), '종료된 캠페인입니다. 캠페인 기간을 늘린 뒤 승인해 주세요.')
       run('UPDATE tap_products SET status=? WHERE id=?', z.enum(['심사', '승인', '반려']).parse(b.status), tp.id)
+      if (b.status !== tp.status && b.status !== '심사') {
+        const p = one('SELECT brand,name FROM products WHERE id=?', tp.product)
+        notify(p?.brand, 'tap_product', { 상품: p?.name, 캠페인: one('SELECT name FROM tap_campaigns WHERE id=?', tp.campaign)?.name, 결과: b.status })
+      }
       syncTap(tp.campaign)
       return { ok: true }
     }

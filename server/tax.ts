@@ -259,7 +259,7 @@ function offsetRepay(payout: Row) {
 }
 const dueText = (t: string) => new Date(new Date(t.replace(' ', 'T') + 'Z').getTime() + 9 * 3600000).toISOString().slice(0, 16).replace('T', ' ')
 /** 기한이 지난 입금 요청을 최고 관리자에게 한 번 알립니다. */
-function overdueRepay() {
+export function overdueRepay() {
   for (const s of rows("SELECT s.*,u.name FROM statements s JOIN users u ON u.id=s.uid WHERE s.direction='입금' AND s.status='입금 요청' AND s.due<datetime('now')"))
     notifyAdmins('repay_overdue', { 셀러: s.name, 월: s.month, 금액: Number(s.net).toLocaleString('ko-KR') + '원', 기한: dueText(s.due) }, 'repay-overdue-' + s.id)
 }

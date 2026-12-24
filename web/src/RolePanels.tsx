@@ -4,7 +4,7 @@ import type { Row } from './catalog'
 import { money } from './shared'
 
 export function partnerTasks(data: Row, role: string, inAgency = false): WorkItem[] {
-  const { campaigns, invites, links, handovers, charges, fees, tapProducts, skus, violations, lives, linkChanges } =
+  const { campaigns, invites, links, handovers, charges, fees, tapProducts, products, skus, violations, lives, linkChanges } =
     data as Record<string, Row[]>
   const open = campaigns.filter((c) => c.stage !== '종료')
   const accepted = open.filter((c) => c.accepted)
@@ -26,6 +26,7 @@ export function partnerTasks(data: Row, role: string, inAgency = false): WorkIte
       accepted.filter((c) => c.sample === '승인' && c.sample_rule !== '샘플 없음').length,
     )
     add('training', '제출 콘텐츠 검수', accepted.filter((c) => c.content_review === '검토 대기').length)
+    add('products', '보류된 상품 확인', count(products, '보류'))
     add('products', '품절 옵션', skus.filter((s) => !s.stock).length)
     add('shops', '샵 위임 만료 확인', data.expiring.length)
     // 끝난 캠페인의 반려 상품은 다시 낼 수 없으므로 할 일에서 뺍니다.

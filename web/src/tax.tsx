@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { Download } from 'lucide-react'
 import { money } from './shared'
+import { download } from './csv'
 import { databaseDay } from './adminStats'
 import { Picker } from './ui'
 import { Badge, type Kit } from './partner'
@@ -17,18 +18,6 @@ const lastDay = (month: string) => {
 }
 const mask = (s = '') => (s.length > 4 ? s.slice(0, -4).replace(/\d/g, '*') + s.slice(-4) : s)
 const bizText = (s = '') => (s.length === 10 ? `${s.slice(0, 3)}-${s.slice(3, 5)}-${s.slice(5)}` : s)
-/** 엑셀에서 한글이 깨지지 않게 BOM을 붙인 CSV를 내려받습니다. */
-function download(name: string, table: (string | number)[][]) {
-  // 이름·상호처럼 사용자가 입력한 글자가 =, +, -, @로 시작하면 엑셀이 수식으로 실행하지 않도록 앞에 '를 붙입니다.
-  const cell = (v: string | number) => (typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? "'" + v : String(v ?? ''))
-  const csv = '﻿' + table.map((r) => r.map((v) => `"${cell(v).replaceAll('"', '""')}"`).join(',')).join('\r\n')
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-  a.download = name
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-}
-
 export const profileFields = (p: Row = {}): Field[] => [
   ['kind', '구분', ['개인', '개인사업자', '법인'], p.kind || '개인'],
   ['name', '성명 또는 상호', 'text', p.name ?? ''],

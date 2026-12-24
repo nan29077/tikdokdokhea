@@ -42,6 +42,19 @@ export const noticeKinds = [
   ['tap_consent', 'TAP 참여 요청 응답', '{셀러}님이 {캠페인} 참여 요청에 {결과}했어요', '{셀러}님이 {캠페인} TAP 파트너 캠페인 참여 요청에 {결과}했습니다.', 'tap'],
   ['tap_result', 'TAP 캠페인 참여 결과', '{캠페인} TAP 참여 {결과}', '{캠페인} TAP 파트너 캠페인 참여 신청이 {결과}되었습니다. {메모}', 'tap'],
   ['support_reply', '1:1 상담 답변', '문의하신 내용에 답변이 도착했어요', '{이름}님, {분류} 문의에 TikTok똑해 상담팀이 답변했습니다. 알림을 누르면 상담 내역을 볼 수 있어요.', '/?help=list'],
+  ['product_result', '상품 검토 결과', '{상품} 상품 {결과}', '{상품} 상품이 {결과} 처리되었습니다. {메모}', 'products'],
+  ['showroom', '쇼룸 공개 결과', '내 프로필이 쇼룸에 {결과}되었어요', '{이름}님의 프로필이 쇼룸에 {결과}되었습니다.', 'profile'],
+  ['tap_product', 'TAP 상품 심사 결과', '{캠페인} · {상품} 심사 {결과}', '{캠페인} TAP 캠페인에 낸 {상품} 상품 심사가 {결과} 처리되었습니다.', 'tap'],
+  ['live_remind', '방송 하루 전 알림', '{상품} 방송이 24시간 안에 시작돼요', '{셀러}님의 {상품} 방송 일정: {일정}(한국 시간). 상품 재고와 샘플, 방송 링크를 미리 확인해 주세요.', 'live'],
+  ['live_end', '방송 종료 확인', '{상품} 방송이 아직 방송 중으로 표시돼요', '{상품} 방송({일정} 시작)이 12시간 넘게 방송 중으로 남아 있습니다. 방송이 끝났다면 라이브·숏폼 메뉴에서 방송 종료를 눌러 주세요.', 'live'],
+  ['charge_due', '고정비 결제 기한 알림', '{상품} 방송 고정비를 결제해 주세요', '{상품} 방송({일정})이 3일 안으로 다가왔지만 고정비 {금액}(부가세 포함)이 아직 결제되지 않았습니다. 고정비 청구·결제 메뉴에서 결제해 주세요.', 'billing'],
+  ['link_expiring', '소속 계약 만료 임박', '{소속사} 소속 계약이 {남은일} 뒤 끝나요', '{셀러}님과 {소속사}의 소속 계약이 {만료일}에 끝납니다. 계속 함께하려면 만료 전에 소속 계약 메뉴에서 연장을 진행해 주세요.', 'links'],
+  ['offer_ending', '제휴 종료 임박', '{상품} 제휴가 {만료일}에 끝나요', '{셀러}님과 진행하는 {상품} 제휴가 {만료일}에 끝납니다. 종료일 뒤로는 방송을 편성할 수 없으니 남은 콘텐츠와 방송을 확인해 주세요.', 'offers'],
+  ['brief_due', '콘텐츠 마감 임박', '{상품} 콘텐츠 마감이 {마감일}이에요', '{상품} 콘텐츠 제출 마감일은 {마감일}입니다. 샘플·교육·리허설 메뉴에서 영상 주소를 제출해 주세요.', 'training'],
+  ['shop_expiring', '샵 위임 만료 임박', '{샵} 샵 위임이 {만료일}에 만료돼요', '{샵} 상점의 TikTok Shop 위임이 {만료일}에 만료됩니다. Seller Center에서 다시 승인하고 TikTok똑해에 알려 주세요.', 'shops'],
+  ['violation', '위반 기록 등록', '{종류} 위반 기록이 {결과}되었어요', '{셀러}님의 {종류} 위반 기록이 {결과}되었습니다. {메모}', 'links'],
+  ['fee_paid', '관리 수수료 정산 완료', '{월} {셀러}님 관리 수수료가 정산되었어요', '{월} {셀러}님 관리 수수료 {금액} 정산이 기록되었습니다. 관리 수수료 정산 메뉴에서 수령을 확인해 주세요.', 'fees'],
+  ['admin_todo', '관리자 확인 업무', '할 일 · {업무}', '{내용}', 'home'],
   ['tax_profile', '사업자 정보 확인 요청', '세금계산서 발행 정보를 확인해 주세요', '{이름}님, 정산과 세금계산서 발행을 위해 사업자·지급 정보를 입력해 주세요. 알림을 누르면 입력 화면으로 이동해요.', 'tax'],
 ] as const
 export type NoticeKind = (typeof noticeKinds)[number][0]
@@ -78,9 +91,9 @@ const fill = (text: string, vars: Row) =>
 
 /**
  * 알림을 남깁니다. 같은 dedupe 값이 이미 있으면 다시 만들지 않습니다(만료 임박처럼 반복 확인하는 알림).
- * 사용자 이름은 {이름}으로 자동으로 채웁니다.
+ * 사용자 이름은 {이름}으로 자동으로 채웁니다. to를 주면 종류별 기본 메뉴 대신 그 메뉴로 이동합니다.
  */
-export function notify(uid: number | null | undefined, kind: NoticeKind, vars: Row = {}, dedupe?: string) {
+export function notify(uid: number | null | undefined, kind: NoticeKind, vars: Row = {}, dedupe?: string, to?: string) {
   if (!uid) return
   const user = one('SELECT id,name,left_at FROM users WHERE id=?', uid)
   if (!user || user.left_at) return
@@ -90,7 +103,7 @@ export function notify(uid: number | null | undefined, kind: NoticeKind, vars: R
   const all = { 이름: user.name, ...vars }
   const pref = one('SELECT * FROM notice_prefs WHERE uid=?', uid)
   const kakao = !t.kakao ? '' : !pref?.kakao || !pref.phone ? '수신 동의 없음' : !kakaoReady() || !t.template_code ? '키 없음' : '발송 대기'
-  const link = noticeKinds.find((k) => k[0] === kind)?.[4] || ''
+  const link = to ?? (noticeKinds.find((k) => k[0] === kind)?.[4] || '')
   const nid = run(
     'INSERT INTO notices(uid,kind,title,body,link,dedupe,kakao) VALUES(?,?,?,?,?,?,?)',
     uid,
@@ -104,22 +117,26 @@ export function notify(uid: number | null | undefined, kind: NoticeKind, vars: R
   if (kakao === '발송 대기') deliverKakao(nid)
 }
 /** 같은 알림을 여러 명에게 보냅니다. */
-export function notifyMany(uids: (number | null | undefined)[], kind: NoticeKind, vars: Row = {}, dedupe?: string) {
-  for (const uid of new Set(uids.filter(Boolean))) notify(uid, kind, vars, dedupe)
+export function notifyMany(uids: (number | null | undefined)[], kind: NoticeKind, vars: Row = {}, dedupe?: string, to?: string) {
+  for (const uid of new Set(uids.filter(Boolean))) notify(uid, kind, vars, dedupe, to)
 }
 /**
  * 제휴(campaigns) 단위 진행 알림: 크리에이터와 소속 에이전시, 브랜드(TAP 제휴는 제외) 중 받을 쪽을 골라 보냅니다.
  * skip은 처리한 본인(본인에게는 알리지 않음)입니다.
  */
-export function campaignNotice(campaign: number, to: ('creator' | 'brand')[], kind: NoticeKind, vars: Row, skip?: number) {
+export function campaignNotice(campaign: number, to: ('creator' | 'brand')[], kind: NoticeKind, vars: Row, skip?: number, dedupe?: string) {
   const c = one('SELECT c.creator,c.tap,p.brand,p.name,u.name person,u.agency FROM campaigns c JOIN products p ON p.id=c.product JOIN users u ON u.id=c.creator WHERE c.id=?', campaign)
   if (!c) return
   const uids = [...(to.includes('creator') ? [c.creator, c.agency] : []), ...(to.includes('brand') && !c.tap ? [c.brand] : [])]
-  notifyMany(uids.filter((x) => x !== skip), kind, { 상품: c.name, 셀러: c.person, ...vars })
+  notifyMany(uids.filter((x) => x !== skip), kind, { 상품: c.name, 셀러: c.person, ...vars }, dedupe)
 }
 /** 모든 최고 관리자에게 보냅니다. */
-export const notifyAdmins = (kind: NoticeKind, vars: Row = {}, dedupe?: string) =>
-  notifyMany(rows("SELECT id FROM users WHERE role='admin' AND left_at IS NULL").map((r) => r.id as number), kind, vars, dedupe)
+export const notifyAdmins = (kind: NoticeKind, vars: Row = {}, dedupe?: string, to?: string) =>
+  notifyMany(rows("SELECT id FROM users WHERE role='admin' AND left_at IS NULL").map((r) => r.id as number), kind, vars, dedupe, to)
+
+/** 최고 관리자가 처리할 새 업무를 알립니다. 누르면 menu(대시보드 메뉴)로 이동합니다. */
+export const todo = (menu: string, 업무: string, 내용: string, dedupe?: string) =>
+  notifyAdmins('admin_todo', { 업무, 내용 }, dedupe, menu)
 
 /**
  * 알림톡 발송 자리. 발송 대행사(예: NHN Cloud·솔라피·비즈엠 등)를 정하면 이 함수에서 그 대행사의 발송 API를 부르고,
@@ -214,7 +231,7 @@ export function noticeChange(u: Row, action: string, b: Row): Row | undefined {
     case 'noticeTest': {
       if (u.role !== 'admin') throw Object.assign(new Error('접근 권한이 없습니다.'), { code: 403 })
       const kind = z.enum(kindKeys).parse(b.kind)
-      notify(u.id, kind, { 상품: '샘플 상품', 브랜드: '샘플 브랜드', 셀러: '샘플 셀러', 소속사: '샘플 소속사', 결과: '승인', 기간: 30, 만료일: '2027-01-31', 월: '2027-01', 금액: '100,000원', 구분: '지급 예정액', 기한: '2027-01-02 18:00', 메모: '' })
+      notify(u.id, kind, { 상품: '샘플 상품', 브랜드: '샘플 브랜드', 셀러: '샘플 셀러', 소속사: '샘플 소속사', 결과: '승인', 기간: 30, 만료일: '2027-01-31', 월: '2027-01', 금액: '100,000원', 구분: '지급 예정액', 기한: '2027-01-02 18:00', 일정: '2027-01-31 20:00', 캠페인: '샘플 캠페인', 요청: '샘플 소속사', 내용: '관리 수수료 20% 변경', 분류: '1:1', 업무: '샘플 업무', 종류: '콘텐츠 정책', 샵: '샘플 상점', 남은일: '15일', 마감일: '2027-01-31', 메모: '' })
       return { ok: true }
     }
   }

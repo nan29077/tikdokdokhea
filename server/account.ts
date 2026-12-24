@@ -8,6 +8,7 @@ import type { Express } from 'express'
 import { account, column, db, dev, hash, one, rows, run, token, transaction } from './db.ts'
 import { check } from './commerce.ts'
 import { dropEndedLives } from './billing.ts'
+import { todo } from './notify.ts'
 import { normalizeHandle } from './tiktok.ts'
 import { emailSchema, hashPassword, login, passwordSchema, user, verifyPassword } from './auth.ts'
 import type { Row } from '../web/src/catalog.ts'
@@ -202,6 +203,7 @@ export function accounts(app: Express) {
       email,
       JSON.stringify({ category: '비밀번호 재설정', message: '로그인 화면에서 비밀번호 재설정을 요청했습니다.' + (target ? ' 회원 #' + target.id : ' 가입되지 않은 이메일'), consent: true }),
     )
+    todo('ask', '비밀번호 재설정', '로그인 화면에서 비밀번호 재설정 요청이 접수되었습니다.')
     res.json({ ok: true })
   })
   app.get('/api/reset', limit(30), (req, res) => {
@@ -257,6 +259,7 @@ export function accounts(app: Express) {
         r.id,
       )
       run("UPDATE invites SET status='승인 대기' WHERE creator=? AND agency=?", l.uid, l.agency)
+      todo('apply', '새 모집 신청 검토', `${one('SELECT name FROM users WHERE id=?', l.agency)?.name}에서 등록한 크리에이터가 동의를 마쳤습니다.`)
       run('DELETE FROM links WHERE uid=?', l.uid)
       run('INSERT INTO audit(uid,action,target) VALUES(?,?,?)', l.uid, 'handover', String(l.agency))
     })

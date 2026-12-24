@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { cookie, user } from './auth.ts'
 import { db, hash, one, rows, run, transaction } from './db.ts'
 import { check } from './commerce.ts'
-import { notify } from './notify.ts'
+import { notify, todo } from './notify.ts'
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS support_messages(
@@ -123,7 +123,7 @@ export function support(app: Express) {
           // 로그인해 문의한 회원에게는 알림함으로 답변 도착을 알립니다(비회원은 문의하기 화면에서 확인).
           const owner = one("SELECT uid,json_extract(detail,'$.category') category FROM requests WHERE id=?", row.id)
           if (owner?.uid) notify(owner.uid, 'support_reply', { 분류: owner.category || '1:1' })
-        }
+        } else if (row.status !== '접수') todo('ask', '상담 추가 문의', `상담 #${row.id}에 새 메시지가 도착했습니다.`)
       })
       res.json({ ok: true })
     })

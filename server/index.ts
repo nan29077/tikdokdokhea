@@ -17,6 +17,8 @@ import { accounts, agreement } from './account.ts'
 import { partner } from './partner.ts'
 import { billing, dropEndedLives } from './billing.ts'
 import { normalizeHandle, publicClips, tiktok } from './tiktok.ts'
+import { runReminders } from './reminders.ts'
+import { todo } from './notify.ts'
 import { change, check, dashboard, publicData, publicLives, mediaOrigins } from './commerce.ts'
 const app = express()
 // 서버는 127.0.0.1에만 열리므로 같은 기기의 프록시(HTTPS 종단)가 알려 준 접속자 주소를 믿습니다.
@@ -159,6 +161,9 @@ app.post('/api/apply', rateLimit({ windowMs: 60000, limit: dev ? 80 : 6 }), (req
   const id = transaction(() => {
     if (u?.role === 'guest' && display && kind !== '문의') run('UPDATE users SET name=? WHERE id=?', display, u.id)
     const uid = kind === '문의' ? u?.id : u?.id || (demo ? account(display) : null)
+    // 연락처·문의 내용은 알림에 넣지 않고 관리 화면에서만 봅니다.
+    if (kind === '문의') todo('ask', '새 문의 답변', `${details.category} 문의가 접수되었습니다.`)
+    else todo('apply', '새 모집 신청 검토', `${{ brand: '브랜드', agency: 'MCN·에이전시', creator: '크리에이터' }[kind]} 신청이 접수되었습니다${display ? ` · ${display}` : ''}.`)
     return run(
       'INSERT INTO requests(kind,uid,claim,contact,detail) VALUES(?,?,?,?,?)',
       kind,
@@ -249,6 +254,16 @@ const sweep = () => {
 }
 sweep()
 setInterval(sweep, 24 * 3600000).unref()
+// 방송 전날·결제 기한·계약 만료 같은 일정 알림은 시작할 때와 한 시간마다 확인합니다(같은 알림은 한 번만).
+const remind = () => {
+  try {
+    transaction(() => runReminders())
+  } catch (e) {
+    console.error('일정 알림 실패', e)
+  }
+}
+remind()
+setInterval(remind, 3600000).unref()
 const handle: ErrorRequestHandler = (err, req, res, next) => {
   if (err instanceof z.ZodError) {
     const issue = err.issues[0]

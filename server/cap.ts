@@ -90,7 +90,12 @@ export function sweepLinks() {
   run("UPDATE agency_links SET status='만료',ended=?,end_reason='응답 없음' WHERE status='요청' AND requested<?", today(), limit)
   const expiring = rows("SELECT * FROM agency_links WHERE status='연결' AND expires<?", today())
   run("UPDATE agency_links SET status='만료',ended=expires,end_reason='기간 종료' WHERE status='연결' AND expires<?", today())
-  for (const l of expiring) linkClosed(l)
+  for (const l of expiring) {
+    linkClosed(l)
+    // 기간이 끝나 소속이 자동으로 풀린 사실을 양쪽에 알립니다.
+    const owner = name(l.agency)
+    notifyMany([l.creator, l.agency], 'link_result', { 셀러: name(l.creator)?.name, 소속사: owner?.role === 'admin' ? 'TikTok똑해' : owner?.name, 결과: '계약 기간 만료', 메모: `${l.expires}에 끝났습니다. 계속하려면 새 소속 계약을 요청해 주세요.` })
+  }
   run("UPDATE agency_link_changes SET status='만료',responded=? WHERE status='대기' AND requested<?", today(), limit)
 }
 /** 주문 날짜에 유효한 소속 계약 */
@@ -548,12 +553,18 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
       valid(target, '크리에이터를 선택해 주세요.')
       check(admin || target.agency === u.id || one("SELECT 1 FROM agency_links WHERE agency=? AND creator=? AND status='연결'", u.id, target.id))
       const owner = linkFor(target.id)?.agency ?? target.agency ?? null
+      const tellViolation = (결과: string) =>
+        notifyMany([target.id, owner].filter((x) => x !== u.id), 'violation', { 셀러: target.name, 종류: f.kind, 결과, 메모: f.retrain && 결과 === '등록' ? '재교육이 필요합니다. 샘플·교육·리허설 메뉴를 확인해 주세요.' : '' })
       const values = [f.creator, owner, f.at, f.kind, f.detail, f.action, f.retrain ? 1 : 0, f.status]
       if (b.id) {
         const v = one('SELECT * FROM violations WHERE id=?', id.parse(b.id))
         check(v && (admin || v.by === u.id))
         run('UPDATE violations SET creator=?,agency=?,at=?,kind=?,detail=?,action=?,retrain=?,status=? WHERE id=?', ...values, v.id)
-      } else run('INSERT INTO violations(creator,agency,at,kind,detail,action,retrain,status,by) VALUES(?,?,?,?,?,?,?,?,?)', ...values, u.id)
+        if (v.status !== '완료' && f.status === '완료') tellViolation('처리 완료')
+      } else {
+        tellViolation('등록')
+        run('INSERT INTO violations(creator,agency,at,kind,detail,action,retrain,status,by) VALUES(?,?,?,?,?,?,?,?,?)', ...values, u.id)
+      }
       // 재교육이 필요하면 진행 중인 제휴의 교육 상태를 '교육 전'으로 되돌려 샘플·교육 메뉴에서 다시 진행합니다.
       if (f.retrain) run("UPDATE campaigns SET lesson='교육 전' WHERE creator=? AND accepted=1 AND lesson<>'교육 전'", target.id)
       return { ok: true }
@@ -573,6 +584,7 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
         'INSERT INTO agency_payouts(agency,creator,month,amount,method,by) VALUES(?,?,?,?,?,?) ON CONFLICT(agency,creator,month) DO UPDATE SET received=CASE WHEN agency_payouts.amount=excluded.amount THEN agency_payouts.received END,amount=excluded.amount,method=excluded.method,by=excluded.by,created=CURRENT_TIMESTAMP',
         f.agency, f.creator, f.month, f.amount, f.method, u.id,
       )
+      notify(f.agency, 'fee_paid', { 월: f.month, 셀러: name(f.creator)?.name, 금액: f.amount.toLocaleString('ko-KR') + '원' })
       log('feePaid', `${f.agency}:${f.creator}:${f.month}`)
       return { ok: true }
     }
