@@ -17,7 +17,8 @@ export function chargeSummary(charges: Row[]) {
   return totals
 }
 export const orderStages = ['주문', '배송 중', '배송 완료', '취소', '반품']
-export const needsSettlement = (item: Row) => item.status === '배송 완료' && item.actual == null
+// 판매 커미션이 없는 고정비형 주문(rate=0)은 확정할 수수료가 없습니다.
+export const needsSettlement = (item: Row) => item.status === '배송 완료' && item.actual == null && item.rate !== 0
 
 export function periodItems(items: Row[], days: number, now: number) {
   if (!days) return items

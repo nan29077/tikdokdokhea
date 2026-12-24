@@ -185,6 +185,27 @@ export function dropEndedLives(by: number | null = null) {
   }
   return list.length
 }
+/**
+ * 제휴의 정산 방식을 바꾼 뒤 예정 방송을 새 방식에 맞춥니다.
+ *  - 고정비가 생기면: 승인·청구 없이 승인된 것으로 남은 방송(관리자 편성)을 비공개·브랜드 승인 대기로 돌립니다.
+ *  - 커미션형이 되면: 결제 전 청구를 취소합니다. 결제했거나 입금 확인 중인 청구는 관리자가 환불 여부를 정하도록 그대로 둡니다.
+ */
+export function repriceLives(campaign: number, by?: number) {
+  const c = one('SELECT c.*,p.brand,p.name,u.name person FROM campaigns c JOIN products p ON p.id=c.product JOIN users u ON u.id=c.creator WHERE c.id=?', campaign)
+  if (!c || c.closed) return
+  if (fixedLive(c)) {
+    for (const l of rows(`SELECT id,at FROM lives WHERE campaign=? AND status='방송 예정' AND brand_ok=1 AND NOT EXISTS(SELECT 1 FROM charges WHERE live=lives.id AND ${ACTIVE})`, c.id)) {
+      run('UPDATE lives SET brand_ok=0,visible=0 WHERE id=?', l.id)
+      notify(c.brand, 'live_approval', { 셀러: c.tap ? 'TAP 참여 셀러' : c.person, 상품: c.name, 일정: String(l.at).replace('T', ' ').slice(0, 16) })
+    }
+    return
+  }
+  for (const g of rows(`SELECT g.id FROM charges g JOIN lives l ON l.id=g.live WHERE g.campaign=? AND l.status='방송 예정' AND g.status='결제 대기' AND g.cancelled_at IS NULL`, c.id)) {
+    // 커미션형 방송은 승인이 필요 없으므로 방송 일정은 그대로 둡니다.
+    run("UPDATE charges SET status='취소',refund_reason='운영 사정 취소',cancelled_at=CURRENT_TIMESTAMP WHERE id=?", g.id)
+    chargeNotice(g.id, 'charge_refund', '취소(커미션형으로 변경)', by)
+  }
+}
 /** 고정비 청구에 그때의 중개 수수료율과 관리 수수료율(소속 계약 LIVE 비율 우선)을 기록합니다. */
 export function stampCharge(charge: number) {
   const g = one('SELECT g.id,g.brand,c.creator FROM charges g JOIN campaigns c ON c.id=g.campaign WHERE g.id=?', charge)
@@ -384,6 +405,7 @@ export function billingChange(u: Row, action: string, b: Row): Row | undefined {
       check(admin)
       const c = one('SELECT c.*,p.brand FROM campaigns c JOIN products p ON p.id=c.product WHERE c.id=?', id.parse(b.campaign))
       valid(c, '제휴를 선택해 주세요.')
+      valid(one("SELECT 1 FROM users WHERE id=? AND role='brand'", c.brand), '탈퇴한 브랜드에는 새로 청구할 수 없습니다.')
       const amount = fee.parse(b.amount)
       valid(amount > 0, '금액을 입력해 주세요.')
       const cid = run('INSERT INTO charges(campaign,brand,amount,vat,order_id,memo) VALUES(?,?,?,?,?,?)', c.id, c.brand, amount, vatOf(amount), orderId(), maybe.parse(b.memo))

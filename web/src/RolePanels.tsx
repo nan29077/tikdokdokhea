@@ -28,7 +28,10 @@ export function partnerTasks(data: Row, role: string, inAgency = false): WorkIte
     add('training', '제출 콘텐츠 검수', accepted.filter((c) => c.content_review === '검토 대기').length)
     add('products', '품절 옵션', skus.filter((s) => !s.stock).length)
     add('shops', '샵 위임 만료 확인', data.expiring.length)
-    add('tap', '반려된 캠페인 상품', count(tapProducts, '반려'))
+    // 끝난 캠페인의 반려 상품은 다시 낼 수 없으므로 할 일에서 뺍니다.
+    const day = koreanDay(Date.now())
+    const tapOpen = new Set((data.tap as Row[]).filter((t) => t.status !== '종료' && !(t.ends && t.ends < day)).map((t) => t.id))
+    add('tap', '반려된 캠페인 상품', count(tapProducts.filter((x) => tapOpen.has(x.campaign)), '반려'))
     add('open', '오픈 제휴 신청 검토', count(data.openApps || [], '대기'))
     add('adcodes', '제출된 광고 코드 확인', (data.adCodes || []).filter((x: Row) => x.eligible && x.status === '제출').length)
   } else {
@@ -60,7 +63,7 @@ export function partnerTasks(data: Row, role: string, inAgency = false): WorkIte
     add(
       'live',
       '공개 대기 편성',
-      lives.filter((l) => !l.visible && ['방송 예정', '하이라이트'].includes(l.status)).length,
+      lives.filter((l) => !l.visible && !l.ended && ['방송 예정', '하이라이트'].includes(l.status)).length,
     )
   }
   return tasks

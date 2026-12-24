@@ -970,6 +970,8 @@ export default function Dashboard({ d }: { d: PublicData }) {
           ? cancelledNote(x) ? '청구 취소' : '반려'
           : '승인 대기'
         : x.status
+  // 크리에이터·에이전시는 아직 공개되지 않은 예정 방송과 하이라이트만 고치거나 지웁니다(끝난 방송 기록은 관리자만).
+  const editable = (x: Row) => (creator || agency) && !x.visible && ['방송 예정', '하이라이트'].includes(x.status)
   const liveList = (
     <List
       data={lives.map((x: Row) => ({ ...x, state: liveState(x) }))}
@@ -1022,9 +1024,9 @@ export default function Dashboard({ d }: { d: PublicData }) {
               {x.brand_ok !== -1 && action('반려', 'liveApprove', { id: x.id, approve: false }, [['note', '반려 사유 (일정 조정 요청 등)', 'textarea']])}
             </>
           )}
-          {(admin || ((creator || agency) && !x.visible)) &&
+          {(admin || editable(x)) &&
             action('방송 수정', 'live', { ...x, at: x.at.replace(' ', 'T').slice(0, 16) }, liveFields)}
-          {(admin || ((creator || agency) && !x.visible)) &&
+          {(admin || editable(x)) &&
             x.status !== '방송 중' &&
             action('방송 삭제', 'removeLive', { id: x.id })}
         </>

@@ -158,7 +158,7 @@ function anomalies(u: Row) {
   const out: Row[] = []
   for (const x of rows(
     `SELECT i.id,o.external,c.creator,u.name FROM items i JOIN orders o ON o.id=i.oid JOIN campaigns c ON c.id=i.campaign JOIN users u ON u.id=c.creator
-     WHERE i.status='배송 완료' AND i.actual IS NULL AND o.created<datetime('now','-14 days')`,
+     WHERE i.status='배송 완료' AND i.actual IS NULL AND coalesce(i.rate,(SELECT rate FROM terms WHERE id=i.terms))>0 AND o.created<datetime('now','-14 days')`,
   ))
     if (mine(x.creator)) out.push({ key: 'nocommission:' + x.id, kind: '확정 커미션 없음', text: `주문 ${x.external} · ${x.name}: 배송 완료 후 14일이 지났지만 확정 커미션이 없습니다.`, href: '#orders' })
   for (const x of rows(

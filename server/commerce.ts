@@ -86,9 +86,13 @@ export function publicLives() {
    FROM lives l JOIN campaigns c ON l.campaign=c.id JOIN users u ON c.creator=u.id
    LEFT JOIN live_streams s ON s.live=l.id AND l.status='방송 중'
    LEFT JOIN products p ON p.id=c.product AND p.visible=1 AND p.status='승인'
-   WHERE l.visible=1 AND u.role='creator' AND l.status<>'노쇼' ORDER BY CASE l.status WHEN '방송 중' THEN 0 WHEN '방송 예정' THEN 1 WHEN '하이라이트' THEN 2 ELSE 3 END,
+   WHERE l.visible=1 AND u.role='creator' AND l.status<>'노쇼'
+     -- 방송 시각이 3시간 넘게 지난 예정 방송은 '다음 방송'으로 보이지 않게 뺍니다(시연 방송은 그대로 표시).
+     AND (l.status<>'방송 예정' OR l.test=1 OR replace(l.at,'T',' ')>=datetime('now','+6 hours'))
+   ORDER BY CASE l.status WHEN '방송 중' THEN 0 WHEN '방송 예정' THEN 1 WHEN '하이라이트' THEN 2 ELSE 3 END,
    l.priority, CASE WHEN l.status='방송 예정' THEN replace(l.at,'T',' ') END, l.at DESC,l.id DESC`).map(
-    (row): Row => {
+    // 승인 메모·반려 사유 같은 내부 값은 공개 응답에 넣지 않습니다.
+    ({ brand_note, brand_ok, campaign, priority, ...row }): Row => {
       if (row.stream && !permittedStream(row.stream)) row.stream = null
       return row
     },
@@ -134,9 +138,11 @@ export function publicData(u?: Row) {
           .concat(
             u.role === 'creator'
               ? rows(
-                  'SELECT p.name,c.accepted FROM campaigns c JOIN products p ON p.id=c.product WHERE c.creator=?',
+                  'SELECT p.name,c.accepted,c.closed,c.starts,c.ends FROM campaigns c JOIN products p ON p.id=c.product WHERE c.creator=?',
                   u.id,
-                ).map((r) => r.name + (r.accepted ? ' · 수락' : ' · 제휴 제안'))
+                )
+                  .filter((c) => campaignStatus(c) !== '종료')
+                  .map((r) => r.name + (r.accepted ? ' · 수락' : ' · 제휴 제안'))
               : [],
           )
       : [],
@@ -271,6 +277,8 @@ export function dashboard(u: Row) {
       : {}),
   }
 }
+/** 크리에이터·에이전시가 직접 고치거나 지울 수 있는 편성 상태 */
+const partnerEditable = ['방송 예정', '하이라이트']
 const terms = z.object({
   cost: amount,
   price: amount.positive(),
@@ -352,6 +360,12 @@ export function change(u: Row, action: string, b: Row) {
         const person = one('SELECT role FROM users WHERE id=?', r.uid)
         valid(person?.role === 'guest' || person?.role === r.kind, '기존 권한과 일치하지 않습니다.')
         run('UPDATE users SET role=? WHERE id=?', r.kind, r.uid)
+        // 같은 사람이 여러 번 낸 신청은 하나만 승인하고 나머지는 정리합니다(할 일에 계속 남지 않게).
+        run(
+          "UPDATE requests SET status='보류',note='다른 신청으로 가입이 승인되었습니다.' WHERE uid=? AND id<>? AND kind<>'문의' AND status IN ('접수','검토','보완 요청')",
+          r.uid,
+          r.id,
+        )
         // MCN·에이전시는 승인과 함께 추천 코드와 가입 링크가 자동으로 생깁니다.
         if (r.kind === 'agency')
           run('UPDATE users SET code=? WHERE id=? AND code IS NULL', newCode(), r.uid)
@@ -741,11 +755,17 @@ export function change(u: Row, action: string, b: Row) {
         liveId = key()
         const original = one('SELECT campaign,visible,status,at,brand_ok FROM lives WHERE id=?', key())
         check(original && (admin || !original.visible))
+        // 끝났거나 노쇼로 정리된 기록을 크리에이터가 다시 예정으로 되살리지 못하게 합니다.
+        valid(admin || partnerEditable.includes(original.status), '이미 진행했거나 정리된 방송은 고칠 수 없습니다. 새 편성을 등록해 주세요.')
         broadcastCampaign(original.campaign)
         if (admin && original.campaign !== c.id) {
           // 관리자가 다른 제휴로 옮기면 새 제휴의 브랜드 승인을 다시 받습니다.
           run('UPDATE lives SET brand_ok=0 WHERE id=?', liveId)
           pending = !!fixed
+        } else if (admin && fixed && original.status === '노쇼' && ['방송 예정', '방송 중'].includes(l.status)) {
+          // 노쇼로 정리한 방송을 다시 편성하면 이전 승인을 쓰지 않고 브랜드 승인부터 받습니다.
+          run('UPDATE lives SET brand_ok=0 WHERE id=?', liveId)
+          pending = true
         } else if (!admin && (original.campaign !== c.id || original.at !== l.at)) {
           // 청구된 방송의 일정은 크리에이터가 바꿀 수 없습니다(환불 규칙이 방송일 기준). 청구 전이면 다시 승인을 받습니다.
           valid(
@@ -952,6 +972,7 @@ export function change(u: Row, action: string, b: Row) {
       check(live)
       broadcastCampaign(live.campaign)
       check(admin || !live.visible, '관리자가 공개한 편성은 관리자에게 삭제를 요청해 주세요.')
+      valid(admin || partnerEditable.includes(live.status), '이미 진행했거나 정리된 방송 기록은 관리자만 삭제할 수 있습니다.')
       valid(live.status !== '방송 중', '방송을 종료한 뒤 삭제해 주세요.')
       // 결제가 진행된 고정비 청구가 있으면 먼저 취소·환불합니다. 결제 전 청구는 방송과 함께 지우고, 취소·환불 이력은 남깁니다.
       valid(

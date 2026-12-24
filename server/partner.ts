@@ -10,7 +10,7 @@ import { normalizeHandle } from './tiktok.ts'
 import { channelOf, importCap, stampItem } from './cap.ts'
 import { afterSample } from './growth.ts'
 import { campaignNotice, notify, notifyAdmins } from './notify.ts'
-import { pricings, pricingOf } from './billing.ts'
+import { pricings, pricingOf, repriceLives } from './billing.ts'
 import { shopApiStatus } from './tiktokShop.ts'
 import type { Row } from '../web/src/catalog.ts'
 
@@ -86,10 +86,22 @@ const today = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10
 
 /** 크리에이터가 받는 TAP 수수료율 = 상품 총수수료율 × 크리에이터 몫 */
 const tapRate = (total: number, share: number) => Math.round(total * share) / 100
-/** TAP 캠페인에 승인된 상품과 참여 크리에이터를 사이트 제휴(campaigns)로 이어 줍니다. 주문·샘플·방송이 같은 흐름을 탑니다. */
 /** 종료했거나 종료일이 지난 TAP 캠페인. 새 상품·크리에이터를 받지 않습니다. */
 const tapOver = (t: Row) => t.status === '종료' || (!!t.ends && t.ends < today())
+/** TAP 캠페인에 승인된 상품과 참여 크리에이터를 사이트 제휴(campaigns)로 이어 줍니다. 주문·샘플·방송이 같은 흐름을 탑니다. 이미 수락한 제휴의 조건이 바뀌면 알립니다. */
 function syncTap(campaign: number) {
+  const before = rows('SELECT * FROM campaigns WHERE tap=? AND accepted=1', campaign)
+  linkTap(campaign)
+  for (const c of before) {
+    const now = one('SELECT * FROM campaigns WHERE id=?', c.id)
+    if (!now) continue
+    const [was, is] = [campaignStatus(c) === '종료', campaignStatus(now) === '종료']
+    if (was !== is) campaignNotice(c.id, ['creator'], 'offer_changed', { 결과: is ? '종료' : '재개', 메모: is ? 'TAP 캠페인 또는 상품 참여가 끝났습니다. 예정된 방송은 내려갑니다.' : '' })
+    else if (!is && ['rate', 'starts', 'ends'].some((k) => (c[k] ?? '') !== (now[k] ?? '')))
+      campaignNotice(c.id, ['creator'], 'offer_changed', { 결과: '조건 변경', 메모: '바뀐 TAP 조건을 확인해 주세요.' })
+  }
+}
+function linkTap(campaign: number) {
   const t = one('SELECT * FROM tap_campaigns WHERE id=?', campaign)
   if (!t) return
   // 주문·방송 이력은 남기고, 참여 또는 상품 승인이 끝난 연결 제휴만 닫는다.
@@ -102,6 +114,8 @@ function syncTap(campaign: number) {
       // 같은 상품·크리에이터의 제휴는 하나뿐입니다(제휴 표의 고유 조건).
       // 끝난 제휴(다른 TAP·지정 제휴)는 이 캠페인 조건으로 새로 시작하고, 진행 중인 다른 제휴가 있으면 건드리지 않습니다(tapConflicts로 안내).
       const old = one('SELECT * FROM campaigns WHERE product=? AND creator=?', p.product, c.creator)
+      // 종료일이 지난 캠페인은 이미 연결된 제휴의 날짜만 맞추고, 새 제휴를 만들거나 끝난 제휴를 덮어쓰지 않습니다.
+      if (tapOver(t) && old?.tap !== campaign) continue
       if (old && old.tap !== campaign) {
         if (campaignStatus(old) !== '종료') continue
         run(
@@ -109,6 +123,7 @@ function syncTap(campaign: number) {
            closed=0,accepted=0,confirmed=0,declined=0,sample='준비',lesson='교육 전',sample_note='',content_review='',review_note='',review_checks='',content='',tracking='',origin='',live_limit=NULL WHERE id=?`,
           campaign, tapRate(p.rate, t.share), t.starts || null, t.ends || null, p.samples ? '무료 샘플' : '샘플 없음', p.product, p.product, old.id,
         )
+        repriceLives(old.id)
         continue
       }
       run(
@@ -313,6 +328,7 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
         run('UPDATE campaigns SET pricing=?,fixed_fee=? WHERE id=?', price.pricing, price.fixed_fee, c.id)
       }
       if (!b.closed) run('UPDATE campaigns SET declined=0 WHERE id=?', c.id)
+      repriceLives(c.id, u.id)
       // 이미 수락한 제휴의 조건이 바뀌거나 종료·재개되면 크리에이터(소속사 포함)와 브랜드에게 알립니다.
       const now = one('SELECT * FROM campaigns WHERE id=?', c.id)!
       const changed = (k: string) => (c[k] ?? '') !== (now[k] ?? '')
@@ -418,6 +434,7 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
       needAdmin()
       const tp = one('SELECT * FROM tap_products WHERE id=?', key())
       check(tp)
+      valid(b.status !== '승인' || !tapOver(one('SELECT * FROM tap_campaigns WHERE id=?', tp.campaign)!), '종료된 캠페인입니다. 캠페인 기간을 늘린 뒤 승인해 주세요.')
       run('UPDATE tap_products SET status=? WHERE id=?', z.enum(['심사', '승인', '반려']).parse(b.status), tp.id)
       syncTap(tp.campaign)
       return { ok: true }
@@ -484,6 +501,9 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
       check(campaign && one("SELECT 1 FROM users WHERE id=? AND role='creator'", creator) && (admin || (u.role === 'agency' && manages(creator)) || (action === 'tapRemoveCreator' && u.role === 'creator' && creator === u.id)))
       if (action === 'tapRemoveCreator') {
         run('DELETE FROM tap_creators WHERE campaign=? AND creator=?', campaign.id, creator)
+        // 진행하던 제휴가 함께 끝나므로 처리한 본인을 뺀 크리에이터·소속사에 알립니다.
+        for (const c of rows('SELECT * FROM campaigns WHERE tap=? AND creator=? AND accepted=1', campaign.id, creator).filter((c) => campaignStatus(c) !== '종료'))
+          campaignNotice(c.id, ['creator'], 'offer_changed', { 결과: '종료', 메모: 'TAP 캠페인 참여가 끝났습니다. 예정된 방송은 내려갑니다.' }, u.id)
         // 주문·방송이 없는 제휴만 정리합니다.
         const unused = 'tap=? AND creator=? AND id NOT IN (SELECT campaign FROM items) AND id NOT IN (SELECT campaign FROM lives) AND id NOT IN (SELECT campaign FROM charges)'
         run(`DELETE FROM briefs WHERE campaign IN (SELECT id FROM campaigns WHERE ${unused})`, campaign.id, creator)
