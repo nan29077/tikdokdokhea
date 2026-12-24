@@ -17,7 +17,7 @@ function AccountDetail({ kit, person }: { kit: Kit; person: Row }) {
   const sum = d.items.reduce((s, i) => (['취소', '반품'].includes(i.status) ? s : s + i.price * i.qty), 0)
   const team = (kit.data.people as Row[]).filter((p) => d.team.has(p.id))
   const available = (kit.data.people as Row[]).filter(
-    (p) => p.role === 'creator' && p.visible && !p.agency && !d.invites.some((x) => x.creator === p.id),
+    (p) => p.role === 'creator' && p.visible && !p.agency && !d.invites.some((x) => x.creator === p.id && ['초대', '거절', '동의 대기', '승인 대기'].includes(x.status)),
   )
   const groups: [string, string, number][] = [
     ['people', '파트너 관리', 1],

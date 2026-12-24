@@ -141,7 +141,7 @@ function closeLeftMembers() {
   run(`UPDATE tap_products SET status='반려' WHERE status<>'반려' AND product IN (SELECT id FROM products WHERE brand IN (${left}))`)
   run(`UPDATE campaigns SET closed=1 WHERE closed=0 AND (creator IN (${left}) OR product IN (SELECT id FROM products WHERE brand IN (${left})))`)
   run(
-    `UPDATE requests SET contact='',detail='{}',status=CASE WHEN status='승인' THEN status ELSE '보류' END
+    `UPDATE requests SET contact='',detail='{}',note='',status=CASE WHEN status='승인' THEN status ELSE '보류' END
      WHERE kind<>'문의' AND uid IN (${left}) AND (contact<>'' OR detail<>'{}')`,
   )
 }
@@ -209,6 +209,16 @@ export function refundRate(reason: string, liveAt?: string | null) {
   return (r.brandCancel.find((x) => left >= x.days) || r.brandCancel.at(-1)!).refund
 }
 
+/** 브랜드가 직접 취소할 수 없는 청구면 이유를, 취소할 수 있으면 빈 글자를 돌려줍니다. 관리자는 사유를 골라 항상 처리할 수 있습니다. */
+export function brandCancelBlock(g: Row) {
+  if (!g.live) return '방송과 무관한 청구는 TikTok똑해 상담팀에 취소를 요청해 주세요.'
+  const over = ['방송 중', '종료', '노쇼'].includes(g.liveStatus) || (!!g.liveAt && daysUntil(kstDay(g.liveAt)) < 0)
+  if (g.status === '결제 대기' && (over || refundRate('브랜드 취소', g.liveAt) < 100))
+    return '방송이 임박했거나 끝난 청구는 결제 전에 취소할 수 없습니다. TikTok똑해 상담팀에 문의해 주세요.'
+  if (over) return '방송이 시작됐거나 방송일이 지난 청구는 직접 취소할 수 없습니다. TikTok똑해 상담팀에 문의해 주세요.'
+  return ''
+}
+
 export function billingData(u: Row) {
   const admin = u.role === 'admin',
     brand = u.role === 'brand',
@@ -243,7 +253,9 @@ export function billingData(u: Row) {
       creatorShare: paid ? net - platform - agencyShare : 0,
     }
     // 취소하기 전에 사유별로 얼마가 환불되는지 보여 줍니다(결제 완료된 청구만).
-    if ((admin || brand) && g.status === '결제 완료' && !g.cancelled_at)
+    const block = brand && !g.cancelled_at && ['결제 대기', '결제 완료'].includes(g.status) ? brandCancelBlock(g) : ''
+    if (block) row.cancelBlock = block
+    if ((admin || brand) && !block && g.status === '결제 완료' && !g.cancelled_at)
       row.refundPreview = Object.fromEntries(
         (admin ? cancelReasons : (['브랜드 취소'] as const)).map((r) => [r, Math.round((chargeTotal(g) * refundRate(r, g.liveAt)) / 100)]),
       )
@@ -501,16 +513,14 @@ export function billingChange(u: Row, action: string, b: Row): Row | undefined {
       const g = charge()
       const reason = z.enum(cancelReasons).parse(b.reason)
       valid(admin || reason === '브랜드 취소', '브랜드는 직접 취소만 신청할 수 있습니다. 노쇼는 문의해 주세요.')
-      valid(!['취소', '환불 완료', '부분 환불', '환불 대기', '카드 처리 중'].includes(g.status), '이미 취소되었거나 환불 중인 청구입니다.')
+      // '환불 없음'으로 취소한 청구는 결제 완료 상태로 남으므로 취소 시각도 함께 봅니다(방송을 옮긴 뒤 다시 환불받는 것 방지).
+      valid(!g.cancelled_at && !['취소', '환불 완료', '부분 환불', '환불 대기', '카드 처리 중'].includes(g.status), '이미 취소되었거나 환불 중인 청구입니다.')
       // 입금했다고 알린 청구는 실제 입금 여부를 관리자가 먼저 확인합니다(입금 확인 → 환불 규칙대로 취소, 또는 입금 미확인 → 결제 대기).
       valid(g.status !== '입금 확인 중', admin ? '입금 확인 중인 청구입니다. 먼저 입금 확인 또는 입금 미확인 처리를 해 주세요.' : '입금 확인 중에는 취소할 수 없습니다. 입금 확인이 끝나면 환불 규칙에 따라 취소하거나 상담팀에 문의해 주세요.')
+      // 브랜드는 방송과 무관한 청구, 이미 진행한 방송, 결제 전 취소 수수료 구간의 청구를 직접 취소할 수 없습니다.
+      const block = admin ? '' : brandCancelBlock(g)
+      valid(!block, block)
       if (g.status === '결제 대기') {
-        // 결제 전이라도 브랜드가 취소 수수료 구간(방송 임박·방송 후)에 취소하면 청구가 사라지지 않게 합니다.
-        // 방송과 무관한 청구(관리자 직접 청구)도 브랜드가 지울 수 없습니다.
-        if (!admin) {
-          valid(g.live, '방송과 무관한 청구는 TikTok똑해 상담팀에 취소를 요청해 주세요.')
-          valid(!['방송 중', '종료'].includes(g.liveStatus) && refundRate(reason, g.liveAt) >= 100, '방송이 임박했거나 끝난 청구는 결제 전에 취소할 수 없습니다. 결제한 뒤 환불 규칙에 따라 취소하거나 상담팀에 문의해 주세요.')
-        }
         run("UPDATE charges SET status='취소',refund_reason=? WHERE id=?", reason, g.id)
         cancelCharge(g.id, reason)
         chargeNotice(g.id, 'charge_refund', '취소(' + reason + ')', u.id)
@@ -602,11 +612,13 @@ export function billing(app: Express, current: (req: any) => Row | undefined, or
   app.post('/api/pay/cancel', async (req, res) => {
     const u = current(req)
     check(u?.role === 'brand' || u?.role === 'admin')
-    const g = one('SELECT g.*,l.at liveAt FROM charges g LEFT JOIN lives l ON l.id=g.live WHERE g.id=?', id.parse(req.body.id))
+    const g = one('SELECT g.*,l.at liveAt,l.status liveStatus FROM charges g LEFT JOIN lives l ON l.id=g.live WHERE g.id=?', id.parse(req.body.id))
     check(g && (u.role === 'admin' || g.brand === u.id))
     const reason = z.enum(cancelReasons).parse(req.body.reason)
     valid(u.role === 'admin' || reason === '브랜드 취소', '브랜드는 직접 취소만 신청할 수 있습니다.')
     valid(g.payment_key && g.status === '결제 완료' && !g.cancelled_at, '카드로 결제된 청구만 카드 취소할 수 있습니다.')
+    const block = u.role === 'admin' ? '' : brandCancelBlock(g)
+    valid(!block, block)
     const refund = Math.round((chargeTotal(g) * refundRate(reason, g.liveAt)) / 100)
     valid(refund > 0, '환불 규칙상 환불 금액이 없습니다.')
     // 카드사 취소를 기다리는 동안 같은 청구를 다시 취소하지 못하게 잠급니다(부분 환불 중복 방지).

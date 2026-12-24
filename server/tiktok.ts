@@ -65,15 +65,19 @@ export function account(uid: number) {
   const handle = r ? normalizeHandle(JSON.parse(r.detail || '{}').handle) : ''
   return handle ? { uid, handle, name: '', verified: 0, suggested: 1 } : null
 }
+// 관리자가 확인한 팔로워 수·제휴 자격은 그 아이디에만 유효합니다. 다른 아이디로 바꾸면 다시 확인받습니다(자동 승인 우회 방지).
+const recheck = `followers_checked=CASE WHEN tiktok_accounts.handle IS excluded.handle THEN followers_checked ELSE 0 END,
+       affiliate=CASE WHEN tiktok_accounts.handle IS excluded.handle THEN affiliate ELSE '확인 전' END,
+       authorized=CASE WHEN tiktok_accounts.handle IS excluded.handle THEN authorized ELSE 0 END`
 /** Login Kit 콜백 뒤 공식 프로필로 계정을 확정합니다. */
 export function saveVerified(uid: number, handle: string, name: string) {
   const h = normalizeHandle(handle)
   if (!h) return
   transaction(() => {
-    run('UPDATE tiktok_accounts SET handle=NULL WHERE handle=? AND uid!=? AND verified=0', h, uid)
+    run("UPDATE tiktok_accounts SET handle=NULL,followers_checked=0,affiliate='확인 전',authorized=0 WHERE handle=? AND uid!=? AND verified=0", h, uid)
     run(
       `INSERT INTO tiktok_accounts(uid,handle,name,verified) VALUES(?,?,?,1)
-       ON CONFLICT(uid) DO UPDATE SET handle=excluded.handle,name=excluded.name,verified=1,updated=CURRENT_TIMESTAMP`,
+       ON CONFLICT(uid) DO UPDATE SET handle=excluded.handle,name=excluded.name,verified=1,${recheck},updated=CURRENT_TIMESTAMP`,
       uid,
       h,
       name.slice(0, 60),
@@ -99,7 +103,7 @@ function mine(u: Row) {
       ...(admin ? [] : [u.id]),
     ),
     accounts: admin
-      ? rows("SELECT t.*,u.name FROM tiktok_accounts t JOIN users u ON u.id=t.uid ORDER BY t.updated DESC")
+      ? rows("SELECT t.*,u.name FROM tiktok_accounts t JOIN users u ON u.id=t.uid WHERE t.handle IS NOT NULL ORDER BY t.updated DESC")
       : [],
   }
 }
@@ -125,7 +129,7 @@ export function tiktok(app: Express, current: (req: any) => Row | undefined, acc
         const taken = one('SELECT uid,verified FROM tiktok_accounts WHERE handle=? AND uid!=?', h, u.id)
         valid(!taken, '다른 파트너가 등록한 계정입니다. 본인 계정이면 TikTok 연결로 확인해 주세요.')
         run(
-          `INSERT INTO tiktok_accounts(uid,handle) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET handle=excluded.handle,updated=CURRENT_TIMESTAMP`,
+          `INSERT INTO tiktok_accounts(uid,handle) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET handle=excluded.handle,${recheck},updated=CURRENT_TIMESTAMP`,
           u.id,
           h,
         )

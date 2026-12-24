@@ -70,6 +70,8 @@ CREATE VIEW IF NOT EXISTS current_skus AS SELECT s.*,t.id term,t.price,t.cost,t.
   // 이메일 회원가입: 이메일은 소문자로 저장하고 비밀번호는 scrypt 해시만 보관합니다.
   column('users', 'email', 'TEXT')
   column('users', 'password', 'TEXT')
+  // 보완 요청·보류할 때 신청자에게 보여 주는 안내
+  column('requests', 'note', "TEXT DEFAULT ''")
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email ON users(email)')
 })
 

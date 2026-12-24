@@ -1077,6 +1077,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
                     ['접수', '검토', '보완 요청', '승인', '보류'],
                     x.status,
                   ],
+                  ['note', '신청자 안내 (선택, 보완 요청·보류 사유)', 'textarea', x.note || ''],
                 ])}
               </>
             )}

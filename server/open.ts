@@ -7,7 +7,7 @@
 import { z } from 'zod'
 import { column, db, one, rows, run, transaction } from './db.ts'
 import { check } from './commerce.ts'
-import { formats, sampleRules } from './partner.ts'
+import { campaignStatus, formats, sampleRules } from './partner.ts'
 import { notify, notifyMany } from './notify.ts'
 import type { Row } from '../web/src/catalog.ts'
 
@@ -84,7 +84,9 @@ export function openData(u: Row) {
       if (!admin && !brand) {
         delete o.waiting
         // 크리에이터·에이전시는 이미 제휴 중인 크리에이터를 표시합니다.
-        o.taken = rows('SELECT creator FROM campaigns WHERE product=?', o.product).map((r) => r.creator).filter((c) => team.includes(c))
+        const taken = rows('SELECT * FROM campaigns WHERE product=?', o.product).filter((c) => team.includes(c.creator))
+        o.taken = taken.map((c) => c.creator)
+        o.takenOver = taken.filter((c) => campaignStatus(c) === '종료').map((c) => c.creator)
       }
       return o
     })
@@ -209,7 +211,8 @@ export function openChange(u: Row, action: string, b: Row): Row | undefined {
       valid(o && offerOpen(o), '지금은 신청을 받지 않는 오픈 제휴입니다.')
       const who = creator ? u.id : id.parse(b.creator)
       check(one("SELECT 1 FROM users WHERE id=? AND role='creator' AND left_at IS NULL", who) && manages(who))
-      valid(!one('SELECT 1 FROM campaigns WHERE product=? AND creator=?', product, who), '이미 이 상품으로 제휴 중입니다.')
+      const before = one('SELECT * FROM campaigns WHERE product=? AND creator=?', product, who)
+      valid(!before, before && campaignStatus(before) === '종료' ? '이 상품의 제휴가 이미 종료되었습니다. 다시 진행하려면 최고 관리자에게 문의해 주세요.' : '이미 이 상품으로 제휴 중입니다.')
       valid(!one("SELECT 1 FROM open_applications WHERE product=? AND creator=? AND status='대기'", product, who), '이미 신청해서 결과를 기다리고 있어요.')
       // TikTok Shop 제휴 자격이 없다고 확인된 계정은 TAP과 같이 신청할 수 없습니다(확인 전이면 신청 가능).
       valid(

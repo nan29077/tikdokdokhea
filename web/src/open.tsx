@@ -25,7 +25,7 @@ export function OpenDeals({ u, data, action, List }: Kit) {
   const products: Row[] = (data.products || []).filter((p: Row) => p.status === '승인' && stocked.has(p.id) && (admin || p.brand === u.id))
   const available = new Set(offers.filter((o) => o.open).map((o) => o.product))
   const statusOf = (o: Row) => {
-    if (!manager) return o.taken?.includes(u.id) ? '제휴 중' : creator && apps.some((a) => a.product === o.product && a.creator === u.id && a.status === '대기') ? '대기' : '모집 중'
+    if (!manager) return o.takenOver?.includes(u.id) ? '종료' : o.taken?.includes(u.id) ? '제휴 중' : creator && apps.some((a) => a.product === o.product && a.creator === u.id && a.status === '대기') ? '대기' : '모집 중'
     if (o.status === '마감') return '마감'
     if (o.starts > today()) return '모집 예정'
     if (o.ends && o.ends < today()) return '기간 종료'
@@ -122,6 +122,7 @@ export function OpenDeals({ u, data, action, List }: Kit) {
                 {manager && o.status !== '마감' && action('모집 마감', 'openClose', { product: o.product })}
                 {manager && action('오픈 제휴 삭제', 'openRemove', { product: o.product })}
                 {creator && !o.taken?.includes(u.id) && !mine && action('신청하기', 'openApply', { product: o.product }, [['note', '브랜드에게 남길 말 (선택, 콘텐츠 계획 등)', 'textarea']])}
+                {creator && o.takenOver?.includes(u.id) && <span className="hint">이 상품의 제휴가 종료되었어요. 다시 진행하려면 상담팀에 문의해 주세요.</span>}
                 {creator && mine && <span>결과를 기다리는 중</span>}
                 {agency &&
                   (team.length

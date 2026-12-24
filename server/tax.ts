@@ -59,8 +59,8 @@ const PM = "substr(datetime(g.paid_at,'+9 hours'),1,7)"
 const KM = "substr(datetime(o.created,'+9 hours'),1,7)"
 /** 크리에이터·소속사 고정비 몫의 정산 월: 방송이 '종료'된 방송일의 달(방송 시간은 한국 시간으로 저장). 방송과 무관한 청구는 결제한 달, 방송 전에 취소된 청구는 취소한 달(결제보다 앞서면 결제한 달). */
 const CM = "substr(datetime(g.cancelled_at,'+9 hours'),1,7)"
-/** 방송 전에 취소돼 남은 금액(취소 수수료)의 몫은 취소한 달에 넣습니다. */
-const LM = `CASE WHEN g.live IS NULL THEN ${PM} WHEN l.status='노쇼' THEN NULL WHEN l.status='종료' THEN substr(replace(l.at,'T',' '),1,7) WHEN g.cancelled_at IS NOT NULL THEN (CASE WHEN ${CM}>${PM} THEN ${CM} ELSE ${PM} END) END`
+/** 방송 전에 취소돼 남은 금액(취소 수수료)의 몫은 취소한 달에 넣습니다. 같은 방송을 다시 승인해 새 청구가 생겼으면, 이전 청구는 새 방송 결과와 관계없이 취소한 달에 둡니다. */
+const LM = `CASE WHEN g.live IS NULL THEN ${PM} WHEN g.cancelled_at IS NOT NULL AND EXISTS(SELECT 1 FROM charges n WHERE n.live=g.live AND n.id>g.id) THEN max(${CM},${PM}) WHEN l.status='노쇼' THEN NULL WHEN l.status='종료' THEN substr(replace(l.at,'T',' '),1,7) WHEN g.cancelled_at IS NOT NULL THEN (CASE WHEN ${CM}>${PM} THEN ${CM} ELSE ${PM} END) END`
 /** 한 달의 정산 명세서 초안(확정 전 계산값). uid를 주면 그 계정만 계산합니다. */
 // 관리 수수료를 받을 소속사(직속 관리자 몫은 지급 대상이 아님). 탈퇴한 소속사도 탈퇴 전 거래의 몫은 지급합니다.
 const PAYEE_AGENCY = "SELECT id FROM users WHERE id=? AND role IN ('agency','left')"

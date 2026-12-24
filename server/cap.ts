@@ -379,6 +379,7 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
       valid(l.status === '요청', '응답할 수 있는 요청이 아닙니다.')
       if (b.accept) {
         valid(b.agree === true, '성과 데이터 공유와 관리 수수료에 동의해 주세요.')
+        fits(l)
         const direct = name(l.agency)?.role === 'admin' || name(l.by)?.role === 'admin'
         run('UPDATE agency_links SET status=?,responded=? WHERE id=?', direct ? '연결' : '승인 대기', today(), l.id)
         if (direct) connected(l)
@@ -396,6 +397,7 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
       valid(l.status === '승인 대기', '승인 대기 중인 계약이 아닙니다.')
       if (b.approve === false) run("UPDATE agency_links SET status='거절',ended=?,end_reason='관리자 반려' WHERE id=?", today(), l.id)
       else {
+        fits(l)
         run("UPDATE agency_links SET status='연결' WHERE id=?", l.id)
         connected(l)
       }
@@ -484,6 +486,7 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
       valid(f.expires > f.starts, '만료일은 시작일보다 늦어야 합니다.')
       if (f.status !== l.status && ['요청', '승인 대기', '연결'].includes(f.status))
         valid(!one(`SELECT 1 FROM agency_links WHERE creator=? AND id<>? AND status IN ${open}`, l.creator, l.id), '이 크리에이터에게 진행 중인 다른 계약이 있습니다.')
+      if (f.status === '연결' && l.status !== '연결') fits(l)
       const ending = !['요청', '승인 대기', '연결'].includes(f.status)
       run(
         `UPDATE agency_links SET starts=?,expires=?,fee=?,live_fee=?,status=?,tiktok=?,memo=?,responded=coalesce(responded,CASE WHEN ?='연결' THEN ? END),
@@ -657,6 +660,11 @@ export function releaseAgency(creator: number, reason: string) {
   for (const l of ending) run("UPDATE agency_link_changes SET status='취소',responded=? WHERE link=? AND status='대기'", day, l.id)
   run('UPDATE users SET agency=NULL WHERE id=?', creator)
   run("UPDATE invites SET status='해제' WHERE creator=? AND agency=? AND status NOT IN ('탈퇴')", creator, c.agency)
+}
+/** 요청을 보낸 뒤 크리에이터의 소속이 바뀌었으면 계약을 연결하지 않습니다(MCN 계약은 무소속이거나 그 MCN 소속, 직속 계약은 무소속일 때만). */
+function fits(l: Row) {
+  const now = one('SELECT agency FROM users WHERE id=?', l.creator)?.agency
+  valid(!now || now === l.agency, '크리에이터가 다른 MCN에 소속되어 있어 이 계약을 연결할 수 없습니다. 지금 소속을 해제하거나 이 요청을 거절·취소해 주세요.')
 }
 /** 연결이 확정되면 MCN 계약은 크리에이터를 그 MCN 소속으로 이어 줍니다(팀·제휴·정산 메뉴가 같은 기준을 씀). */
 function connected(l: Row) {

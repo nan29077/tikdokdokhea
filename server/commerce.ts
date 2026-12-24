@@ -120,7 +120,7 @@ export function publicData(u?: Row) {
           ...rest,
           hasEmail: !!email,
           application: u.role === 'guest'
-            ? one("SELECT kind,status FROM requests WHERE uid=? AND kind IN ('creator','brand','agency') ORDER BY id DESC LIMIT 1", u.id)
+            ? one("SELECT kind,status,note FROM requests WHERE uid=? AND kind IN ('creator','brand','agency') ORDER BY id DESC LIMIT 1", u.id)
             : undefined,
           linked: rows('SELECT provider FROM identities WHERE uid=?', u.id).map((r) => r.provider),
         }))(u)
@@ -251,7 +251,7 @@ export function dashboard(u: Row) {
     // Agencies pick from public creators who have no agency and no pending invite from them.
     candidates: agency
       ? rows(
-          "SELECT id,name FROM users WHERE role='creator' AND visible=1 AND agency IS NULL AND id NOT IN (SELECT creator FROM invites WHERE agency=?) ORDER BY name",
+          "SELECT id,name FROM users WHERE role='creator' AND visible=1 AND agency IS NULL AND id NOT IN (SELECT creator FROM invites WHERE agency=? AND status IN ('초대','거절','동의 대기','승인 대기')) ORDER BY name",
           u.id,
         )
       : [],
@@ -379,7 +379,8 @@ export function change(u: Row, action: string, b: Row) {
       }
       valid(r.status !== '승인' || status === '승인', '승인된 내역은 변경할 수 없습니다.')
       if (r.kind !== '문의' && status === '승인' && r.status !== '승인') notify(r.uid, 'approved')
-      run('UPDATE requests SET status=? WHERE id=?', status, key())
+      // 보완 요청·보류 사유는 신청자의 승인 대기 화면에 보입니다. 안내를 보내지 않으면 기존 내용을 유지합니다.
+      run('UPDATE requests SET status=?,note=? WHERE id=?', status, b.note === undefined ? r.note || '' : maybe.parse(b.note).slice(0, 300), key())
       break
     }
     case 'publish':
@@ -412,8 +413,12 @@ export function change(u: Row, action: string, b: Row) {
         key(),
       )
       valid(c, '쇼룸에 공개된 무소속 크리에이터만 초대할 수 있습니다.')
-      valid(!one('SELECT 1 FROM invites WHERE agency=? AND creator=?',agency,key()), '이미 초대 내역이 있습니다.')
-      run('INSERT INTO invites(agency,creator) VALUES(?,?)', agency, key())
+      // 소속이 해제되거나 다른 곳에 있던 크리에이터는 무소속이 되면 다시 초대할 수 있습니다.
+      valid(
+        !one("SELECT 1 FROM invites WHERE agency=? AND creator=? AND status IN ('초대','거절','동의 대기','승인 대기')", agency, key()),
+        '이미 초대 내역이 있습니다.',
+      )
+      run("INSERT INTO invites(agency,creator) VALUES(?,?) ON CONFLICT(agency,creator) DO UPDATE SET status='초대'", agency, key())
       notify(key(), 'invite', { 소속사: one('SELECT name FROM users WHERE id=?', agency)?.name })
       break
     }
@@ -421,6 +426,11 @@ export function change(u: Row, action: string, b: Row) {
       check(u.role === 'creator' && !u.agency)
       const i = one("SELECT * FROM invites WHERE id=? AND creator=? AND status='초대'", key(), u.id)
       check(i)
+      // 직속이나 다른 MCN과 맺은 소속 계약이 있으면 정산 주체가 둘이 되므로 먼저 정리합니다.
+      valid(
+        !one("SELECT 1 FROM agency_links WHERE creator=? AND agency<>? AND status IN ('승인 대기','연결')", u.id, i.agency),
+        '진행 중인 다른 소속 계약이 있습니다. 소속 계약 메뉴에서 해지하거나 취소한 뒤 수락해 주세요.',
+      )
       run('UPDATE users SET agency=? WHERE id=?', i.agency, u.id)
       run("UPDATE invites SET status='수락' WHERE id=?", key())
       notify(i.agency, 'invite_result', { 셀러: u.name, 결과: '수락' })
@@ -739,7 +749,7 @@ export function change(u: Row, action: string, b: Row) {
         } else if (!admin && (original.campaign !== c.id || original.at !== l.at)) {
           // 청구된 방송의 일정은 크리에이터가 바꿀 수 없습니다(환불 규칙이 방송일 기준). 청구 전이면 다시 승인을 받습니다.
           valid(
-            !one("SELECT 1 FROM charges WHERE live=? AND status NOT IN ('취소','환불 완료')", liveId),
+            !one(`SELECT 1 FROM charges WHERE live=? AND ${ACTIVE} AND status<>'환불 완료'`, liveId),
             '고정비가 청구된 방송은 일정·제휴를 바꿀 수 없습니다. 브랜드나 관리자에게 변경을 요청해 주세요.',
           )
           run('UPDATE lives SET brand_ok=0 WHERE id=?', liveId)

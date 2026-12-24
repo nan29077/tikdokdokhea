@@ -16,6 +16,7 @@ export type Kit = {
   refresh: () => Promise<void>
   notify: (m: string) => void
 }
+const today = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)
 const tone = (s: string) =>
   ['활성', '진행', '승인', '자격 있음', '확인', '콘텐츠 제출', '수령', '연결', '수락', '정산 완료', '완료', '연결됨', '모집 중', '사용 중', '제휴 중', '지급 완료', '발행 완료', '수취 완료'].includes(s)
     ? 'ok'
@@ -169,6 +170,8 @@ export function Tap({ u, data, action, List, userOptions }: Kit) {
     .filter((p) => p.status === '승인' && (data.skus as Row[]).some((s) => s.product === p.id) && (admin || p.brand === u.id))
     .map((p) => [p.id, '#' + p.id + ' ' + p.name])
   const teamOptions: Options = admin ? userOptions('creator') : (data.people as Row[]).filter((p) => p.role === 'creator').map((p) => [p.id, p.name])
+  // 상태를 바꾸지 않았어도 종료일이 지났으면 종료로 봅니다(서버와 같은 기준).
+  const over = (t: Row) => t.status === '종료' || (!!t.ends && t.ends < today())
   const campaignFields = (t: Row = {}): Field[] => [
     ['name', '캠페인명'],
     ['starts', '시작일 (선택)', 'date'],
@@ -195,7 +198,7 @@ export function Tap({ u, data, action, List, userOptions }: Kit) {
         render={(t) => (
           <>
             <strong>{t.name}</strong>
-            <Badge s={t.status} />
+            <Badge s={over(t) ? '종료' : t.status} />
             <span>
               상품 {t.products} · 크리에이터 {t.creators}
               {admin && tapProducts.some((p) => p.campaign === t.id && p.status === '심사') && <mark>심사 대기</mark>}
@@ -223,7 +226,7 @@ export function Tap({ u, data, action, List, userOptions }: Kit) {
               ))}
               {!products.length && <p className="noData">등록된 상품이 없습니다.</p>}
               {(admin || brand) &&
-                t.status !== '종료' &&
+                !over(t) &&
                 (myProducts.length
                   ? action('상품 등록', 'tapProduct', { campaign: t.id }, [
                       ['product', '승인된 상품', myProducts],
@@ -251,13 +254,13 @@ export function Tap({ u, data, action, List, userOptions }: Kit) {
                         ))}
                       {admin && c.status === '신청' && (
                         <>
-                          {action('참여 승인', 'tapCreatorDecide', { campaign: t.id, creator: c.creator, approve: true })}
+                          {!over(t) && action('참여 승인', 'tapCreatorDecide', { campaign: t.id, creator: c.creator, approve: true })}
                           {action('거절', 'tapCreatorDecide', { campaign: t.id, creator: c.creator, approve: false })}
                         </>
                       )}
                       {creator && c.status === '동의 대기' && (
                         <>
-                          {action('참여 동의', 'tapConsent', { campaign: t.id, accept: true })}
+                          {!over(t) && action('참여 동의', 'tapConsent', { campaign: t.id, accept: true })}
                           {action('거절', 'tapConsent', { campaign: t.id, accept: false })}
                         </>
                       )}
@@ -267,11 +270,11 @@ export function Tap({ u, data, action, List, userOptions }: Kit) {
                   ))}
                   {!people.length && <p className="noData">{creator ? '아직 참여하지 않은 캠페인입니다.' : '참여 크리에이터가 없습니다.'}</p>}
                   {(admin || agency) &&
-                    t.status !== '종료' &&
+                    !over(t) &&
                     action('크리에이터 참여 요청', 'tapCreator', { campaign: t.id }, [['creator', '크리에이터', teamOptions]])}
-                  {admin && t.status !== '종료' && tapConflicts.some((x) => x.campaign === t.id) && action('연결 다시 확인', 'tapSync', { campaign: t.id })}
+                  {admin && !over(t) && tapConflicts.some((x) => x.campaign === t.id) && action('연결 다시 확인', 'tapSync', { campaign: t.id })}
                   {(admin || agency) && <p className="hint">관리자·MCN이 넣은 크리에이터는 본인이 동의해야 참여가 확정되고 상품이 제휴 목록에 연결됩니다.</p>}
-                  {creator && !people.length && t.status !== '종료' && action('참여 신청', 'tapJoin', { campaign: t.id })}
+                  {creator && !people.length && !over(t) && action('참여 신청', 'tapJoin', { campaign: t.id })}
                 </>
               )}
               {creator && people.some((c) => c.status === '참여') && <a href="#offers">내 제휴 목록에서 수락하기</a>}

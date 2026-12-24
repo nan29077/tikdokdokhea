@@ -365,6 +365,7 @@ function Form({
       className="stack"
       onSubmit={async (e) => {
         e.preventDefault()
+        setError('')
         setBusy(true)
         try {
           const r = await api('apply', {
@@ -611,6 +612,7 @@ function App({ data: original }: { data: PublicData }) {
           {d.alerts.map((a, i) => (
             <p key={i}>{a.replace(/^(brand|agency|creator)/, (k) => (roles as Row)[k])}</p>
           ))}
+          {retry && pending.note && <p>관리자 안내: {pending.note}</p>}
           {/* 계정만 만들고 신청서를 내지 않은 경우 이어서 작성합니다. */}
           {retry && <a className="btn" href={'/signup?type=' + pending.kind}>신청서 다시 작성</a>}
           {!pending && (

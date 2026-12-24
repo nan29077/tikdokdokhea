@@ -187,14 +187,14 @@ export function auth(app: Express) {
     app.post('/api/demo', (req, res) => {
       const r =
         req.body.uid != null
-          ? one("SELECT id FROM users WHERE id=? AND role<>'guest'", Number(req.body.uid) || 0)
+          ? one("SELECT id FROM users WHERE id=? AND role NOT IN ('guest','left')", Number(req.body.uid) || 0)
           : one('SELECT id FROM users WHERE role=? AND id<=4', String(req.body.role))
       check(r)
       login(req, res, r.id)
       res.json({ ok: true })
     })
     app.get('/api/demo/accounts', (_req, res) => {
-      res.json(rows("SELECT id,name,role FROM users WHERE role<>'guest' ORDER BY id"))
+      res.json(rows("SELECT id,name,role FROM users WHERE role NOT IN ('guest','left') ORDER BY id"))
     })
   }
   app.get('/auth/:provider', (req, res) => {
@@ -290,7 +290,7 @@ export function auth(app: Express) {
   app.post('/api/unlink', async (req, res) => {
     const u = user(req)
     check(
-      u && rows('SELECT provider FROM identities WHERE uid=?', u.id).length > 1,
+      u && ((u.email && u.password) || rows('SELECT provider FROM identities WHERE uid=?', u.id).length > 1),
       '다른 로그인 수단이 필요합니다.',
       400,
     )

@@ -177,7 +177,7 @@ function anomalies(u: Row) {
     if (admin || x.agency === u.id) out.push({ key: 'dispute:' + x.id + ':' + x.dispute, kind: '정산 이의 제기', text: `${x.month} · ${x.agencyName} · ${x.name}: ${x.dispute}`, href: '#fees' })
   for (const x of rows(
     `SELECT g.id,g.amount,b.name brandName,c.creator,l.at FROM charges g JOIN users b ON b.id=g.brand JOIN campaigns c ON c.id=g.campaign JOIN lives l ON l.id=g.live
-     WHERE g.status IN ('결제 대기','입금 확인 중') AND l.at<datetime('now','+9 hours')`,
+     WHERE g.status IN ('결제 대기','입금 확인 중') AND replace(l.at,'T',' ')<datetime('now','+9 hours')`,
   ))
     if (admin) out.push({ key: 'unpaid:' + x.id, kind: '고정비 미결제', text: `${x.brandName}: 방송(${x.at.slice(0, 16).replace('T', ' ')})이 지났지만 고정비 ${x.amount.toLocaleString('ko-KR')}원이 결제되지 않았습니다.`, href: '#billing' })
   // TikTok CAP 정산액과 우리 계산 차이
