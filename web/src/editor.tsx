@@ -3,6 +3,7 @@ import { designs, studioStyle } from './studio'
 import { docs, themes, titles, initial as defaults, type Config, type Row } from './catalog'
 import { Check, ExternalLink, Monitor, Smartphone } from 'lucide-react'
 import { api, thumbnail } from './shared'
+import { koreanTime } from './adminStats'
 import { Picker, noticeBox } from './ui'
 export function ImageField({
   value,
@@ -332,13 +333,13 @@ export function Editor({
       <div className="toolbar">
         <Picker
           className="compact"
-          label="게시 이력 (UTC)"
-          placeholder="게시 이력 (UTC)"
+          label="게시 이력"
+          placeholder="게시 이력"
           value={rev}
           onChange={pick}
           options={history.map((r): [string, string] => [
             String(r.id),
-            '#' + r.id + ' · ' + r.created,
+            '#' + r.id + ' · ' + koreanTime(r.created),
           ])}
         />
         <button disabled={!rev} onClick={() => run('restore', { id: rev })}>

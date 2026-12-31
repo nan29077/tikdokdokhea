@@ -240,7 +240,7 @@ export function partnerData(u: Row) {
 }
 
 /** TikTok Shop 제휴 자격이 없다고 확인된 크리에이터는 신청·참여 요청·동의·승인 모두 막습니다. */
-const affiliateOk = (creator: number) =>
+export const affiliateOk = (creator: number) =>
   valid(one('SELECT affiliate FROM tiktok_accounts WHERE uid=?', creator)?.affiliate !== '자격 없음', 'TikTok Shop 제휴 자격이 없다고 확인된 크리에이터입니다. 틱톡 인증·제휴 자격에서 자격을 확인한 뒤 진행해 주세요.')
 
 /** 대시보드 POST /api/action/:action 중 TSP·TAP 작업. 처리하지 않으면 undefined. */

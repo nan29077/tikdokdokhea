@@ -276,7 +276,7 @@ export function Tax({ u, data, action, List, notify }: Kit) {
                 <strong>{p.userName}</strong>
                 <span>{p.kind} · {p.name}</span>
                 <Badge s={p.status} />
-                <span>{p.biz_no ? bizText(p.biz_no) : p.birth || '생년월일 미입력'} · 갱신 {p.updated?.slice(0, 10)}</span>
+                <span>{p.biz_no ? bizText(p.biz_no) : p.birth || '생년월일 미입력'} · 갱신 {p.updated && databaseDay(p.updated)}</span>
               </>
             )}
             details={(p) => (

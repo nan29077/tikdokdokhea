@@ -73,7 +73,7 @@ import { Tax } from './tax'
 import { LiveCalendar } from './LiveCalendar'
 import { download } from './csv'
 import { NoticeSettings, Notices } from './notices'
-import { adminTasks, needsSettlement, orderDay, orderStages, periodItems } from './adminStats'
+import { adminTasks, koreanTime, needsSettlement, orderDay, orderStages, periodItems } from './adminStats'
 const pages: Record<string, [string, typeof Menu]> = {
   home: ['운영 현황', LayoutDashboard],
   operations: ['계정별 운영 현황', ContactRound],
@@ -449,7 +449,7 @@ function JoinLink({ code, name }: { code?: string; name: string }) {
       </section>
     )
   const url = location.origin + '/signup?join=' + encodeURIComponent(code)
-  const text = name + '의 추천으로 틱+똑똑해 크리에이터에 참여하세요.'
+  const text = name + '의 추천으로 TikTok똑해 크리에이터에 참여하세요.'
   const copy = async (done = '가입 링크를 복사했습니다.') => {
     try {
       await navigator.clipboard.writeText(url)
@@ -460,7 +460,7 @@ function JoinLink({ code, name }: { code?: string; name: string }) {
   }
   const native = async () => {
     try {
-      await navigator.share({ title: '틱+똑똑해 크리에이터 가입', text, url })
+      await navigator.share({ title: 'TikTok똑해 크리에이터 가입', text, url })
       return true
     } catch (e) {
       return e instanceof DOMException && e.name === 'AbortError'
@@ -891,7 +891,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
               .filter((l: Row) => l.item === x.id)
               .map((l: Row) => (
                 <p key={l.id}>
-                  {l.created} UTC · {l.method} {money(l.amount)}
+                  {koreanTime(l.created)} · {l.method} {money(l.amount)}
                 </p>
               ))}
           {admin &&
@@ -1000,12 +1000,12 @@ export default function Dashboard({ d }: { d: PublicData }) {
                 {admin && action('옵션 삭제', 'removeSku', { id: s.id })}
                 {admin && (
                   <details>
-                    <summary>조건 이력 (UTC)</summary>
+                    <summary>조건 이력</summary>
                     {data.terms
                       .filter((t: Row) => t.sku === s.id)
                       .map((t: Row) => (
                         <p key={t.id}>
-                          {t.created} · 공급 {money(t.cost)} / 판매 {money(t.price)} / {t.rate}%
+                          {koreanTime(t.created)} · 공급 {money(t.cost)} / 판매 {money(t.price)} / {t.rate}%
                         </p>
                       ))}
                   </details>
@@ -1042,7 +1042,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
           <strong>{x.title}</strong>
           <span>{x.person}</span>
           <mark>{x.state}</mark>
-          <span>{x.at.replace('T', ' ')}</span>
+          <span>{x.at.replace('T', ' ').slice(0, 16)}</span>
         </>
       )}
       details={(x) => (
@@ -1089,7 +1089,8 @@ export default function Dashboard({ d }: { d: PublicData }) {
             action('방송 수정', 'live', { ...x, at: x.at.replace(' ', 'T').slice(0, 16) }, [
               // 지난 기록을 고칠 때는 끝난 제휴라도 지금 연결된 제휴를 그대로 고를 수 있어야 합니다.
               ['campaign', '제휴 상품 · 크리에이터', options(campaigns.filter((c) => c.accepted && (c.stage !== '종료' || c.id === x.campaign)))],
-              ...liveFields.slice(1),
+              // 노쇼로 정리한 기록은 상태를 그대로 둔 채 제목 등을 고칠 수 있습니다.
+              ...liveFields.slice(1).map((f): Field => (f[0] === 'status' && x.status === '노쇼' ? [f[0], f[1], ['노쇼', ...statuses]] : f)),
             ])}
           {(admin || editable(x)) &&
             x.status !== '방송 중' &&
@@ -1124,7 +1125,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
                 </strong>
                 <span>{x.contact}</span>
                 <mark>{x.status}</mark>
-                <span>{x.created}</span>
+                <span>{koreanTime(x.created)}</span>
               </>
             )}
             details={(x) => (
@@ -1224,7 +1225,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
                   {admin && (
                     <p>
                       로그인 · {[x.email && '이메일 ' + x.email, ...(x.providers ? String(x.providers).split(',') : [])].filter(Boolean).join(' · ') || '없음'}
-                      {x.left_at && ' · 탈퇴 ' + x.left_at}
+                      {x.left_at && ' · 탈퇴 ' + koreanTime(x.left_at)}
                       {x.role === 'creator' &&
                         (() => {
                           const t = (data!.accounts as Row[]).find((a) => a.uid === x.id)
@@ -1534,7 +1535,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
             <h3>로그인 연결 상태 · TikTok Login Kit</h3>
             <p>
               {active ? '연결됨' : tiktok ? '만료' : '연결 대기'} · 권한 {tiktok?.scope || '없음'} ·
-              마지막 연결 {tiktok?.updated || '없음'}
+              마지막 연결 {koreanTime(tiktok?.updated) || '없음'}
             </p>
             {d.providers.includes('tiktok') ? (
               <a href="/auth/tiktok?link=1">{tiktok ? '다시 연결' : 'TikTok 연결'}</a>
@@ -1545,7 +1546,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
             <h3>TikTok Shop Partner · 승인 대기</h3>
             <p>
               자동 동기화 권한 없음 · 마지막 동기화 없음 · {data!.sync?.status || '수동 등록만 가능'}{' '}
-              {data!.sync?.updated}
+              {koreanTime(data!.sync?.updated)}
             </p>
             {admin && (
               <>
@@ -1607,7 +1608,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
               <>
                 <strong>{x.name}</strong>
                 <mark>{x.action}</mark>
-                <span>{x.created}</span>
+                <span>{koreanTime(x.created)}</span>
               </>
             )}
             details={(x) => <p>대상 {x.target || '사이트'}</p>}
@@ -1689,7 +1690,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
       )}
       {shared && (
         <Modal title={shared.title} close={() => share(undefined)}>
-          <ShareLink url={shared.url} title={shared.title} text={'틱+똑똑해 ' + shared.title + '입니다.'} note={shared.note} />
+          <ShareLink url={shared.url} title={shared.title} text={'TikTok똑해 ' + shared.title + '입니다.'} note={shared.note} />
         </Modal>
       )}
       {adding && (

@@ -187,7 +187,7 @@ function anomalies(u: Row) {
     if (!admin && x.agency !== u.id) continue
     const ours = one(
       `SELECT coalesce(sum(round(coalesce(i.actual,round(t.price*coalesce(i.rate,t.rate)*i.qty/100))*i.mgmt_rate/100)),0) fee FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN agency_links l ON l.id=i.link
-       WHERE ${OK} AND l.agency=? AND l.creator=? AND ${KM}=?`,
+       WHERE ${OK} AND NOT (i.actual IS NOT NULL AND coalesce(i.payment,'')='별도 계약') AND l.agency=? AND l.creator=? AND ${KM}=?`,
       x.agency,
       x.creator,
       x.month,
@@ -196,6 +196,7 @@ function anomalies(u: Row) {
     if (Math.abs(gap) > Math.max(100, Math.abs(ours) * 0.01))
       out.push({ key: `capdiff:${x.month}:${x.agency}:${x.creator}:${x.tiktok}`, kind: 'TikTok 정산액 차이', text: `${x.month} · ${x.name}: TikTok 정산 ${x.tiktok.toLocaleString('ko-KR')}원, 우리 계산 ${ours.toLocaleString('ko-KR')}원 (차이 ${gap.toLocaleString('ko-KR')}원)`, href: '#fees' })
   }
+  // 별도 계약 커미션의 관리 수수료는 월별 정산 명세서로 지급하므로 뺍니다.
   // 관리 수수료 지급 기록 뒤에 주문·반품이 생겨 지급액과 계산이 달라진 달
   for (const p of rows(
     `SELECT p.id,p.month,p.amount,p.agency,p.creator,c.name,a.name agencyName FROM agency_payouts p JOIN users c ON c.id=p.creator JOIN users a ON a.id=p.agency`,
@@ -203,7 +204,7 @@ function anomalies(u: Row) {
     if (!admin && p.agency !== u.id) continue
     const ours = one(
       `SELECT coalesce(sum(round(coalesce(i.actual,round(t.price*coalesce(i.rate,t.rate)*i.qty/100))*i.mgmt_rate/100)),0) fee FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN campaigns c ON c.id=i.campaign
-       WHERE ${OK} AND i.mgmt_rate IS NOT NULL AND i.mgmt_agency=? AND c.creator=? AND ${KM}=?`,
+       WHERE ${OK} AND NOT (i.actual IS NOT NULL AND coalesce(i.payment,'')='별도 계약') AND i.mgmt_rate IS NOT NULL AND i.mgmt_agency=? AND c.creator=? AND ${KM}=?`,
       p.agency,
       p.creator,
       p.month,
@@ -343,6 +344,7 @@ export function recommend(product: number, scope?: Row) {
       (SELECT count(*) FROM campaigns WHERE creator=u.id AND content<>'') contents,
       (SELECT count(*) FROM violations WHERE creator=u.id AND at>=date('now','+9 hours','-90 days')) violations
      FROM users u LEFT JOIN tiktok_accounts t ON t.uid=u.id WHERE u.role='creator' AND u.id NOT IN (SELECT creator FROM campaigns WHERE product=?)
+       AND coalesce(t.affiliate,'')<>'자격 없음'
        ${scope?.role === 'brand' ? 'AND u.visible=1' : scope?.role === 'agency' ? 'AND u.agency=?' : ''}`,
     product,
     ...(scope?.role === 'agency' ? [scope.id] : []),

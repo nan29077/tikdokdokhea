@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { BadgeCheck, Download, FileSpreadsheet } from 'lucide-react'
 import { api, money } from './shared'
 import type { Row } from './catalog'
+import { koreanTime } from './adminStats'
 
 type Options = (string | [string | number, string])[]
 type Field = [string, string, (string | Options)?, any?]
@@ -18,7 +19,7 @@ export type Kit = {
 }
 const today = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)
 const tone = (s: string) =>
-  ['활성', '진행', '승인', '자격 있음', '확인', '콘텐츠 제출', '수령', '연결', '수락', '정산 완료', '완료', '연결됨', '모집 중', '사용 중', '제휴 중', '지급 완료', '발행 완료', '수취 완료'].includes(s)
+  ['활성', '진행', '승인', '자격 있음', '확인', '콘텐츠 제출', '수령', '연결', '수락', '정산 완료', '완료', '연결됨', '모집 중', '명세서 지급', '사용 중', '제휴 중', '지급 완료', '발행 완료', '수취 완료'].includes(s)
     ? 'ok'
     : ['만료', '취소', '반려', '자격 없음', '종료', '거절', '해지', '보류', '해제', '이의 제기', '추가 정산 필요', '과지급 확인', '마감', '모집 중단', '끔'].includes(s)
       ? 'bad'
@@ -347,7 +348,7 @@ export function Creators({ u, data, action, List }: Kit) {
           <>
             <p>
               팔로워 {a.followers != null ? Number(a.followers).toLocaleString('ko-KR') + (a.followers_checked ? '' : ' (직접 입력 · 관리자 확인 전)') : '미입력'} · 쇼케이스 {a.showcase ? '있음' : '없음'} · 앱 승인{' '}
-              {a.authorized ? '완료' : '전'} · 갱신 {a.updated}
+              {a.authorized ? '완료' : '전'} · 갱신 {koreanTime(a.updated)}
             </p>
             {a.handle && (
               <p>
@@ -487,7 +488,7 @@ export function Imports({ data, refresh, notify }: Kit) {
         <h3>업로드 이력</h3>
         {(data.imports as Row[]).map((m) => (
           <p key={m.id} className="inviteRow">
-            {m.created} UTC · {m.name} · {m.person} · 추가 {m.added} / 갱신 {m.updated} / 건너뜀 {m.skipped}
+            {koreanTime(m.created)} · {m.name} · {m.person} · 추가 {m.added} / 갱신 {m.updated} / 건너뜀 {m.skipped}
           </p>
         ))}
         {!data.imports.length && <p className="noData">아직 올린 자료가 없습니다.</p>}

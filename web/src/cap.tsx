@@ -6,6 +6,8 @@ import { api, Modal, money } from './shared'
 import { Anomalies, TemplateShare } from './growth'
 import { Badge, type Kit } from './partner'
 import type { Row } from './catalog'
+import { databaseDay, koreanTime } from './adminStats'
+import { Picker } from './ui'
 
 type Options = (string | [string | number, string])[]
 type Field = [string, string, (string | Options)?, any?]
@@ -41,13 +43,13 @@ function Membership({ u, data, action }: Kit) {
           {data.membership && !mine && action('소속 해제 신청', 'leaveRequest', {}, [['reason', '해제 사유 (선택)']])}
           {mine && (
             <>
-              <Badge s="해제 신청" /> <span>{mine.created.slice(0, 10)} 신청 · 관리자 검토 중</span> {action('신청 취소', 'leaveCancel', { id: mine.id })}
+              <Badge s="해제 신청" /> <span>{databaseDay(mine.created)} 신청 · 관리자 검토 중</span> {action('신청 취소', 'leaveCancel', { id: mine.id })}
             </>
           )}
         </div>
         {leaves.filter((r) => r.status !== '해제 신청').slice(0, 3).map((r) => (
           <p key={r.id} className="hint">
-            {r.created.slice(0, 10)} {r.agencyName} 해제 신청 <Badge s={r.status} /> {r.reply && '· ' + r.reply}
+            {databaseDay(r.created)} {r.agencyName} 해제 신청 <Badge s={r.status} /> {r.reply && '· ' + r.reply}
           </p>
         ))}
       </section>
@@ -79,7 +81,7 @@ function Membership({ u, data, action }: Kit) {
         <div key={r.id} className="rowActions">
           <Badge s={r.status} />
           <span>
-            {r.created.slice(0, 10)} · {r.creatorName} · {r.agencyName}
+            {databaseDay(r.created)} · {r.creatorName} · {r.agencyName}
             {r.reason && ' · 사유: ' + r.reason}
             {r.reply && ' · ' + r.reply}
           </span>
@@ -305,7 +307,7 @@ export function Leads({ u, data, action, List }: Kit) {
           return (
             <>
               <p>
-                {d.category || '분야 미입력'} · {d.contact || '연락 경로 미입력'} · 갱신 {d.updated} {d.memo && '· ' + d.memo}
+                {d.category || '분야 미입력'} · {d.contact || '연락 경로 미입력'} · 갱신 {koreanTime(d.updated)} {d.memo && '· ' + d.memo}
               </p>
               <p>
                 <a href={'https://www.tiktok.com/@' + d.handle} target="_blank" rel="noreferrer">
@@ -317,7 +319,7 @@ export function Leads({ u, data, action, List }: Kit) {
                 {target &&
                   action('소속 계약 요청', 'linkRequest', { creator: target.id, ...(admin ? { agency: d.owner } : {}) }, [
                     ['expires', '만료일 (첫 연결 최대 2개월)', 'date', plus(60)],
-                    ['fee', '관리 수수료율 % (1~100)', 'number'],
+                    ['fee', '관리 수수료율 % (1~100, 선택, 비우면 수수료 관리의 기본값)', 'number'],
                     ['live_fee', 'LIVE 전용 수수료율 % (선택)', 'number'],
                   ])}
                 {(admin || d.owner === u.id) && action('리드 삭제', 'removeLead', { id: d.id })}
@@ -400,7 +402,7 @@ export function Fees(kit: Kit) {
       <p className="hint">
         {creator
           ? '소속 계약에 따라 내 TikTok Shop 커미션에서 소속사 몫으로 계산된 관리 수수료입니다. 주문이 들어온 날의 계약 수수료율로 계산하고, 확정 커미션이 없으면 예상 커미션으로 보여 드립니다.'
-          : '주문마다 그날의 소속 계약 수수료율(LIVE는 LIVE 전용 수수료율)을 기록해 월별로 계산합니다. TikTok CAP 정산 리포트를 올리면 TikTok 정산액과 차이를 함께 보여 줍니다.'}
+          : '주문마다 그날의 소속 계약 수수료율(LIVE는 LIVE 전용 수수료율)을 기록해 월별로 계산합니다. TikTok CAP 정산 리포트를 올리면 TikTok 정산액과 차이를 함께 보여 줍니다. 별도 계약으로 확정한 커미션의 관리 수수료는 월별 정산 명세서로 지급하니 여기서 다시 지급하지 않습니다.'}
       </p>
       {!creator && !data.focus && (
         <section className="partnerSection">
@@ -428,13 +430,14 @@ export function Fees(kit: Kit) {
         details={(f) => (
           <>
             <p>
-              커미션 기준 {money(f.base)} · LIVE 수수료 {money(f.live)} · TikTok 정산 {f.tiktok == null ? '리포트 없음' : money(f.tiktok) + ` (차이 ${money(f.tiktok - f.fee)})`}
+              커미션 기준 {money(f.base)} · LIVE 수수료 {money(f.live)} · TikTok 정산 {f.tiktok == null ? '리포트 없음' : money(f.tiktok) + ` (차이 ${money(f.tiktok - f.due)})`}
               {f.paid != null && ` · 정산 완료 ${money(f.paid)} ${f.method}`}
             </p>
+            {f.statement > 0 && <p>관리 수수료 중 {money(f.statement)}은 별도 계약 커미션 몫이라 월별 정산 명세서에서 처리합니다. 여기서 정산할 금액은 {money(f.due)}입니다.</p>}
             {f.extra > 0 && <p>지급 기록 뒤 주문이 늘어 {money(f.extra)}을 더 정산해야 합니다. 정산 완료 기록을 새 금액으로 다시 남겨 주세요.</p>}
-            {f.extra < 0 && <p>지급 기록 뒤 반품·취소로 관리 수수료가 {money(-f.extra)} 줄었습니다. 과지급분을 확인해 주세요.</p>}
+            {f.extra < 0 && <p>지급 기록이 여기서 정산할 금액보다 {money(-f.extra)} 많습니다. 반품·취소가 생겼거나 별도 계약으로 확정되어 정산 명세서로 지급되는 주문이 있는지 보고 과지급분을 확인해 주세요.</p>}
             {f.dispute && <p>이의 제기 · {f.dispute}</p>}
-            {f.received && <p>수령 확인 {f.received} UTC</p>}
+            {f.received && <p>수령 확인 {koreanTime(f.received)}</p>}
             {u.role === 'agency' && f.paid != null && (
               <div className="rowActions">
                 {!f.received && action('수령 확인', 'feeReceived', { agency: f.agency, creator: f.creator, month: f.month })}
@@ -444,8 +447,8 @@ export function Fees(kit: Kit) {
             {admin && f.dispute && action('이의 처리 완료', 'feeResolve', { agency: f.agency, creator: f.creator, month: f.month })}
             {admin && (
               <div className="rowActions">
-                {action('정산 완료 기록', 'feePaid', { agency: f.agency, creator: f.creator, month: f.month }, [
-                  ['amount', '정산 금액 (원)', 'number', f.extra ? f.fee : (f.paid ?? f.tiktok ?? f.fee)],
+                {(f.due > 0 || f.paid != null || f.tiktok != null) && action('정산 완료 기록', 'feePaid', { agency: f.agency, creator: f.creator, month: f.month }, [
+                  ['amount', '정산 금액 (원)', 'number', f.extra ? Math.max(0, f.due) : (f.paid ?? f.tiktok ?? f.due)],
                   ['method', '방법 (선택, 예: TikTok 직접 지급, 계좌 이체)'],
                 ])}
                 {f.paid != null && action('정산 기록 취소', 'feeUnpaid', { agency: f.agency, creator: f.creator, month: f.month })}
@@ -548,7 +551,7 @@ function CapUpload({ data, refresh, notify }: Kit) {
       )}
       {history.map((m) => (
         <p key={m.id} className="inviteRow">
-          {m.created} UTC · {m.name} · {m.person} · 추가 {m.added} / 갱신 {m.updated} / 건너뜀 {m.skipped}
+          {koreanTime(m.created)} · {m.name} · {m.person} · 추가 {m.added} / 갱신 {m.updated} / 건너뜀 {m.skipped}
         </p>
       ))}
     </section>
@@ -556,7 +559,7 @@ function CapUpload({ data, refresh, notify }: Kit) {
 }
 
 /** A3 일괄 처리: 여러 크리에이터에게 같은 조건으로 계약 요청, 또는 만료 예정 계약 일괄 연장 */
-function BulkLinks({ u, data, refresh, notify, mode, close }: Kit & { mode: 'request' | 'extend'; close: () => void }) {
+function BulkLinks({ u, data, refresh, notify, userOptions, mode, close }: Kit & { mode: 'request' | 'extend'; close: () => void }) {
   const admin = u.role === 'admin'
   const targets: Row[] =
     mode === 'request'
@@ -567,7 +570,9 @@ function BulkLinks({ u, data, refresh, notify, mode, close }: Kit & { mode: 'req
   const [picked, pick] = useState<number[]>([])
   const [form, set] = useState<Row>({ expires: plus(mode === 'request' ? 60 : 365), fee: '', live_fee: '', agency: admin ? data.focus?.id ?? '' : undefined })
   const [results, show] = useState<Row[]>()
+  const [busy, wait] = useState(false)
   const send = async () => {
+    wait(true)
     try {
       const r = await api('action/' + (mode === 'request' ? 'linkBulkRequest' : 'linkBulkExtend'), { ...form, ids: picked })
       show(r.results)
@@ -575,6 +580,8 @@ function BulkLinks({ u, data, refresh, notify, mode, close }: Kit & { mode: 'req
       await refresh()
     } catch (e) {
       notify(String((e as Error).message || e))
+    } finally {
+      wait(false)
     }
   }
   const name = (target: number) => targets.find((t) => t.id === target)?.label || '#' + target
@@ -593,10 +600,10 @@ function BulkLinks({ u, data, refresh, notify, mode, close }: Kit & { mode: 'req
           ))}
         </div>
         {mode === 'request' && admin && !data.focus && (
-          <label>
-            계약 주체 (비우면 TikTok똑해 직속, MCN 번호 입력)
-            <input value={form.agency || ''} onChange={(e) => set({ ...form, agency: e.target.value })} placeholder="예: 2" />
-          </label>
+          <div className="field">
+            <span>계약 주체</span>
+            <Picker label="계약 주체" value={form.agency || ''} onChange={(agency) => set({ ...form, agency })} options={[['', 'TikTok똑해 직속'], ...userOptions('agency')]} />
+          </div>
         )}
         <label>
           {mode === 'request' ? '만료일 (첫 연결 최대 2개월)' : '새 만료일 (오늘부터 최대 1년)'}
@@ -605,7 +612,7 @@ function BulkLinks({ u, data, refresh, notify, mode, close }: Kit & { mode: 'req
         {mode === 'request' && (
           <>
             <label>
-              관리 수수료율 % (1~100)
+              관리 수수료율 % (1~100, 비우면 수수료 관리의 기본값)
               <input type="number" step={0.01} value={form.fee} onChange={(e) => set({ ...form, fee: e.target.value })} />
             </label>
             <label>
@@ -614,7 +621,7 @@ function BulkLinks({ u, data, refresh, notify, mode, close }: Kit & { mode: 'req
             </label>
           </>
         )}
-        <button className="btn primary" disabled={!picked.length} onClick={send}>
+        <button className="btn primary" disabled={!picked.length || busy} onClick={send}>
           {picked.length}건 {mode === 'request' ? '요청' : '연장 요청'}
         </button>
         {results && (

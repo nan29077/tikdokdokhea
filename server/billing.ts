@@ -104,13 +104,13 @@ const kstDay = (s: string) => s.slice(0, 10)
 const todayKst = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)
 const daysUntil = (day: string) => Math.round((new Date(day + 'T00:00:00Z').getTime() - new Date(todayKst() + 'T00:00:00Z').getTime()) / 86400000)
 
-/** 방송이 편성되면 고정비 청구서를 만듭니다(하이라이트·커미션형 제외, 방송당 1건). */
+/** 방송이 편성되면 고정비 청구서를 만듭니다(커미션형 제외, 방송당 1건). 하이라이트와 이미 끝났거나 노쇼로 정리한 방송은 기록을 고쳐도 새로 청구하지 않습니다. */
 export function liveCharge(live: number) {
   const l = one(
     'SELECT l.id,l.status,l.brand_ok,c.id campaign,c.pricing,c.fixed_fee,p.brand FROM lives l JOIN campaigns c ON c.id=l.campaign JOIN products p ON p.id=c.product WHERE l.id=?',
     live,
   )
-  if (!l || l.pricing === '커미션형' || !l.fixed_fee || l.status === '하이라이트') return
+  if (!l || l.pricing === '커미션형' || !l.fixed_fee || !['방송 예정', '방송 중'].includes(l.status)) return
   // 브랜드가 승인하지 않은 일정은 청구하지 않습니다.
   if (l.brand_ok !== 1) return
   // 살아 있는 청구가 이미 있으면 다시 만들지 않습니다. 취소된 청구만 있으면(다시 승인한 일정) 새로 청구합니다.
@@ -440,6 +440,14 @@ export function billingChange(u: Row, action: string, b: Row): Row | undefined {
       check(admin)
       const g = charge()
       valid(g.status === '입금 확인 중', '입금 확인 중인 청구가 아닙니다.')
+      if (g.liveStatus === '노쇼') {
+        // 이미 노쇼로 정리한 방송이면 다시 결제를 기다리지 않고 청구를 끝냅니다.
+        const reason = '크리에이터 노쇼'
+        run("UPDATE charges SET status='취소',method='',depositor='',refund_reason=? WHERE id=?", reason, g.id)
+        cancelCharge(g.id, reason)
+        chargeNotice(g.id, 'charge_refund', '입금 미확인 · 취소(' + reason + ')', u.id)
+        return { ok: true }
+      }
       run("UPDATE charges SET status='결제 대기',method='',depositor='' WHERE id=?", g.id)
       chargeNotice(g.id, 'charge_refund', '입금 미확인 · 결제 대기로 되돌림', u.id)
       return { ok: true }

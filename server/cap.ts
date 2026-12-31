@@ -97,6 +97,8 @@ export function sweepLinks() {
     notifyMany([l.creator, l.agency], 'link_result', { 셀러: name(l.creator)?.name, 소속사: owner?.role === 'admin' ? 'TikTok똑해' : owner?.name, 결과: '계약 기간 만료', 메모: `${l.expires}에 끝났습니다. 계속하려면 새 소속 계약을 요청해 주세요.` })
   }
   run("UPDATE agency_link_changes SET status='만료',responded=? WHERE status='대기' AND requested<?", today(), limit)
+  // 만료·해지된 계약에 남은 수수료 변경·연장 요청은 응답할 수 없으므로 함께 끝냅니다.
+  run("UPDATE agency_link_changes SET status='취소',responded=? WHERE status='대기' AND link IN (SELECT id FROM agency_links WHERE status<>'연결')", today())
 }
 /** 주문 날짜에 유효한 소속 계약 */
 export function linkFor(creator: number, day = today()) {
@@ -227,7 +229,7 @@ function feeData(u: Row) {
   // 소속 계약 건과 소속 등록(계약 없음) 건을 함께 계산합니다. 받는 곳은 items.mgmt_agency입니다.
   const lineScope = admin ? '1' : agency ? 'i.mgmt_agency=?' : 'cp.creator=?'
   const lines = rows(
-    `SELECT substr(datetime(o.created,'+9 hours'),1,7) month,i.mgmt_agency agency,cp.creator,a.name agencyName,a.role agencyRole,c.name creatorName,i.channel,i.mgmt_rate,i.actual,
+    `SELECT substr(datetime(o.created,'+9 hours'),1,7) month,i.mgmt_agency agency,cp.creator,a.name agencyName,a.role agencyRole,c.name creatorName,i.channel,i.mgmt_rate,i.actual,i.payment,
        round(t.price*coalesce(i.rate,t.rate)*i.qty/100) estimate
      FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN campaigns cp ON cp.id=i.campaign JOIN users a ON a.id=i.mgmt_agency JOIN users c ON c.id=cp.creator
      WHERE i.status NOT IN ('취소','반품') AND i.mgmt_rate IS NOT NULL AND ${lineScope}`,
@@ -247,6 +249,7 @@ function feeData(u: Row) {
       base: 0,
       fee: 0,
       live: 0,
+      statement: 0,
       confirmed: true,
     })
     const base = x.actual ?? x.estimate ?? 0
@@ -255,6 +258,8 @@ function feeData(u: Row) {
     g.base += base
     g.fee += amount
     if (x.channel === 'LIVE') g.live += amount
+    // 별도 계약 커미션의 관리 수수료는 월별 정산 명세서로 지급하므로 여기서 다시 지급하지 않게 따로 셉니다.
+    if (x.actual != null && x.payment === '별도 계약') g.statement += amount
     if (x.actual == null) g.confirmed = false
   }
   const capSettlements = rows(
@@ -265,10 +270,12 @@ function feeData(u: Row) {
   const paid = rows(`SELECT p.* FROM agency_payouts p JOIN users c ON c.id=p.creator WHERE ${admin ? '1' : agency ? 'p.agency=?' : 'p.creator=?'}`, ...args)
   const fees = Object.values(groups)
     .map((g): Row => {
+      const due = g.fee - g.statement
       const tiktok = capSettlements.find((s) => s.month === g.month && s.agency === g.agency && s.creator === g.creator)
       const p = paid.find((s) => s.month === g.month && s.agency === g.agency && s.creator === g.creator)
       return {
         ...g,
+        due,
         tiktok: tiktok?.amount ?? null,
         paid: p?.amount ?? null,
         paidAt: p?.created ?? null,
@@ -276,19 +283,19 @@ function feeData(u: Row) {
         received: p?.received ?? null,
         dispute: p?.dispute ?? '',
         // 지급 기록 뒤에 주문·반품이 생겨 금액이 달라지면 수령 확인 여부와 관계없이 차액을 표시합니다.
-        extra: p ? g.fee - p.amount : 0,
+        extra: p ? due - p.amount : 0,
         status: p
           ? p.dispute
             ? '이의 제기'
-            : g.fee > p.amount
+            : due > p.amount
               ? '추가 정산 필요'
-              : g.fee < p.amount
+              : due < p.amount
                 ? '과지급 확인'
                 : p.received
                   ? '수령 확인'
                   : '정산 완료'
           : g.confirmed
-            ? '정산 대기'
+            ? due || !g.statement ? '정산 대기' : '명세서 지급'
             : '확정 전',
       }
     })
@@ -710,12 +717,18 @@ export function importCap(u: Row, table: string[][], name: string, apply: boolea
   const col = Object.fromEntries(Object.entries(capHeaders).map(([k, names]) => [k, head.findIndex((h) => names.includes(h))])) as Record<string, number>
   valid(col.order >= 0 && col.creator >= 0 && col.amount >= 0, '주문번호, 크리에이터 아이디, 관리 수수료(정산 금액) 열이 필요합니다. 양식을 내려받아 확인해 주세요.')
   const results: Row[] = []
+  // 한 주문에 옵션이 여러 개면 TikTok 자료에 줄이 나뉘므로 같은 주문·크리에이터의 금액을 더해 한 건으로 기록합니다.
+  const groups = new Map<string, Row>()
   const work = () => {
     for (let i = 1; i < table.length; i++) {
       const r = table[i]
       const get = (k: string) => (col[k] >= 0 ? String(r[col[k]] ?? '').trim() : '')
       const order = get('order')
-      const push = (result: string, note = '') => results.push({ line: i + 1, order, result, note })
+      const push = (result: string, note = '') => {
+        const row: Row = { line: i + 1, order, result, note }
+        results.push(row)
+        return row
+      }
       if (!order) {
         push('건너뜀', '주문번호 없음')
         continue
@@ -727,8 +740,17 @@ export function importCap(u: Row, table: string[][], name: string, apply: boolea
         continue
       }
       const raw = get('date').replace(/[./]/g, '-')
-      const month = /^\d{4}-\d{1,2}/.test(raw) ? raw.slice(0, 4) + '-' + raw.slice(5).split('-')[0].padStart(2, '0') : today().slice(0, 7)
-      const l = linkFor(acc.uid, month + '-28') || one("SELECT * FROM agency_links WHERE creator=? AND responded IS NOT NULL AND status IN ('연결','만료','해지') ORDER BY id DESC LIMIT 1", acc.uid)
+      const parts = raw.match(/^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?/)
+      // 등록된 주문이면 그 주문의 달과 주문 때 기록한 소속사를 그대로 씁니다(월중에 계약이 바뀌거나 정산일이 다음 달이어도 우리 계산과 같은 줄에 놓입니다).
+      const known = one(
+        `SELECT substr(datetime(o.created,'+9 hours'),1,7) month,i.mgmt_agency agency FROM orders o JOIN items i ON i.oid=o.id JOIN campaigns c ON c.id=i.campaign
+         WHERE o.external=? AND c.creator=? ORDER BY i.mgmt_agency IS NULL,i.id LIMIT 1`,
+        order,
+        acc.uid,
+      )
+      const month = known?.month || (parts ? parts[1] + '-' + parts[2].padStart(2, '0') : today().slice(0, 7))
+      const day = parts?.[3] && parts[1] + '-' + parts[2].padStart(2, '0') === month ? month + '-' + parts[3].padStart(2, '0') : month + '-28'
+      const l = (known?.agency ? { agency: known.agency } : undefined) || linkFor(acc.uid, day) || one("SELECT * FROM agency_links WHERE creator=? AND responded IS NOT NULL AND status IN ('연결','만료','해지') ORDER BY id DESC LIMIT 1", acc.uid)
       if (!l) {
         push('건너뜀', '소속 계약이 없는 크리에이터 ' + get('creator'))
         continue
@@ -748,11 +770,23 @@ export function importCap(u: Row, table: string[][], name: string, apply: boolea
         push('건너뜀', '다른 소속사가 이미 기록한 주문입니다. TikTok똑해 상담팀에 문의해 주세요.')
         continue
       }
+      const base = money(get('base'))
+      const key = acc.uid + ':' + order
+      const same = groups.get(key)
+      if (same) {
+        same.amount += amount
+        same.base = same.base == null && base == null ? null : (same.base || 0) + (base || 0)
+        same.lines++
+        push('합산', `${same.row.line}번 줄과 같은 주문 · ${amount.toLocaleString('ko-KR')}원 더함`)
+      } else groups.set(key, { agency: l.agency, creator: acc.uid, order, month, base, amount, before, lines: 1, row: push('추가') })
+    }
+    for (const g of groups.values()) {
       run(
         'INSERT INTO cap_settlements(agency,creator,order_ext,month,base,amount) VALUES(?,?,?,?,?,?) ON CONFLICT(creator,order_ext) DO UPDATE SET agency=excluded.agency,month=excluded.month,base=excluded.base,amount=excluded.amount',
-        l.agency, acc.uid, order, month, money(get('base')), amount,
+        g.agency, g.creator, g.order, g.month, g.base, g.amount,
       )
-      push(before ? (before.amount === amount ? '변경 없음' : '갱신') : '추가', month + ' · ' + amount.toLocaleString('ko-KR') + '원')
+      if (g.before) g.row.result = g.before.amount === g.amount ? '변경 없음' : '갱신'
+      g.row.note = g.month + ' · ' + g.amount.toLocaleString('ko-KR') + '원' + (g.lines > 1 ? ` (${g.lines}줄 합계)` : '')
     }
     const count = (k: string) => results.filter((r) => r.result === k).length
     if (apply)

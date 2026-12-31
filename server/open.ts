@@ -7,7 +7,7 @@
 import { z } from 'zod'
 import { column, db, one, rows, run, transaction } from './db.ts'
 import { check } from './commerce.ts'
-import { campaignStatus, formats, sampleRules } from './partner.ts'
+import { affiliateOk, campaignStatus, formats, sampleRules } from './partner.ts'
 import { notify, notifyMany } from './notify.ts'
 import type { Row } from '../web/src/catalog.ts'
 
@@ -19,6 +19,8 @@ transaction(() => {
 CREATE TABLE IF NOT EXISTS open_applications(id INTEGER PRIMARY KEY,product INTEGER NOT NULL REFERENCES products ON DELETE CASCADE,creator INTEGER NOT NULL REFERENCES users,by INTEGER REFERENCES users,note TEXT DEFAULT '',status TEXT DEFAULT '대기',reply TEXT DEFAULT '',campaign INTEGER REFERENCES campaigns ON DELETE SET NULL,created TEXT DEFAULT CURRENT_TIMESTAMP,decided TEXT);
 CREATE UNIQUE INDEX IF NOT EXISTS open_pending ON open_applications(product,creator) WHERE status='대기';
 CREATE TABLE IF NOT EXISTS ad_codes(id INTEGER PRIMARY KEY,campaign INTEGER NOT NULL REFERENCES campaigns ON DELETE CASCADE,by INTEGER REFERENCES users,days INTEGER DEFAULT 30,note TEXT DEFAULT '',post TEXT DEFAULT '',code TEXT DEFAULT '',expires TEXT,status TEXT DEFAULT '요청',reply TEXT DEFAULT '',created TEXT DEFAULT CURRENT_TIMESTAMP,submitted TEXT,decided TEXT);`)
+  // 신청할 때 본 조건. 승인 전에 조건이 바뀌었는지 비교합니다.
+  column('open_applications', 'terms', "TEXT DEFAULT ''")
 })
 
 function valid(test: unknown, msg = '입력값을 확인해 주세요.'): asserts test {
@@ -47,14 +49,20 @@ export function offerOpen(o: Row | undefined) {
 }
 const agencyOf = (creator: number) => one('SELECT agency FROM users WHERE id=?', creator)?.agency as number | undefined
 
-function makeCampaign(o: Row, creator: number) {
+/** 셀러가 신청할 때 동의한 조건(수수료율·기간·형식·샘플·정산 방식) */
+const offerTerms = (o: Row) => {
+  const p = one('SELECT pricing,fixed_fee FROM products WHERE id=?', o.product)
+  return JSON.stringify([o.rate, o.ends || '', o.format, o.sample_rule, p?.pricing || '커미션형', p?.fixed_fee || 0])
+}
+function makeCampaign(o: Row, creator: number, accepted = true) {
   const before = one('SELECT closed FROM campaigns WHERE product=? AND creator=?', o.product, creator)
   valid(!before, before?.closed ? '이 상품으로 이미 제휴했다가 종료된 크리에이터입니다. 다시 진행하려면 최고 관리자에게 문의해 주세요.' : '이미 이 상품으로 제휴 중인 크리에이터입니다.')
   return run(
     `INSERT INTO campaigns(product,creator,accepted,rate,starts,ends,format,sample_rule,pricing,fixed_fee,origin)
-     SELECT ?,?,1,?,?,?,?,?,pricing,fixed_fee,'오픈 제휴' FROM products WHERE id=?`,
+     SELECT ?,?,?,?,?,?,?,?,pricing,fixed_fee,'오픈 제휴' FROM products WHERE id=?`,
     o.product,
     creator,
+    accepted ? 1 : 0,
     o.rate,
     o.starts || today(),
     o.ends || null,
@@ -231,7 +239,7 @@ export function openChange(u: Row, action: string, b: Row): Row | undefined {
         return { ok: true, approved: true, campaign: cid }
       }
       const reason = o.approval === '자동 승인' ? `팔로워 기준(${Number(o.min_followers).toLocaleString('ko-KR')}명) 확인 필요${unchecked ? ' · 직접 입력한 팔로워 수(관리자 확인 전)' : ''}` : ''
-      run("INSERT INTO open_applications(product,creator,by,note,reply) VALUES(?,?,?,?,?)", product, who, u.id, note, reason)
+      run("INSERT INTO open_applications(product,creator,by,note,reply,terms) VALUES(?,?,?,?,?,?)", product, who, u.id, note, reason, offerTerms(o))
       notify(o.brand, 'open_apply', { 셀러: person.name, 상품: o.name })
       return { ok: true, approved: false }
     }
@@ -250,16 +258,19 @@ export function openChange(u: Row, action: string, b: Row): Row | undefined {
       const ok = !!b.approve
       const reply = maybe.parse(b.reply)
       let cid: number | null = null
+      let changed = false
       if (ok) {
         const o = one('SELECT * FROM open_offers WHERE product=?', a.product)
         valid(o && offerOpen(o), '모집 기간과 상품 승인 상태, 재고를 확인해 주세요.')
         valid(one("SELECT 1 FROM users WHERE id=? AND role='creator' AND left_at IS NULL", a.creator), '현재 활동하는 크리에이터가 아닙니다.')
-        valid(one('SELECT affiliate FROM tiktok_accounts WHERE uid=?', a.creator)?.affiliate !== '자격 없음', 'TikTok Shop 제휴 자격이 없다고 확인된 크리에이터입니다. 자격을 확인한 뒤 승인해 주세요.')
-        cid = makeCampaign(o, a.creator)
+        affiliateOk(a.creator)
+        // 신청한 뒤 조건이 바뀌었으면 셀러가 새 조건을 보고 직접 수락해야 제휴가 시작됩니다.
+        changed = !!a.terms && a.terms !== offerTerms(o)
+        cid = makeCampaign(o, a.creator, !changed)
       }
       run('UPDATE open_applications SET status=?,reply=?,campaign=?,decided=CURRENT_TIMESTAMP WHERE id=?', ok ? '승인' : '거절', reply, cid, a.id)
-      notifyMany([a.creator, agencyOf(a.creator), a.by], 'open_result', { 상품: a.name, 결과: ok ? '승인' : '거절', 메모: reply })
-      return { ok: true }
+      notifyMany([a.creator, agencyOf(a.creator), a.by], 'open_result', { 상품: a.name, 결과: ok ? '승인' : '거절', 메모: [reply, changed && '신청한 뒤 조건이 바뀌었습니다. 제휴 제안·브리프 메뉴에서 새 조건을 확인하고 수락해야 제휴가 시작됩니다.'].filter(Boolean).join(' ') })
+      return { ok: true, changed }
     }
     // ---- 광고 코드 ----
     case 'adRequest': {

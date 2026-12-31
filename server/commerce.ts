@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { column, config, demo, newCode, one, rows, run } from './db.ts'
 import { statuses, themes, type Row } from '../web/src/catalog.ts'
 import { accountChange, handovers } from './account.ts'
-import { campaignStatus, partnerChange, partnerData, sampleSteps } from './partner.ts'
+import { affiliateOk, campaignStatus, partnerChange, partnerData, sampleSteps } from './partner.ts'
 import { capChange, capData, stampItem } from './cap.ts'
 import { growthChange, growthData, publicRanking } from './growth.ts'
 import { matchData, matchChange } from './matches.ts'
@@ -620,6 +620,7 @@ export function change(u: Row, action: string, b: Row) {
           : `이 크리에이터와는 ${exists?.declined ? '거절된' : '끝난'} 제휴가 있습니다. 지정 제휴의 제휴 조건 변경에서 '제휴 종료'를 해제하고 기간을 고치면 다시 시작됩니다.`,
       )
       valid(!exists, '이미 같은 상품으로 제휴 중인 크리에이터입니다.')
+      affiliateOk(Number(b.creator))
       const cid = run(
         'INSERT INTO campaigns(product,creator,pricing,fixed_fee) SELECT ?,?,pricing,fixed_fee FROM products WHERE id=?',
         key(),
@@ -636,6 +637,7 @@ export function change(u: Row, action: string, b: Row) {
       const c = campaign()
       check(c.creator === u.id)
       valid(campaignStatus(c) !== '종료', '종료된 제휴는 수락할 수 없습니다.')
+      if (!c.accepted) affiliateOk(c.creator)
       run('UPDATE campaigns SET accepted=1 WHERE id=?', b.campaign)
       if (!c.accepted) campaignNotice(c.id, ['brand'], 'offer_accepted', {})
       break
@@ -736,7 +738,8 @@ export function change(u: Row, action: string, b: Row) {
             .regex(/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d)?$/)
             // 2027-13-45처럼 없는 날짜는 환불 규칙 계산을 망가뜨리므로 막습니다.
             .refine((s) => z.iso.date().safeParse(s.slice(0, 10)).success && z.iso.time().safeParse(s.slice(11)).success, '방송 날짜와 시각을 확인해 주세요.'),
-          status: z.enum(statuses),
+          // 노쇼는 편성 정리에서만 붙입니다. 이미 노쇼인 기록의 제목 등을 고칠 때는 그대로 둘 수 있습니다.
+          status: z.enum(b.id && one("SELECT 1 FROM lives WHERE id=? AND status='노쇼'", key()) ? [...statuses, '노쇼'] : statuses),
           image,
           link: tik,
           post: z
@@ -762,6 +765,10 @@ export function change(u: Row, action: string, b: Row) {
         if (!admin && (!b.id || one('SELECT at FROM lives WHERE id=?', key())?.at !== l.at))
           valid(!livePast(l.at), '이미 지난 시각으로는 편성할 수 없습니다. 방송 일정을 확인해 주세요.')
       }
+      valid(
+        !l.post || !one("SELECT 1 FROM lives WHERE post=? AND id<>?", l.post, b.id ? key() : 0),
+        '이미 다른 방송·숏폼에 연결된 게시물입니다.',
+      )
       const stream = z
         .string()
         .trim()
@@ -811,6 +818,14 @@ export function change(u: Row, action: string, b: Row) {
         // 끝났거나 노쇼로 정리된 기록을 크리에이터가 다시 예정으로 되살리지 못하게 합니다.
         valid(admin || partnerEditable.includes(original.status), '이미 진행했거나 정리된 방송은 고칠 수 없습니다. 새 편성을 등록해 주세요.')
         broadcastCampaign(original.campaign)
+        // 편성 정리와 같은 기준: 승인·청구되지 않은 고정비 방송은 수정 화면에서도 종료로 바꿀 수 없습니다.
+        if (fixed && l.status === '종료' && ['방송 예정', '방송 중'].includes(original.status)) {
+          valid(original.status === '방송 중' || livePast(l.at), '방송 일정이 지난 뒤에 종료로 바꿀 수 있습니다.')
+          valid(
+            original.brand_ok === 1 && one(`SELECT 1 FROM charges WHERE live=? AND ${ACTIVE}`, liveId),
+            '승인·청구되지 않은 고정비 방송은 종료로 처리할 수 없습니다. 노쇼로 처리하거나 삭제해 주세요.',
+          )
+        }
         if (admin && original.campaign !== c.id) {
           // 관리자가 다른 제휴로 옮기면 새 제휴의 브랜드 승인을 다시 받습니다.
           run('UPDATE lives SET brand_ok=0 WHERE id=?', liveId)

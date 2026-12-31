@@ -3,6 +3,7 @@ import { Copy } from 'lucide-react'
 import { money } from './shared'
 import { Badge, type Kit } from './partner'
 import type { Row } from './catalog'
+import { databaseDay } from './adminStats'
 
 type Options = (string | [string | number, string])[]
 type Field = [string, string, (string | Options)?, any?]
@@ -68,7 +69,7 @@ export function OpenDeals({ u, data, action, List }: Kit) {
               <Badge s={a.status} />
               <span>
                 {a.handle ? '@' + a.handle + ' · ' : ''}
-                {a.followers != null ? '팔로워 ' + num(a.followers) + (a.followers_checked === 0 ? ' (직접 입력)' : '') : '팔로워 미입력'} · {a.created?.slice(0, 10)}
+                {a.followers != null ? '팔로워 ' + num(a.followers) + (a.followers_checked === 0 ? ' (직접 입력)' : '') : '팔로워 미입력'} · {a.created && databaseDay(a.created)}
               </span>
             </>
           )}
@@ -146,7 +147,7 @@ export function OpenDeals({ u, data, action, List }: Kit) {
                 <strong>{a.name}</strong>
                 <span>{a.person}</span>
                 <Badge s={a.status} />
-                <span>{a.created?.slice(0, 10)}</span>
+                <span>{a.created && databaseDay(a.created)}</span>
               </>
             )}
             details={(a) => (
@@ -227,7 +228,7 @@ export function AdCodes({ u, data, action, List, notify }: Kit) {
           <>
             <p>
               {a.requester ? `요청 ${a.requester} · ` : ''}
-              {a.created?.slice(0, 10)}
+              {a.created && databaseDay(a.created)}
               {a.note ? ' · ' + a.note : ''}
               {a.reply ? ' · 답변: ' + a.reply : ''}
             </p>

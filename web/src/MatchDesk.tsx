@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { Row } from './catalog'
+import { databaseDay } from './adminStats'
 import { api, errorText } from './shared'
 import { Badge, type Kit } from './partner'
 import { Recommend } from './growth'
@@ -98,7 +99,7 @@ export function MatchDesk(kit: Kit) {
             <Badge s={x.status} />
             <span>
               {admin ? x.requester + ' · ' : ''}
-              {x.created.slice(0, 10)}
+              {databaseDay(x.created)}
             </span>
           </>
         )}

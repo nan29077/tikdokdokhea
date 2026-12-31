@@ -3,6 +3,11 @@ import type { Row } from './catalog.ts'
 // orders.created는 SQLite의 UTC 시각이다. 오늘을 포함한 한국 날짜로 범위를 자른다.
 export const koreanDay = (ms: number) => new Date(ms + 9 * 3600000).toISOString().slice(0, 10)
 export const databaseDay = (utc: string) => koreanDay(Date.parse(utc.replace(' ', 'T') + 'Z'))
+// SQLite가 UTC로 저장한 시각을 화면에는 한국 시간으로 보여 준다. 날짜만 있거나 형식이 다른 값은 그대로 둔다.
+export const koreanTime = (utc?: string | null) =>
+  /^\d{4}-\d\d-\d\d \d\d:\d\d/.test(utc || '')
+    ? new Date(Date.parse(utc!.replace(' ', 'T') + 'Z') + 9 * 3600000).toISOString().slice(0, 16).replace('T', ' ')
+    : utc || ''
 export const orderDay = (item: Row) => databaseDay(item.created)
 
 export function chargeSummary(charges: Row[]) {

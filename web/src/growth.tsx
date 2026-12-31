@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Copy, CreditCard, MessageSquareText, Sparkles, Trophy } from 'lucide-react'
 import { api, avatar, Modal, money } from './shared'
 import { confirmBox } from './ui'
-import { chargeSummary } from './adminStats'
+import { chargeSummary, koreanTime } from './adminStats'
 import { Badge, type Kit } from './partner'
 import type { PublicData, Row } from './catalog'
 
@@ -318,7 +318,7 @@ export function Billing({ u, data, action, List, notify, refresh }: Kit) {
         details={(g) => (
           <>
             <p>
-              {g.pricing} · {g.liveTitle || g.memo || '고정비'} · 고정비 {money(g.amount)} + 부가세 {money(g.vat)} · 결제 {g.method || '전'} {g.paid_at && '· ' + g.paid_at + ' UTC'}
+              {g.pricing} · {g.liveTitle || g.memo || '고정비'} · 고정비 {money(g.amount)} + 부가세 {money(g.vat)} · 결제 {g.method || '전'} {g.paid_at && '· ' + koreanTime(g.paid_at)}
               {g.depositor && ' · 입금자 ' + g.depositor}
               {g.refund > 0 && ` · 환불 ${money(g.refund)} (${g.refund_reason})`}
               {!brand && ` · 중개 수수료 ${g.platformRate}%`}
