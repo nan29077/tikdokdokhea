@@ -11,7 +11,7 @@ import { column, db, one, rows, run, transaction } from './db.ts'
 import { check } from './commerce.ts'
 import { normalizeHandle } from './tiktok.ts'
 import { fee as feeOf } from './fees.ts'
-import { notify, notifyAdmins, notifyMany } from './notify.ts'
+import { notify, notifyAdmins, notifyMany, todo } from './notify.ts'
 import type { Row } from '../web/src/catalog.ts'
 
 export const CAP = {
@@ -499,7 +499,7 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
         f.starts, f.expires, f.fee, (f.live_fee ?? null), f.status, f.tiktok, f.memo, f.status, today(), ending ? 1 : 0, today(), ending ? 1 : 0, ending ? 1 : 0, l.id,
       )
       if (f.status === '연결' && l.status !== '연결') connected(l)
-      if (l.status === '연결' && ['만료', '해지'].includes(f.status)) linkClosed(l)
+      if (l.status === '연결' && ending) linkClosed(l)
       log('linkEdit', l.id)
       return { ok: true }
     }
@@ -600,7 +600,11 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
       } else {
         check(admin || (agency && p.agency === u.id))
         if (action === 'feeReceived') run("UPDATE agency_payouts SET received=CURRENT_TIMESTAMP,dispute='' WHERE id=?", p.id)
-        else run('UPDATE agency_payouts SET dispute=?,received=NULL WHERE id=?', z.string().trim().min(1, '이의 내용을 적어 주세요.').max(300).parse(b.dispute), p.id)
+        else {
+          const text = z.string().trim().min(1, '이의 내용을 적어 주세요.').max(300).parse(b.dispute)
+          run('UPDATE agency_payouts SET dispute=?,received=NULL WHERE id=?', text, p.id)
+          if (!admin && text !== p.dispute) todo('fees', '관리 수수료 이의 확인', `${u.name}님이 ${p.month} ${name(p.creator)?.name || ''} 정산에 이의를 제기했습니다: ${text}`)
+        }
       }
       return { ok: true }
     }

@@ -54,6 +54,9 @@ CREATE TABLE IF NOT EXISTS imports(id INTEGER PRIMARY KEY,uid INTEGER REFERENCES
   column('tap_campaigns', 'external', "TEXT DEFAULT ''")
   column('tap_campaigns', 'synced', 'TEXT')
   column('tap_products', 'external', "TEXT DEFAULT ''")
+  // 승인된 상품의 조건 변경 요청(심사 뒤 rate·samples에 반영). 비어 있으면 요청 없음.
+  column('tap_products', 'next_rate', 'REAL')
+  column('tap_products', 'next_samples', 'INTEGER')
   column('shops', 'synced', 'TEXT')
   // 주문일을 CSV에서 받은 주문인지(아니면 업로드한 날로 기록된 주문: 나중에 주문일이 있는 파일로 보정)
   column('orders', 'dated', 'INTEGER DEFAULT 0')
@@ -123,7 +126,7 @@ function linkTap(campaign: number) {
            closed=0,accepted=0,confirmed=0,declined=0,sample='준비',lesson='교육 전',sample_note='',content_review='',review_note='',review_checks='',content='',tracking='',origin='',live_limit=NULL WHERE id=?`,
           campaign, tapRate(p.rate, t.share), t.starts || null, t.ends || null, p.samples ? '무료 샘플' : '샘플 없음', p.product, p.product, old.id,
         )
-        repriceLives(old.id)
+        repriceLives(old.id, undefined, !!(old.pricing && old.pricing !== '커미션형' && old.fixed_fee))
         continue
       }
       run(
@@ -191,7 +194,11 @@ export function partnerData(u: Row) {
       `SELECT tp.*,p.name,p.brand,b.name brandName,t.share FROM tap_products tp JOIN products p ON p.id=tp.product JOIN users b ON b.id=p.brand JOIN tap_campaigns t ON t.id=tp.campaign
        WHERE ${admin ? '1' : brand ? 'p.brand=?' : "tp.status='승인' AND t.status<>'종료'"}`,
       ...(brand ? [u.id] : []),
-    ),
+    ).map((x): Row => {
+      // 심사 중인 조건 변경은 관리자와 그 브랜드만 봅니다.
+      if (!admin && !brand) for (const k of ['next_rate', 'next_samples']) delete x[k]
+      return x
+    }),
     // 브랜드는 파트너 캠페인에서 상품별 성과만 보고 크리에이터 명단은 보지 않습니다(TikTok 파트너 캠페인과 같은 기준).
     tapCreators:
       admin || agency || creator
@@ -231,6 +238,10 @@ export function partnerData(u: Row) {
       : [],
   }
 }
+
+/** TikTok Shop 제휴 자격이 없다고 확인된 크리에이터는 신청·참여 요청·동의·승인 모두 막습니다. */
+const affiliateOk = (creator: number) =>
+  valid(one('SELECT affiliate FROM tiktok_accounts WHERE uid=?', creator)?.affiliate !== '자격 없음', 'TikTok Shop 제휴 자격이 없다고 확인된 크리에이터입니다. 틱톡 인증·제휴 자격에서 자격을 확인한 뒤 진행해 주세요.')
 
 /** 대시보드 POST /api/action/:action 중 TSP·TAP 작업. 처리하지 않으면 undefined. */
 export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
@@ -328,7 +339,7 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
         run('UPDATE campaigns SET pricing=?,fixed_fee=? WHERE id=?', price.pricing, price.fixed_fee, c.id)
       }
       if (!b.closed) run('UPDATE campaigns SET declined=0 WHERE id=?', c.id)
-      repriceLives(c.id, u.id)
+      repriceLives(c.id, u.id, !!(c.pricing && c.pricing !== '커미션형' && c.fixed_fee))
       // 이미 수락한 제휴의 조건이 바뀌거나 종료·재개되면 크리에이터(소속사 포함)와 브랜드에게 알립니다.
       const now = one('SELECT * FROM campaigns WHERE id=?', c.id)!
       const changed = (k: string) => (c[k] ?? '') !== (now[k] ?? '')
@@ -417,13 +428,23 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
         id.parse(b.product),
       )
       valid(p && (admin || p.brand === u.id), '승인되고 옵션이 등록된 내 상품만 등록할 수 있습니다.')
+      const [nextRate, nextSamples] = [rate.parse(b.rate), z.coerce.number().int().min(0).max(100000).parse(b.samples || 0)]
+      const registered = one('SELECT * FROM tap_products WHERE campaign=? AND product=?', campaign.id, p.id)
+      if (!admin && registered?.status === '승인') {
+        // 이미 승인된 상품의 조건 변경은 심사 뒤에 적용합니다. 심사하는 동안 연결된 제휴·방송·청구는 지금 조건으로 유지합니다.
+        const same = registered.rate === nextRate && registered.samples === nextSamples
+        valid(!same || registered.next_rate != null, '이미 같은 조건으로 승인된 상품입니다.')
+        run('UPDATE tap_products SET next_rate=?,next_samples=? WHERE id=?', same ? null : nextRate, same ? null : nextSamples, registered.id)
+        if (!same) todo('tap', 'TAP 상품 조건 변경 심사', `${u.name} 브랜드가 ${campaign.name} 캠페인의 ${p.name} 조건을 총수수료 ${registered.rate}% → ${nextRate}%, 샘플 ${registered.samples}개 → ${nextSamples}개로 바꿔 달라고 요청했습니다.`)
+        return { ok: true, pending: !same }
+      }
       run(
         `INSERT INTO tap_products(campaign,product,rate,samples,status,external) VALUES(?,?,?,?,?,?)
-         ON CONFLICT(campaign,product) DO UPDATE SET rate=excluded.rate,samples=excluded.samples,status=excluded.status,external=CASE WHEN ?7 THEN excluded.external ELSE tap_products.external END`,
+         ON CONFLICT(campaign,product) DO UPDATE SET rate=excluded.rate,samples=excluded.samples,status=excluded.status,next_rate=NULL,next_samples=NULL,external=CASE WHEN ?7 THEN excluded.external ELSE tap_products.external END`,
         campaign.id,
         p.id,
-        rate.parse(b.rate),
-        z.coerce.number().int().min(0).max(100000).parse(b.samples || 0),
+        nextRate,
+        nextSamples,
         admin ? '승인' : '심사',
         // TikTok 캠페인 상품 ID는 관리자만 기록합니다(2단계 연동 대응).
         admin ? z.string().trim().max(64).regex(/^[\w-]*$/, 'TikTok 상품 ID는 영문·숫자만 입력해 주세요.').default('').parse(b.external ?? '') : '',
@@ -433,12 +454,26 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
       syncTap(campaign.id)
       return { ok: true }
     }
+    case 'tapChangeReview': {
+      // 관리자: 승인된 상품의 조건 변경 심사. 반려해도 지금 조건과 제휴는 그대로입니다.
+      needAdmin()
+      const tp = one('SELECT tp.*,p.brand,p.name,t.name campaignName FROM tap_products tp JOIN products p ON p.id=tp.product JOIN tap_campaigns t ON t.id=tp.campaign WHERE tp.id=?', key())
+      valid(tp && tp.next_rate != null, '심사할 조건 변경이 없습니다.')
+      const approve = b.approve !== false
+      if (approve) {
+        valid(!tapOver(one('SELECT * FROM tap_campaigns WHERE id=?', tp.campaign)!), '종료된 캠페인입니다. 캠페인 기간을 늘린 뒤 승인해 주세요.')
+        run('UPDATE tap_products SET rate=next_rate,samples=next_samples,next_rate=NULL,next_samples=NULL WHERE id=?', tp.id)
+        syncTap(tp.campaign)
+      } else run('UPDATE tap_products SET next_rate=NULL,next_samples=NULL WHERE id=?', tp.id)
+      notify(tp.brand, 'tap_product', { 상품: tp.name, 캠페인: tp.campaignName, 결과: approve ? '조건 변경 승인' : '조건 변경 반려(기존 조건 유지)' })
+      return { ok: true }
+    }
     case 'tapReview': {
       needAdmin()
       const tp = one('SELECT * FROM tap_products WHERE id=?', key())
       check(tp)
       valid(b.status !== '승인' || !tapOver(one('SELECT * FROM tap_campaigns WHERE id=?', tp.campaign)!), '종료된 캠페인입니다. 캠페인 기간을 늘린 뒤 승인해 주세요.')
-      run('UPDATE tap_products SET status=? WHERE id=?', z.enum(['심사', '승인', '반려']).parse(b.status), tp.id)
+      run('UPDATE tap_products SET status=?1,next_rate=CASE WHEN ?1=\'승인\' THEN next_rate END,next_samples=CASE WHEN ?1=\'승인\' THEN next_samples END WHERE id=?2', z.enum(['심사', '승인', '반려']).parse(b.status), tp.id)
       if (b.status !== tp.status && b.status !== '심사') {
         const p = one('SELECT brand,name FROM products WHERE id=?', tp.product)
         notify(p?.brand, 'tap_product', { 상품: p?.name, 캠페인: one('SELECT name FROM tap_campaigns WHERE id=?', tp.campaign)?.name, 결과: b.status })
@@ -476,6 +511,7 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
       if (b.approve === false) run('DELETE FROM tap_creators WHERE campaign=? AND creator=?', tc.campaign, tc.creator)
       else {
         valid(!tapOver({ ...tc, status: tc.campaignStatus }), '종료된 캠페인입니다.')
+        affiliateOk(tc.creator)
         run("UPDATE tap_creators SET status='참여' WHERE campaign=? AND creator=?", tc.campaign, tc.creator)
         syncTap(tc.campaign)
       }
@@ -490,6 +526,7 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
       if (b.accept === false) run('DELETE FROM tap_creators WHERE campaign=? AND creator=?', tc.campaign, u.id)
       else {
         valid(!tapOver({ ...tc, status: tc.campaignStatus }), '종료된 캠페인입니다.')
+        affiliateOk(u.id)
         run("UPDATE tap_creators SET status='참여' WHERE campaign=? AND creator=?", tc.campaign, u.id)
         syncTap(tc.campaign)
       }
@@ -518,11 +555,13 @@ export function partnerChange(u: Row, action: string, b: Row): Row | undefined {
         run('UPDATE campaigns SET closed=1 WHERE tap=? AND creator=?', campaign.id, creator)
       } else {
         valid(!tapOver(campaign), '종료된 캠페인입니다.')
+        affiliateOk(creator)
         const before = one('SELECT status FROM tap_creators WHERE campaign=? AND creator=?', campaign.id, creator)
         if (before?.status === '신청' && admin) {
           // 크리에이터가 이미 신청한 경우 관리자가 넣으면 바로 참여로 확정합니다.
           run("UPDATE tap_creators SET status='참여' WHERE campaign=? AND creator=?", campaign.id, creator)
           syncTap(campaign.id)
+          notify(creator, 'tap_result', { 캠페인: campaign.name, 결과: '승인', 메모: '제휴 메뉴에서 연결된 상품을 확인하고 수락해 주세요.' })
         } else if (!before) {
           // 관리자·MCN이 넣으면 크리에이터 동의 후 참여가 확정됩니다.
           run("INSERT INTO tap_creators(campaign,creator,status,by) VALUES(?,?,'동의 대기',?)", campaign.id, creator, u.id)

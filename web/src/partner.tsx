@@ -201,7 +201,7 @@ export function Tap({ u, data, action, List, userOptions }: Kit) {
             <Badge s={over(t) ? '종료' : t.status} />
             <span>
               상품 {t.products} · 크리에이터 {t.creators}
-              {admin && tapProducts.some((p) => p.campaign === t.id && p.status === '심사') && <mark>심사 대기</mark>}
+              {admin && tapProducts.some((p) => p.campaign === t.id && (p.status === '심사' || p.next_rate != null)) && <mark>심사 대기</mark>}
             </span>
             <span>
               {period(t)} · 크리에이터 몫 {t.share}%
@@ -211,6 +211,8 @@ export function Tap({ u, data, action, List, userOptions }: Kit) {
         details={(t) => {
           const products = tapProducts.filter((p) => p.campaign === t.id)
           const people = tapCreators.filter((c) => c.campaign === t.id)
+          // 이미 낸 상품은 '조건 변경'에서 지금 값을 보고 고칩니다. 반려된 상품은 다시 등록할 수 있습니다.
+          const addable = myProducts.filter(([id]) => !products.some((p) => p.product === id && p.status !== '반려')) as Options
           return (
             <>
               {t.memo && <p>{t.memo}</p>}
@@ -221,20 +223,33 @@ export function Tap({ u, data, action, List, userOptions }: Kit) {
                   {admin && p.external ? ' · TikTok ID ' + p.external : ''}{' '}
                   <Badge s={p.status} />{' '}
                   {admin &&
-                    action('심사', 'tapReview', { id: p.id, status: p.status }, [['status', '심사 결과', ['심사', '승인', '반려'], p.status]])}
+                    action('심사', 'tapReview', { id: p.id, status: p.status }, [['status', '심사 결과 (승인을 풀면 연결된 제휴가 끝나고 예정 방송·청구가 정리됩니다)', ['심사', '승인', '반려'], p.status]])}
+                  {(admin || (brand && p.brand === u.id)) && !over(t) && p.status !== '반려' &&
+                    action('조건 변경', 'tapProduct', { campaign: t.id, product: p.product }, [
+                      ['rate', brand && p.status === '승인' ? '총수수료율 (1~80%, 관리자 심사 후 적용)' : '총수수료율 (1~80%)', 'number', p.next_rate ?? p.rate],
+                      ['samples', '제공 샘플 수량', 'number', p.next_samples ?? p.samples],
+                      ...(admin ? ([['external', 'TikTok 캠페인 상품 ID (선택, Partner Center)', 'text', p.external ?? '']] as Field[]) : []),
+                    ])}
+                  {p.next_rate != null && (
+                    <p className="hint">
+                      조건 변경 심사 중 · 총수수료 {p.rate}% → {p.next_rate}% · 샘플 {p.samples}개 → {p.next_samples}개. 승인 전까지 지금 조건으로 판매합니다.{' '}
+                      {admin && action('변경 승인', 'tapChangeReview', { id: p.id, approve: true })}{' '}
+                      {admin && action('변경 반려', 'tapChangeReview', { id: p.id, approve: false })}
+                    </p>
+                  )}
                 </div>
               ))}
               {!products.length && <p className="noData">등록된 상품이 없습니다.</p>}
               {(admin || brand) &&
                 !over(t) &&
-                (myProducts.length
+                (addable.length
                   ? action('상품 등록', 'tapProduct', { campaign: t.id }, [
-                      ['product', '승인된 상품', myProducts],
+                      ['product', '승인된 상품', addable],
                       ['rate', '총수수료율 (1~80%)', 'number'],
                       ['samples', '제공 샘플 수량', 'number', 0],
                       ...(admin ? ([['external', 'TikTok 캠페인 상품 ID (선택, Partner Center)', 'text', '']] as Field[]) : []),
                     ])
-                  : brand && <p className="hint">승인되고 옵션이 등록된 상품이 있어야 등록할 수 있습니다.</p>)}
+                  : brand && <p className="hint">{myProducts.length ? '등록할 수 있는 상품을 모두 등록했습니다. 수수료와 샘플 수량은 상품 옆의 조건 변경에서 바꿀 수 있어요.' : '승인되고 옵션이 등록된 상품이 있어야 등록할 수 있습니다.'}</p>)}
               {!brand && (
                 <>
                   <h4>참여 크리에이터</h4>

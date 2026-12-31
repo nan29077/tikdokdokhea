@@ -274,7 +274,7 @@ export function Billing({ u, data, action, List, notify, refresh }: Kit) {
         {brand
           ? '고정비가 있는 제휴(고정비+커미션형, 고정비형)는 방송이 편성되면 청구서가 생깁니다. 고정비는 부가세 별도이며 고정비에 부가세 10%를 더해 결제합니다. 계좌 이체 후 입금자명을 남기거나 카드로 결제하세요.'
           : admin
-            ? '방송 편성 시 자동으로 생긴 고정비 청구입니다. 계좌 이체는 입금 확인, 카드는 결제 즉시 완료됩니다. 중개 수수료와 소속사 관리 수수료를 뺀 금액을 크리에이터에게 지급하고 기록하세요. 비율은 수수료 관리에서 정하고, 청구가 생길 때의 비율로 고정됩니다.'
+            ? '방송 편성 시 자동으로 생긴 고정비 청구입니다. 계좌 이체는 입금 확인, 카드는 결제 즉시 완료됩니다. 중개 수수료와 소속사 관리 수수료를 뺀 금액은 방송이 끝난 달의 세금·정산 명세서에서 크리에이터에게 지급합니다(두 번 지급하지 않도록 지급 기록은 명세서에만 남깁니다). 비율은 수수료 관리에서 정하고, 청구가 생길 때의 비율로 고정됩니다.'
             : '고정비 방송의 결제 상태와 받을 금액입니다. TikTok똑해 중개 수수료와 소속사 관리 수수료를 뺀 금액이 크리에이터에게 지급됩니다.'}{' '}
         {!admin && <>현재 중개 수수료 {info?.platformShare}%.</>} {info?.pg ? `카드 결제: ${info.pg}.` : ''}
       </p>
@@ -323,7 +323,7 @@ export function Billing({ u, data, action, List, notify, refresh }: Kit) {
               {g.refund > 0 && ` · 환불 ${money(g.refund)} (${g.refund_reason})`}
               {!brand && ` · 중개 수수료 ${g.platformRate}%`}
               {!brand && g.mgmt_rate != null && ` · ${g.agencyName || '소속사'} 관리 수수료 ${g.mgmt_rate}% (${money(g.agencyShare)})`}
-              {!brand && ` · 크리에이터 몫 ${money(g.creatorShare)}${g.creator_paid ? ' 지급 완료' : ''}`}
+              {!brand && ` · 크리에이터 몫 ${money(g.creatorShare)}${g.payout ? ` · ${g.payout.month} 정산 명세서 ${g.payout.status}` : g.creator_paid ? ' · 지급 완료 기록' : ''}`}
             </p>
             <div className="rowActions">
               {brand && g.status === '결제 대기' && (
@@ -362,7 +362,10 @@ export function Billing({ u, data, action, List, notify, refresh }: Kit) {
                   : action('취소·환불 신청', 'chargeCancel', { id: g.id }, [['reason', '사유', reasons.map((r): [string, string] => [r, g.refundPreview ? `${r} · 환불 ${money(g.refundPreview[r])}` : r]), '브랜드 취소']]))}
               {g.method === '카드' && g.refundPreview && !Object.values(g.refundPreview).some((n) => Number(n) > 0) && <span className="hint">환불 규칙상 지금 취소하면 환불되는 금액이 없어 카드 취소를 할 수 없습니다.</span>}
               {admin && g.status === '환불 대기' && action('환불 완료 기록', 'chargeRefunded', { id: g.id })}
-              {admin && ['결제 완료', '부분 환불'].includes(g.status) && action(g.creator_paid ? '지급 기록 취소' : '크리에이터 지급 완료', 'creatorPaid', { id: g.id })}
+              {admin && ['결제 완료', '부분 환불'].includes(g.status) && !g.creator_paid && <a className="btn" href="#tax">정산 명세서에서 지급</a>}
+              {admin && !!g.creator_paid && !g.payout && <span className="hint">예전에 이 화면에서 지급 완료로 기록한 청구라 정산 명세서의 지급액에서 빠집니다. 실제로 지급하지 않았다면 기록을 취소해 주세요.</span>}
+              {admin && !!g.creator_paid && g.payout && g.payout.status !== '지급 완료' && <span className="hint">예전 지급 기록이 있는데 {g.payout.month} 정산 명세서에도 지급 예정으로 들어 있습니다. 이미 보낸 금액인지 확인한 뒤 명세서를 처리해 주세요.</span>}
+              {admin && !!g.creator_paid && action('예전 지급 기록 취소', 'creatorPaid', { id: g.id })}
             </div>
           </>
         )}

@@ -136,7 +136,7 @@ function StatementBody({ s, admin, action, setup }: { s: Row; admin: boolean; ac
         <span>
           <strong>{s.direction === '청구' ? (s.net < 0 ? '감액 합계(부가세 포함) ' : '합계(부가세 포함) ') + won(s.net) : '실지급액 ' + won(s.net)}</strong>
         </span>
-        {s.reference > 0 && <span>TikTok 직접 지급(참고) {won(s.reference)}</span>}
+        {s.reference > 0 && <span>지급 대상이 아닌 참고 금액 {won(s.reference)}</span>}
         {(s.lines || []).some((l: Row) => l.offset) && <span>환수 상계 {won((s.lines || []).filter((l: Row) => l.offset).reduce((a: number, l: Row) => a + l.amount, 0))}</span>}
         {s.pendingOffset > 0 && <span>지급할 때 기한 지난 환수 {won(Math.min(s.pendingOffset, s.net))} 상계 예정</span>}
       </div>

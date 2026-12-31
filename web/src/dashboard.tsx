@@ -578,7 +578,7 @@ function Profile({ u, run, demo, d, notify }: { u: Row; run: (a: string, b: Row)
         소개
         <textarea value={bio} onChange={(e) => edit(e.target.value)} />
       </label>
-      {['brand','creator'].includes(u.role) && <p>수정 후 쇼룸에 다시 공개하려면 관리자 확인이 필요합니다.</p>}
+      {['brand','creator'].includes(u.role) && <p>이름·소개·사진을 바꿔 저장하면 쇼룸에서 잠시 내려가고, 관리자가 확인한 뒤 다시 공개합니다.</p>}
       {!name.trim() && <p role="alert">표시 이름을 입력해 주세요.</p>}
       <button className="solid" disabled={uploading || !name.trim()} onClick={() => run('profile', { name, custom, bio })}>
         프로필 저장
@@ -752,7 +752,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
     ['sample_rule', '샘플 조건', ['무료 샘플', '첫 판매 시 환급', '샘플 없음']],
   ]
   const liveFields: Field[] = [
-    ['campaign', '제휴 상품 · 크리에이터', options(campaigns.filter((x) => x.accepted))],
+    ['campaign', '제휴 상품 · 크리에이터', options(campaigns.filter((x) => x.accepted && x.stage !== '종료'))],
     ['title', '방송명'],
     ['at', '방송 시간 (한국)', 'datetime-local'],
     ['status', '상태', admin?statuses:['방송 예정','하이라이트']],
@@ -1086,7 +1086,11 @@ export default function Dashboard({ d }: { d: PublicData }) {
             </>
           )}
           {(admin || editable(x)) &&
-            action('방송 수정', 'live', { ...x, at: x.at.replace(' ', 'T').slice(0, 16) }, liveFields)}
+            action('방송 수정', 'live', { ...x, at: x.at.replace(' ', 'T').slice(0, 16) }, [
+              // 지난 기록을 고칠 때는 끝난 제휴라도 지금 연결된 제휴를 그대로 고를 수 있어야 합니다.
+              ['campaign', '제휴 상품 · 크리에이터', options(campaigns.filter((c) => c.accepted && (c.stage !== '종료' || c.id === x.campaign)))],
+              ...liveFields.slice(1),
+            ])}
           {(admin || editable(x)) &&
             x.status !== '방송 중' &&
             action('방송 삭제', 'removeLive', { id: x.id })}
@@ -1473,7 +1477,7 @@ export default function Dashboard({ d }: { d: PublicData }) {
                   'pick',
                   '제휴 · 옵션 (재고)',
                   campaigns
-                    .filter((c) => c.accepted && c.confirmed)
+                    .filter((c) => c.accepted && c.confirmed && c.stage !== '종료')
                     .flatMap((c) =>
                       skus
                         .filter((s) => s.product === c.product)

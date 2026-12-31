@@ -18,7 +18,7 @@ import { api, Logo, Modal, labels, logout } from './shared'
 import { Chips, Picker, noticeBox } from './ui'
 import { EmailSignup, Forgot, Reset, Terms, Welcome, readAgree } from './account'
 import { apply, roles, docs, themes, type PublicData, type Row } from './catalog'
-import { navigation, pages, pageHref, studioStyle } from './studio'
+import { isPage, navigation, pages, pageHref, studioStyle } from './studio'
 import type { Selection } from './Player'
 import { Help } from './Support'
 import { Slides, Tower, Floor, Live, Recruit } from './public'
@@ -68,7 +68,7 @@ function AuthLayout({ children }: { children: React.ReactNode }) {
       <div className="loginArt">
         <Logo inverse />
         <div>
-          <small>SELLERBRICKS</small>
+          <small>TIKTOK LIVE COMMERCE</small>
           <h1>
             함께 만드는
             <br />
@@ -587,6 +587,14 @@ function App({ data: original }: { data: PublicData }) {
     </a>
   ))
   const u = d.user
+  if (!isPage(path))
+    return (
+      <AuthLayout>
+        <h2>페이지를 찾을 수 없습니다</h2>
+        <p>주소가 바뀌었거나 잘못 입력되었습니다. 주소를 다시 확인해 주세요.</p>
+        <a className="btn primary" href="/dashboard">{u ? '대시보드로 가기' : '로그인하기'}</a>
+      </AuthLayout>
+    )
   if (path === '/signup') return <Signup data={d} />
   if (path === '/reset')
     return (

@@ -131,6 +131,12 @@ if (demo && !one("SELECT name FROM sqlite_master WHERE name='demo_directory_v1'"
     }
   })
 }
+// 주문·방송이 많아져도 대시보드와 정산 계산이 느려지지 않게 자주 찾는 칸에 색인을 둡니다.
+db.exec(`CREATE INDEX IF NOT EXISTS items_campaign ON items(campaign);
+CREATE INDEX IF NOT EXISTS items_oid ON items(oid);
+CREATE INDEX IF NOT EXISTS terms_sku ON terms(sku);
+CREATE INDEX IF NOT EXISTS lives_campaign ON lives(campaign);
+CREATE INDEX IF NOT EXISTS settlement_item ON settlement_log(item);`)
 // 예전 운영사 이름 '셀러브릭스'(또는 잠시 쓴 '똑해')로 저장된 관리자·상점 이름과 게시 설정(약관 문구)을 'TikTok똑해'로 바꿉니다.
 transaction(() => {
   run("UPDATE users SET name='TikTok똑해' WHERE role='admin' AND name IN ('셀러브릭스','똑해')")

@@ -92,7 +92,7 @@ export function adminTasks(data: Row, showroom: number): WorkItem[] {
     { key: 'links', label: 'CAP 소속 계약 승인', count: links.filter((x) => x.status === '승인 대기').length },
     { key: 'links', label: '소속 해제 신청', count: (data.leaves || []).filter((x: Row) => x.status === '해제 신청').length },
     { key: 'products', label: '상품 검토', count: products.filter((x) => x.status === '검토' || x.edited).length },
-    { key: 'tap', label: 'TAP 상품 심사', count: tapProducts.filter((x) => x.status === '심사').length },
+    { key: 'tap', label: 'TAP 상품 심사', count: tapProducts.filter((x) => x.status === '심사' || x.next_rate != null).length },
     { key: 'tapOffers', label: 'TAP 제휴 · Shop 확인·검수', count: checks(true) },
     { key: 'offers', label: '지정 제휴 · Shop 확인·검수', count: checks(false) },
     {

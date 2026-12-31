@@ -10,6 +10,11 @@ export const pages = [
   ['live', '라이브·숏폼', 8],
   ['about', '서비스 소개', 1],
 ] as const
+/** 화면이 있는 주소인지(끝의 / 제외). 그 밖의 주소는 '페이지를 찾을 수 없습니다'를 보여 줍니다. */
+export const isPage = (path: string) =>
+  ['/', '/index.html', '/v1', '/v2', '/signup', '/login', '/reset', '/welcome', '/dashboard', '/preview'].includes(path) ||
+  /^\/floor\/[0-7]$/.test(path) ||
+  pages.some(([slug]) => path === '/v1/' + slug)
 export const navigation = [7, 1, 2, 0, 3, 4, 5, 6]
 export const designs = [
   [

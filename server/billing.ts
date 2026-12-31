@@ -54,6 +54,9 @@ transaction(() => {
   // 카드사 처리 잠금: 잠근 시각과 처리 중인 작업(승인/취소 사유·환불액). 서버가 멈춰도 카드사 조회로 되살립니다.
   column('charges', 'locked_at', 'TEXT')
   column('charges', 'pending', "TEXT DEFAULT ''")
+  // 월 정산 명세서를 쓰기 전에 고정비 화면에서 '크리에이터 지급 완료'로 기록한 청구(1이면 명세서 지급액에서 뺌). server/tax.ts에서 옮깁니다.
+  column('charges', 'paid_outside', 'INTEGER DEFAULT 0')
+  db.exec('CREATE INDEX IF NOT EXISTS charges_live ON charges(live); CREATE INDEX IF NOT EXISTS charges_campaign ON charges(campaign);')
   db.exec('CREATE TABLE IF NOT EXISTS schema_migrations(name TEXT PRIMARY KEY,applied TEXT DEFAULT CURRENT_TIMESTAMP)')
   if (!one("SELECT 1 FROM schema_migrations WHERE name='charge_cancel_v1'")) {
     // 예전 취소 기록에 취소 시각을 채우고, 청구가 취소된 채 남아 있는 방송 예정 일정은 다시 승인을 받게 합니다.
@@ -190,11 +193,12 @@ export function dropEndedLives(by: number | null = null) {
  *  - 고정비가 생기면: 승인·청구 없이 승인된 것으로 남은 방송(관리자 편성)을 비공개·브랜드 승인 대기로 돌립니다.
  *  - 커미션형이 되면: 결제 전 청구를 취소합니다. 결제했거나 입금 확인 중인 청구는 관리자가 환불 여부를 정하도록 그대로 둡니다.
  */
-export function repriceLives(campaign: number, by?: number) {
+export function repriceLives(campaign: number, by?: number, wasFixed = true) {
   const c = one('SELECT c.*,p.brand,p.name,u.name person FROM campaigns c JOIN products p ON p.id=c.product JOIN users u ON u.id=c.creator WHERE c.id=?', campaign)
   if (!c || c.closed) return
   if (fixedLive(c)) {
-    for (const l of rows(`SELECT id,at FROM lives WHERE campaign=? AND status='방송 예정' AND brand_ok=1 AND NOT EXISTS(SELECT 1 FROM charges WHERE live=lives.id AND ${ACTIVE})`, c.id)) {
+    for (const l of rows(`SELECT id,at FROM lives WHERE campaign=? AND status='방송 예정' AND (brand_ok=1 OR (brand_ok=0 AND (visible=1 OR ?))) AND NOT EXISTS(SELECT 1 FROM charges WHERE live=lives.id AND ${ACTIVE})`, c.id, wasFixed ? 0 : 1)) {
+      // 커미션형일 때 크리에이터가 올린 방송(승인 0)도 이미 공개됐을 수 있어 함께 내리고 브랜드에게 승인을 요청합니다.
       run('UPDATE lives SET brand_ok=0,visible=0 WHERE id=?', l.id)
       notify(c.brand, 'live_approval', { 셀러: c.tap ? 'TAP 참여 셀러' : c.person, 상품: c.name, 일정: String(l.at).replace('T', ' ').slice(0, 16) })
     }
@@ -280,6 +284,8 @@ export function billingData(u: Row) {
       row.refundPreview = Object.fromEntries(
         (admin ? cancelReasons : (['브랜드 취소'] as const)).map((r) => [r, Math.round((chargeTotal(g) * refundRate(r, g.liveAt)) / 100)]),
       )
+    // 카드사 처리 작업 내용(결제 키·사유가 들어갈 수 있음)은 관리자에게만 보냅니다.
+    if (!admin) for (const key of ['pending', 'locked_at']) delete row[key]
     // 크리에이터·에이전시에게는 결제 키와 입금자 정보를 보내지 않습니다.
     if (!admin && !brand) {
       delete row.payment_key
@@ -575,8 +581,9 @@ export function billingChange(u: Row, action: string, b: Row): Row | undefined {
     case 'creatorPaid': {
       check(admin)
       const g = charge()
-      valid(['결제 완료', '부분 환불'].includes(g.status), '결제가 끝난 청구만 지급 처리할 수 있습니다.')
-      run('UPDATE charges SET creator_paid=CASE WHEN creator_paid IS NULL THEN CURRENT_TIMESTAMP ELSE NULL END WHERE id=?', g.id)
+      // 지급 기록은 월 정산 명세서 한 곳에만 남깁니다(두 화면에 따로 기록하면 같은 금액을 두 번 지급할 수 있음). 여기서는 예전 기록만 취소합니다.
+      valid(g.creator_paid, '크리에이터 지급은 세금·정산 명세서에서 명세서를 확정한 뒤 지급 완료로 기록해 주세요. 이중 지급을 막기 위해 한 곳에서만 처리합니다.')
+      run('UPDATE charges SET creator_paid=NULL,paid_outside=0 WHERE id=?', g.id)
       return { ok: true }
     }
   }

@@ -4,6 +4,7 @@ import { check, change } from './commerce.ts'
 import { db, one, rows, run } from './db.ts'
 import { creatorFields, recommend } from './growth.ts'
 import { notify, todo } from './notify.ts'
+import { campaignStatus } from './partner.ts'
 
 // 제휴 요청은 관리자 검토와 셀러의 실제 제안 수락을 분리한다.
 db.exec(`CREATE TABLE IF NOT EXISTS match_requests(
@@ -51,9 +52,12 @@ function pair(u: Row, product: number, creator?: number) {
   if (creator != null) {
     const c = one("SELECT * FROM users WHERE id=? AND role='creator'", creator)
     check(c && (u.role === 'brand' ? c.visible : u.role === 'agency' ? c.agency === u.id : c.id === u.id))
+    const linked = one('SELECT * FROM campaigns WHERE product=? AND creator=?', product, creator)
     check(
-      !one('SELECT 1 FROM campaigns WHERE product=? AND creator=?', product, creator),
-      '이미 연결된 제휴입니다.',
+      !linked,
+      linked && campaignStatus(linked) === '종료'
+        ? '이 상품과 크리에이터의 끝난 제휴가 있습니다. 다시 시작하려면 문의하기로 관리자에게 제휴 재개를 요청해 주세요.'
+        : '이미 연결된 제휴입니다.',
       400,
     )
   }

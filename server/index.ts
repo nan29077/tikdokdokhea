@@ -1,8 +1,9 @@
 import { support } from './support.ts'
 import { createServer } from 'node:http'
+import { gzip } from 'node:zlib'
 import { readFile, writeFile } from 'node:fs/promises'
 import { shareHtml, tunnelOrigin } from './share.ts'
-import { pages } from '../web/src/studio.ts'
+import { isPage, pages } from '../web/src/studio.ts'
 import express, { type ErrorRequestHandler } from 'express'
 import helmet from 'helmet'
 import { rateLimit } from 'express-rate-limit'
@@ -104,7 +105,14 @@ app.get('/api/dashboard', (req, res) => {
         live.suggestedLink = 'https://www.tiktok.com/@' + profile.handle + '/live'
     }
   }
-  res.json({ ...data, viewer: { id: u.id, role: u.role }, ...(u.role === 'admin' ? { mediaOrigins } : {}) })
+  const body = JSON.stringify({ ...data, viewer: { id: u.id, role: u.role }, ...(u.role === 'admin' ? { mediaOrigins } : {}) })
+  res.type('json').vary('Accept-Encoding')
+  // 주문이 많아지면 응답이 수 MB가 되므로 압축해 보냅니다.
+  if (body.length < 20000 || !req.acceptsEncodings('gzip')) return res.send(body)
+  gzip(body, { level: 5 }, (err, zipped) => {
+    if (err) res.send(body)
+    else res.set('Content-Encoding', 'gzip').send(zipped)
+  })
 })
 app.post('/api/apply', rateLimit({ windowMs: 60000, limit: dev ? 80 : 6 }), (req, res) => {
   const text = z.string().trim().min(1).max(200)
@@ -334,9 +342,31 @@ app.get([...publicPages, '/index.html', '/dashboard'], async (req, res) => {
     .type('html')
     .send(shareHtml(html, site, path, query, config()))
 })
+app.get('/robots.txt', (_req, res) =>
+  res.type('text/plain').send(
+    ['User-agent: *', ...['/api/', '/auth/', '/dashboard', '/preview', '/reset', '/welcome', '/pay/'].map((p) => 'Disallow: ' + p), 'Allow: /', '', 'Sitemap: ' + origin + '/sitemap.xml', ''].join('\n'),
+  ),
+)
+app.get('/sitemap.xml', (_req, res) =>
+  res.type('application/xml').send(
+    '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+      [...publicPages, '/signup'].map((p) => '  <url><loc>' + new URL(p, origin).href + '</loc></url>').join('\n') +
+      '\n</urlset>\n',
+  ),
+)
+// 없는 주소는 404로 답하고, 화면은 '페이지를 찾을 수 없습니다'를 보여 줍니다(파일·개발 모듈 주소는 아래 정적 처리로 넘김).
+app.get('/{*path}', async (req, res, next) => {
+  const path = req.path.replace(/\/+$/, '') || '/'
+  if (isPage(path) || /\.[a-z0-9]+$/i.test(path) || !req.accepts('html') || /^\/(@|src\/|node_modules\/|__)/.test(path)) return next()
+  const html = vite
+    ? await vite.transformIndexHtml(req.path, await readFile('web/index.html', 'utf8'))
+    : await readFile('dist/index.html', 'utf8')
+  res.status(404).set('Cache-Control', 'no-cache').type('html').send(html.replace('</head>', '<meta name="robots" content="noindex"></head>'))
+})
 if (vite) app.use(vite.middlewares)
 else {
   app.use(express.static('dist'))
+  app.get(/\.[a-z0-9]+$/i, (_, res) => res.status(404).type('text/plain').send('파일이 없습니다.'))
   app.get('/{*path}', (_, res) => res.sendFile(resolve('dist/index.html')))
 }
 app.use(handle)

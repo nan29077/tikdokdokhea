@@ -13,7 +13,7 @@ import { column, db, one, rows, run } from './db.ts'
 import { check } from './commerce.ts'
 import { fee as feeOf } from './fees.ts'
 import { refundSupply } from './billing.ts'
-import { notify, notifyAdmins } from './notify.ts'
+import { notify, notifyAdmins, todo } from './notify.ts'
 import type { Row } from '../web/src/catalog.ts'
 
 export const TAX = { income: 3, local: 10, industry: '940306', vat: 10 } as const
@@ -61,6 +61,20 @@ const KM = "substr(datetime(o.created,'+9 hours'),1,7)"
 const CM = "substr(datetime(g.cancelled_at,'+9 hours'),1,7)"
 /** 방송 전에 취소돼 남은 금액(취소 수수료)의 몫은 취소한 달에 넣습니다. 같은 방송을 다시 승인해 새 청구가 생겼으면, 이전 청구는 새 방송 결과와 관계없이 취소한 달에 둡니다. */
 const LM = `CASE WHEN g.live IS NULL THEN ${PM} WHEN g.cancelled_at IS NOT NULL AND EXISTS(SELECT 1 FROM charges n WHERE n.live=g.live AND n.id>g.id) THEN max(${CM},${PM}) WHEN l.status='노쇼' THEN NULL WHEN l.status='종료' THEN substr(replace(l.at,'T',' '),1,7) WHEN g.cancelled_at IS NOT NULL THEN (CASE WHEN ${CM}>${PM} THEN ${CM} ELSE ${PM} END) END`
+let paidMoved = false
+/**
+ * 예전에 고정비 화면에서 '크리에이터 지급 완료'로 기록한 청구를 한 번만 정리합니다: 그 달 명세서가 아직 확정되지 않았으면
+ * 이미 지급한 금액으로 보고 명세서 지급액에서 뺍니다. 확정된 명세서에 들어간 금액은 명세서 기록을 따릅니다.
+ */
+function movePaidMarks() {
+  if (paidMoved) return
+  if (!one("SELECT 1 FROM schema_migrations WHERE name='creator_paid_v1'")) {
+    run(`UPDATE charges SET paid_outside=1 WHERE creator_paid IS NOT NULL AND id NOT IN (
+      SELECT g.id FROM charges g JOIN campaigns c ON c.id=g.campaign LEFT JOIN lives l ON l.id=g.live JOIN statements s ON s.uid=c.creator AND s.month=${LM})`)
+    run("INSERT INTO schema_migrations(name) VALUES('creator_paid_v1')")
+  }
+  paidMoved = true
+}
 /** 한 달의 정산 명세서 초안(확정 전 계산값). uid를 주면 그 계정만 계산합니다. */
 // 관리 수수료를 받을 소속사(직속 관리자 몫은 지급 대상이 아님). 탈퇴한 소속사도 탈퇴 전 거래의 몫은 지급합니다.
 const PAYEE_AGENCY = "SELECT id FROM users WHERE id=? AND role IN ('agency','left')"
@@ -68,6 +82,7 @@ const PAYEE_AGENCY = "SELECT id FROM users WHERE id=? AND role IN ('agency','lef
 const agencyPayout = (d: Row, role?: string) =>
   d.direction !== '청구' && (role === 'agency' || (role === 'left' && d.lines.some((l: Row) => String(l.label).includes('관리 수수료'))))
 export function draftStatements(month: string, uid?: number, carry = true): Row[] {
+  movePaidMarks()
   const out: Record<number, Row> = {}
   const add = (who: number, direction: '지급' | '청구', line: Row) => {
     const s = (out[who] ||= { month, uid: who, direction, lines: [], gross: 0, reference: 0, billedVat: 0 })
@@ -92,7 +107,8 @@ export function draftStatements(month: string, uid?: number, carry = true): Row[
     // 브랜드 세금계산서는 결제한 달, 크리에이터·소속사 몫은 방송이 끝난 달(방송과 무관한 청구는 결제한 달)에 넣습니다.
     if (g.payMonth === month) add(g.brand, '청구', { label: '고정비 방송', detail: what, amount: net, vat })
     if (g.workMonth !== month) continue
-    add(g.creator, '지급', { label: '고정비 방송 정산', detail: what, amount: net - platform - agencyShare })
+    // 예전에 고정비 화면에서 이미 지급으로 기록한 금액은 다시 지급하지 않도록 참고 줄로만 둡니다.
+    add(g.creator, '지급', { label: g.paid_outside ? '고정비 방송 정산(이미 지급 · 참고)' : '고정비 방송 정산', detail: what, amount: net - platform - agencyShare, ...(g.paid_outside ? { reference: true } : {}) })
     const agency = g.mgmt_agency && one(PAYEE_AGENCY, g.mgmt_agency)
     if (agency && agencyShare) add(g.mgmt_agency, '지급', { label: '고정비 방송 관리 수수료', detail: what, amount: agencyShare })
   }
@@ -283,6 +299,35 @@ export function taxData(u: Row) {
     memo = null
   }
 }
+/** 지급·청구할 금액이 있는데 아직 명세서를 확정하지 않은 달(이번 달 이전). uid를 주면 그 계정만 봅니다. */
+function openMonths(uid?: number): string[] {
+  const from = 'FROM charges g JOIN campaigns c ON c.id=g.campaign LEFT JOIN lives l ON l.id=g.live WHERE ' + PAID
+  const item = `FROM items i JOIN orders o ON o.id=i.oid JOIN campaigns c ON c.id=i.campaign WHERE i.status NOT IN ('취소','반품') AND i.actual>0 AND i.payment='별도 계약'`
+  return rows(
+    `SELECT DISTINCT x.month FROM (
+       SELECT ${PM} month,g.brand uid ${from} UNION SELECT ${LM},c.creator ${from} UNION SELECT ${LM},g.mgmt_agency ${from} AND g.mgmt_rate>0
+       UNION SELECT ${KM},c.creator ${item} UNION SELECT ${KM},i.mgmt_agency ${item} AND i.mgmt_rate>0
+     ) x JOIN users u ON u.id=x.uid WHERE x.month<? AND u.role<>'admin' ${uid ? 'AND x.uid=?' : ''}
+     AND NOT EXISTS(SELECT 1 FROM statements s WHERE s.uid=x.uid AND s.month=x.month) ORDER BY x.month DESC`,
+    kstMonth(),
+    ...(uid ? [uid] : []),
+  ).map((r) => r.month as string)
+}
+/** 고정비 청구 화면에 크리에이터 몫이 어느 달 명세서로 지급됐는지 붙입니다(브랜드에게는 보내지 않음). */
+export function withPayouts<T extends { charges: Row[] }>(u: Row, data: T): T {
+  if (u.role === 'brand' || !data.charges.length) return data
+  const by = new Map(
+    rows(
+      `SELECT g.id,s.month,s.status FROM charges g JOIN campaigns c ON c.id=g.campaign LEFT JOIN lives l ON l.id=g.live
+       JOIN statements s ON s.uid=c.creator AND s.month=${LM} WHERE ${PAID}`,
+    ).map((r) => [r.id, r]),
+  )
+  for (const g of data.charges) {
+    const s = by.get(g.id)
+    if (s) g.payout = { month: s.month, status: s.status }
+  }
+  return data
+}
 function taxView(u: Row) {
   const admin = u.role === 'admin'
   const mine = one('SELECT * FROM tax_profiles WHERE uid=?', u.id) || null
@@ -295,11 +340,13 @@ function taxView(u: Row) {
     .map((s) => (s.direction === '지급' && s.status === '확정' ? { ...s, pendingOffset: overdueRepays(s.uid).reduce((a, r) => a + Number(r.net), 0),
       payeeReady: !!one("SELECT 1 FROM tax_profiles WHERE uid=? AND verified=1 AND account<>'' AND bank<>''", s.uid) } : s))
   const months = [...new Set([kstMonth(), kstMonth(-1), kstMonth(-2), ...confirmed.map((s) => s.month as string)])].sort().reverse()
+  // 뒤늦게 종료 처리한 방송이나 늦게 확정한 수수료처럼, 오래된 달에 아직 명세서로 확정하지 않은 금액이 있으면 그 달도 보여 줍니다.
+  const shown = new Set(months.slice(0, admin ? 6 : 3))
+  const late = openMonths(admin ? undefined : u.id).filter((m) => !shown.has(m))
   // 확정 전 금액도 미리 보여 줍니다.
-  const drafts = months
-    .slice(0, admin ? 6 : 3)
+  const drafts = [...shown, ...late]
     .flatMap((m) => draftStatements(m, admin ? undefined : u.id))
-    .filter((d) => d.gross || d.reference)
+    .filter((d) => d.gross || (d.reference && shown.has(d.month)))
     .filter((d) => !confirmed.some((s) => s.month === d.month && s.uid === d.uid))
     .map((d): Row => {
       const who = one('SELECT name,role FROM users WHERE id=?', d.uid)
@@ -309,7 +356,7 @@ function taxView(u: Row) {
   return {
     taxProfile: mine,
     statements: [...drafts, ...confirmed],
-    taxMonths: months,
+    taxMonths: [...new Set([...months, ...drafts.map((d) => d.month as string)])].sort().reverse(),
     taxSetup: {
       rates: TAX,
       invoiceReady: invoiceReady(),
@@ -365,6 +412,7 @@ export function taxChange(u: Row, action: string, b: Row): Row | undefined {
          verified=excluded.verified,updated=CURRENT_TIMESTAMP`,
         target, f.kind, f.name, f.biz_no, f.rep, f.birth, f.address, f.biz_type, f.biz_item, f.email, f.vat, f.bank, f.account, f.holder, admin ? 1 : 0,
       )
+      if (!admin) todo('tax', '사업자·지급 정보 확인', `${u.name}님이 사업자·지급 정보를 제출했습니다. 확인해야 정산금을 지급할 수 있습니다.`)
       return { ok: true }
     }
     case 'taxVerify': {

@@ -211,7 +211,10 @@ function anomalies(u: Row) {
     if (ours !== p.amount)
       out.push({ key: `payoutgap:${p.id}:${p.amount}:${ours}`, kind: '지급 후 금액 변동', text: `${p.month} · ${p.agencyName} · ${p.name}: 지급 기록 ${p.amount.toLocaleString('ko-KR')}원, 현재 계산 ${ours.toLocaleString('ko-KR')}원 (차이 ${(ours - p.amount).toLocaleString('ko-KR')}원)`, href: '#fees' })
   }
-  const done = new Set(rows('SELECT key FROM anomaly_done').map((r) => r.key))
+  // 관리자가 처리한 알림은 모두에게서, 에이전시가 처리한 알림은 그 에이전시 화면에서만 사라집니다.
+  const done = new Set(
+    rows("SELECT d.key FROM anomaly_done d LEFT JOIN users b ON b.id=d.by WHERE coalesce(b.role,'admin')='admin' OR d.by=?", u.id).map((r) => String(r.key).replace(/^agency\d+\|/, '')),
+  )
   return out.filter((a) => !done.has(a.key))
 }
 
@@ -412,7 +415,7 @@ export function growthChange(u: Row, action: string, b: Row): Row | undefined {
       check(admin || agency)
       const key = z.string().min(3).max(200).parse(b.key)
       valid(anomalies(u).some((a) => a.key === key), '이미 처리했거나 볼 수 없는 알림입니다.')
-      run('INSERT OR IGNORE INTO anomaly_done(key,by) VALUES(?,?)', key, u.id)
+      run('INSERT OR REPLACE INTO anomaly_done(key,by) VALUES(?,?)', admin ? key : `agency${u.id}|${key}`, u.id)
       return { ok: true }
     }
     case 'challenge': {

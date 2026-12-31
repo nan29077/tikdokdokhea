@@ -11,7 +11,7 @@ import { feeChange, feeData } from './fees.ts'
 import { normalizeHandle } from './tiktok.ts'
 import { campaignNotice, notify, notifyAdmins, noticeChange, noticeData, todo } from './notify.ts'
 import { openChange, openData } from './open.ts'
-import { taxChange, taxData } from './tax.ts'
+import { taxChange, taxData, withPayouts } from './tax.ts'
 /** 승인된 크리에이터 신청서의 틱톡 아이디를 TikTok 연동 계정으로 등록합니다(이미 등록됐거나 다른 사람이 쓰는 아이디는 건드리지 않음). */
 function registerHandle(uid: number, raw: unknown) {
   const handle = normalizeHandle(String(raw || ''))
@@ -240,7 +240,7 @@ export function dashboard(u: Row) {
     ...capData(u),
     ...growthData(u),
     ...matchData(u),
-    ...billingData(u),
+    ...withPayouts(u, billingData(u)),
     ...feeData(u),
     ...openData(u),
     ...taxData(u),
@@ -342,14 +342,19 @@ export function change(u: Row, action: string, b: Row) {
     case 'profile': {
       // Only an explicit empty string restores the assigned character.
       const custom = image.parse(b.custom === undefined ? u.custom ?? '' : b.custom)
+      const [name, bio] = [str.max(40).parse(b.name), maybe.parse(b.bio)]
+      const before = one('SELECT name,bio,custom,visible FROM users WHERE id=?', u.id)!
+      // 바뀐 내용이 없으면 쇼룸 공개 상태를 건드리지 않습니다.
+      if (before.name === name && (before.bio || '') === bio && (before.custom || '') === custom) break
       valid(!custom || /^\/(uploads\/[a-f0-9]+|img\/a([1-9]|[1-4]\d|50))\.webp$/.test(custom))
       run(
         "UPDATE users SET name=?,bio=?,custom=?,visible=CASE WHEN role IN ('brand','creator') THEN 0 ELSE visible END WHERE id=?",
-        str.max(40).parse(b.name),
-        maybe.parse(b.bio),
+        name,
+        bio,
         custom,
         u.id,
       )
+      if (before.visible && ['brand', 'creator'].includes(u.role)) todo('people', '쇼룸 공개 검토', `${name}님이 프로필을 수정해 쇼룸에서 잠시 내려갔습니다. 확인한 뒤 다시 공개해 주세요.`)
       break
     }
     case 'request': {
@@ -607,7 +612,13 @@ export function change(u: Row, action: string, b: Row) {
         '승인 및 SKU 설정 후 제안해 주세요.',
         400,
       )
-      const exists = one('SELECT 1 FROM campaigns WHERE product=? AND creator=?', key(), id.parse(b.creator))
+      const exists = one('SELECT * FROM campaigns WHERE product=? AND creator=?', key(), id.parse(b.creator))
+      valid(
+        !exists || campaignStatus(exists) !== '종료',
+        exists?.tap
+          ? '이 크리에이터와는 끝난 TAP 제휴가 있습니다. TAP 캠페인에서 상품·참여 상태나 기간을 바꾸면 다시 연결됩니다.'
+          : `이 크리에이터와는 ${exists?.declined ? '거절된' : '끝난'} 제휴가 있습니다. 지정 제휴의 제휴 조건 변경에서 '제휴 종료'를 해제하고 기간을 고치면 다시 시작됩니다.`,
+      )
       valid(!exists, '이미 같은 상품으로 제휴 중인 크리에이터입니다.')
       const cid = run(
         'INSERT INTO campaigns(product,creator,pricing,fixed_fee) SELECT ?,?,pricing,fixed_fee FROM products WHERE id=?',
@@ -659,6 +670,7 @@ export function change(u: Row, action: string, b: Row) {
     case 'commercePost': {
       const c = broadcastCampaign(b.campaign)
       valid(c.accepted, '수락된 제휴 상품을 선택해 주세요.')
+      valid(campaignStatus(c) !== '종료', '끝난 제휴에는 숏폼을 새로 등록할 수 없습니다. 진행 중인 제휴를 선택해 주세요.')
       const raw = str.parse(b.post)
       const post =
         raw.match(
@@ -803,10 +815,16 @@ export function change(u: Row, action: string, b: Row) {
           // 관리자가 다른 제휴로 옮기면 새 제휴의 브랜드 승인을 다시 받습니다.
           run('UPDATE lives SET brand_ok=0 WHERE id=?', liveId)
           pending = !!fixed
-        } else if (admin && fixed && original.status === '노쇼' && ['방송 예정', '방송 중'].includes(l.status)) {
-          // 노쇼로 정리한 방송을 다시 편성하면 이전 승인을 쓰지 않고 브랜드 승인부터 받습니다.
+        } else if (
+          fixed &&
+          ((original.status === '하이라이트' && l.status !== '하이라이트') ||
+            (['방송 예정', '방송 중'].includes(l.status) &&
+              (original.status === '노쇼' ||
+                (original.status === '종료' && !one(`SELECT 1 FROM charges WHERE live=? AND ${ACTIVE}`, liveId)))))
+        ) {
+          // 노쇼로 정리한 방송, 승인이 필요 없던 하이라이트, 청구 없이 끝난 방송을 다시 편성하면 이전 승인을 쓰지 않고 브랜드 승인부터 받습니다.
           run('UPDATE lives SET brand_ok=0 WHERE id=?', liveId)
-          pending = true
+          pending = ['방송 예정', '방송 중'].includes(l.status)
         } else if (!admin && (original.campaign !== c.id || original.at !== l.at)) {
           // 청구된 방송의 일정은 크리에이터가 바꿀 수 없습니다(환불 규칙이 방송일 기준). 청구 전이면 다시 승인을 받습니다.
           valid(
@@ -881,6 +899,7 @@ export function change(u: Row, action: string, b: Row) {
       const c = campaign(),
         ext = str.parse(b.external)
       valid(c.accepted && c.confirmed, '제휴 수락 및 Shop 확인이 필요합니다.')
+      valid(campaignStatus(c) !== '종료', '끝난 제휴에는 새 주문을 등록할 수 없습니다. 제휴가 끝나기 전에 들어온 주문은 주문 자료 업로드(CSV)에 주문일을 넣어 올려 주세요.')
       const p = one('SELECT * FROM products WHERE id=?', c.product)!
       if (one('SELECT id FROM orders WHERE external=? AND shop=?', ext, p.shop))
         return { duplicate: true }
@@ -1022,6 +1041,11 @@ export function change(u: Row, action: string, b: Row) {
       check(admin || !live.visible, '관리자가 공개한 편성은 관리자에게 삭제를 요청해 주세요.')
       valid(admin || partnerEditable.includes(live.status), '이미 진행했거나 정리된 방송 기록은 관리자만 삭제할 수 있습니다.')
       valid(live.status !== '방송 중', '방송을 종료한 뒤 삭제해 주세요.')
+      // 취소 수수료가 남은 방송(부분 환불·환불 없음)은 그 금액이 정산 명세서에 쓰이므로 기록을 지우지 않습니다.
+      valid(
+        !one("SELECT 1 FROM charges WHERE live=? AND (status='부분 환불' OR (status='결제 완료' AND cancelled_at IS NOT NULL))", live.id),
+        '취소 수수료가 정산에 남아 있는 방송이라 기록을 삭제할 수 없습니다. 더 처리할 일은 없으며, 비공개로 두면 공개 화면에는 나오지 않습니다.',
+      )
       // 결제가 진행된 고정비 청구가 있으면 먼저 취소·환불합니다. 결제 전 청구는 방송과 함께 지우고, 취소·환불 이력은 남깁니다.
       valid(
         !one("SELECT 1 FROM charges WHERE live=? AND status NOT IN ('결제 대기','취소','환불 완료')", live.id),
