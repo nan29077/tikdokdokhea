@@ -1005,7 +1005,18 @@ export function change(u: Row, action: string, b: Row) {
           !one('SELECT 1 FROM items i JOIN skus s ON s.id=i.sku WHERE s.product=?', p.id),
         '제휴나 주문이 있는 상품은 삭제할 수 없습니다. 보류 또는 비공개로 바꿔 주세요.',
       )
-      valid(!one('SELECT 1 FROM tap_products WHERE product=?', p.id), 'TAP 캠페인에 등록된 상품입니다. 캠페인에서 먼저 빼 주세요.')
+      // 심사 중이거나 승인된 TAP 상품만 막습니다. 반려됐거나 끝난 캠페인의 기록은 상품과 함께 지웁니다.
+      valid(
+        !one(
+          `SELECT 1 FROM tap_products x JOIN tap_campaigns t ON t.id=x.campaign WHERE x.product=? AND x.status<>'반려'
+           AND t.status<>'종료' AND (coalesce(t.ends,'')='' OR t.ends>=date('now','+9 hours'))`,
+          p.id,
+        ),
+        admin
+          ? '진행 중인 TAP 캠페인에 등록된 상품입니다. 파트너 캠페인에서 심사 결과를 반려로 바꾼 뒤 삭제해 주세요.'
+          : '진행 중인 TAP 캠페인에 등록된 상품입니다. 문의하기로 관리자에게 캠페인 상품 반려를 요청한 뒤 삭제해 주세요.',
+      )
+      run('DELETE FROM tap_products WHERE product=?', p.id)
       run('DELETE FROM sample_rules WHERE product=?', p.id)
       run('DELETE FROM terms WHERE sku IN (SELECT id FROM skus WHERE product=?)', p.id)
       run('DELETE FROM skus WHERE product=?', p.id)

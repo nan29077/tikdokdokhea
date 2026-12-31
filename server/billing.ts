@@ -147,6 +147,12 @@ function closeLeftMembers() {
     `UPDATE requests SET contact='',detail='{}',note='',status=CASE WHEN status='승인' THEN status ELSE '보류' END
      WHERE kind<>'문의' AND uid IN (${left}) AND (contact<>'' OR detail<>'{}')`,
   )
+  // 탈퇴 회원이 낀 제휴 요청은 승인할 수 없으므로 검토를 끝냅니다(표는 matches.ts가 만듭니다).
+  if (one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='match_requests'"))
+    run(
+      `UPDATE match_requests SET status='검토 종료',reviewed=CURRENT_TIMESTAMP WHERE status='검토 대기'
+       AND (owner IN (${left}) OR creator IN (${left}) OR product IN (SELECT id FROM products WHERE brand IN (${left})))`,
+    )
 }
 /**
  * 제휴가 끝났거나(종료 처리, 종료일을 방송일보다 앞당김, TAP 참여 종료) 크리에이터가 탈퇴해 열 수 없게 된 예정 방송을 정리합니다.

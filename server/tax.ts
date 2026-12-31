@@ -493,11 +493,15 @@ export function taxChange(u: Row, action: string, b: Row): Row | undefined {
       check(s)
       valid(s.direction === '지급' && s.status === '확정', '확정된 지급 명세서만 지급 완료로 바꿀 수 있습니다.')
       // 관리자가 확인한 지급 계좌가 있어야 지급 완료로 바꿀 수 있습니다.
-      const payee = one('SELECT verified,account,bank,holder FROM tax_profiles WHERE uid=?', s.uid)
+      const payee = one('SELECT * FROM tax_profiles WHERE uid=?', s.uid)
       valid(payee?.verified && payee.account && payee.bank, '받는 분의 지급 정보(은행·계좌)를 관리자가 확인한 뒤 지급 완료로 바꿀 수 있습니다. 사업자·지급 정보에서 확인해 주세요.')
       // 확정 뒤 받는 분이 계좌를 바꿨다면(관리자 확인 완료) 실제로 보낸 계좌를 명세서에 남깁니다. 세금 정보(상호·번호)는 확정 때 그대로입니다.
       const snapshot = JSON.parse(s.profile || 'null')
-      if (snapshot && (snapshot.bank !== payee.bank || snapshot.account !== payee.account || snapshot.holder !== payee.holder))
+      if (!snapshot) {
+        // 지급 정보 없이 개인 3.3%로 확정한 명세서입니다. 뒤늦게 등록한 정보가 사업자면 세액이 달라 다시 확정해야 하고, 개인이면 신고에 쓸 정보를 남깁니다.
+        valid(payee.kind === '개인', '개인 3.3% 기준으로 확정한 뒤 받는 분이 사업자로 등록했습니다. 확정을 되돌리고 다시 확정하면 사업자 기준(부가세·세금계산서)으로 계산됩니다.')
+        run('UPDATE statements SET profile=? WHERE id=?', JSON.stringify({ ...profileFields(payee), birth: payee.birth, bank: payee.bank, account: payee.account, holder: payee.holder }), s.id)
+      } else if (snapshot.bank !== payee.bank || snapshot.account !== payee.account || snapshot.holder !== payee.holder)
         run('UPDATE statements SET profile=? WHERE id=?', JSON.stringify({ ...snapshot, bank: payee.bank, account: payee.account, holder: payee.holder }), s.id)
       // 지급 직전에 확정 뒤 생긴 환불·반품을 먼저 뺍니다.
       const deducted = deductCarry(s.uid)
@@ -525,6 +529,7 @@ export function taxChange(u: Row, action: string, b: Row): Row | undefined {
       check(s)
       valid(s.direction === '입금' && ['입금 요청', '입금 확인 중'].includes(s.status), '입금 확인할 수 있는 요청이 아닙니다.')
       run("UPDATE statements SET status='입금 완료',paid=CURRENT_TIMESTAMP,memo=? WHERE id=?", text(200).parse(b.memo), s.id)
+      notify(s.uid, 'repay_done', { 월: s.month, 금액: Number(s.net).toLocaleString('ko-KR') + '원' })
       return { ok: true }
     }
     case 'statementInvoice': {

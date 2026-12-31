@@ -422,6 +422,8 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
       check(party(l))
       valid(['요청', '승인 대기'].includes(l.status), '연결 전 요청만 취소할 수 있습니다.')
       run("UPDATE agency_links SET status='취소',ended=?,end_reason='요청 취소' WHERE id=?", today(), l.id)
+      // 요청 알림을 받은 크리에이터에게(관리자가 대신 취소하면 소속사에도) 더 답할 필요가 없음을 알립니다.
+      tell([l.creator, l.agency], 'link_result', linkVars(l, '연결 전 요청 취소'))
       return { ok: true }
     }
     case 'linkEnd': {
@@ -604,6 +606,8 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
       if (action === 'feeResolve') {
         check(admin)
         run("UPDATE agency_payouts SET dispute='' WHERE id=?", p.id)
+        if (p.dispute && p.agency !== u.id)
+          notify(p.agency, 'fee_resolved', { 월: p.month, 셀러: name(p.creator)?.name, 금액: Number(p.amount).toLocaleString('ko-KR') + '원' })
       } else {
         check(admin || (agency && p.agency === u.id))
         if (action === 'feeReceived') run("UPDATE agency_payouts SET received=CURRENT_TIMESTAMP,dispute='' WHERE id=?", p.id)

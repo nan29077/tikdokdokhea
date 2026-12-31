@@ -507,7 +507,13 @@ function CapUpload({ data, refresh, notify }: Kit) {
             const f = e.target.files?.[0]
             e.target.value = ''
             show(undefined)
-            if (f) pick({ name: f.name, csv: await f.text() })
+            pick(undefined)
+            if (!f) return
+            try {
+              pick({ name: f.name, csv: await f.text() })
+            } catch {
+              notify('파일을 읽을 수 없습니다. CSV 파일을 다시 선택해 주세요.')
+            }
           }}
         />
       </label>

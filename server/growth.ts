@@ -11,6 +11,8 @@ import type { Row } from '../web/src/catalog.ts'
 export const categories = ['뷰티', '패션', '푸드', '리빙·인테리어', '육아·키즈', '테크·가전', '건강·운동', '여행', '반려동물', '게임·엔터'] as const
 export const metrics = ['판매 건수', '판매액', '라이브 횟수'] as const
 export const templateKinds = ['영입', '계약 요청', '제휴 제안'] as const
+// 끝나지 않은 제휴(campaigns) 조건. partner.ts의 campaignStatus가 '종료'가 아닌 것과 같습니다.
+const LIVE_DEAL = "(coalesce(closed,0)=0 AND (coalesce(ends,'')='' OR ends>=date('now','+9 hours')))"
 export const reviewStates = ['검토 대기', '승인', '수정 요청'] as const
 
 transaction(() => {
@@ -176,18 +178,18 @@ function anomalies(u: Row) {
   ))
     if (admin || x.agency === u.id) out.push({ key: 'dispute:' + x.id + ':' + x.dispute, kind: '정산 이의 제기', text: `${x.month} · ${x.agencyName} · ${x.name}: ${x.dispute}`, href: '#fees' })
   for (const x of rows(
-    `SELECT g.id,g.amount,b.name brandName,c.creator,l.at FROM charges g JOIN users b ON b.id=g.brand JOIN campaigns c ON c.id=g.campaign JOIN lives l ON l.id=g.live
+    `SELECT g.id,g.amount+coalesce(g.vat,0) amount,b.name brandName,c.creator,l.at FROM charges g JOIN users b ON b.id=g.brand JOIN campaigns c ON c.id=g.campaign JOIN lives l ON l.id=g.live
      WHERE g.status IN ('결제 대기','입금 확인 중') AND replace(l.at,'T',' ')<datetime('now','+9 hours')`,
   ))
-    if (admin) out.push({ key: 'unpaid:' + x.id, kind: '고정비 미결제', text: `${x.brandName}: 방송(${x.at.slice(0, 16).replace('T', ' ')})이 지났지만 고정비 ${x.amount.toLocaleString('ko-KR')}원이 결제되지 않았습니다.`, href: '#billing' })
+    if (admin) out.push({ key: 'unpaid:' + x.id, kind: '고정비 미결제', text: `${x.brandName}: 방송(${x.at.slice(0, 16).replace('T', ' ')})이 지났지만 고정비 ${x.amount.toLocaleString('ko-KR')}원(부가세 포함)이 결제되지 않았습니다.`, href: '#billing' })
   // TikTok CAP 정산액과 우리 계산 차이
   for (const x of rows(
     `SELECT s.month,s.agency,s.creator,sum(s.amount) tiktok,u.name FROM cap_settlements s JOIN users u ON u.id=s.creator GROUP BY s.month,s.agency,s.creator`,
   )) {
     if (!admin && x.agency !== u.id) continue
     const ours = one(
-      `SELECT coalesce(sum(round(coalesce(i.actual,round(t.price*coalesce(i.rate,t.rate)*i.qty/100))*i.mgmt_rate/100)),0) fee FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN agency_links l ON l.id=i.link
-       WHERE ${OK} AND NOT (i.actual IS NOT NULL AND coalesce(i.payment,'')='별도 계약') AND l.agency=? AND l.creator=? AND ${KM}=?`,
+      `SELECT coalesce(sum(round(coalesce(i.actual,round(t.price*coalesce(i.rate,t.rate)*i.qty/100))*i.mgmt_rate/100)),0) fee FROM items i JOIN orders o ON o.id=i.oid JOIN terms t ON t.id=i.terms JOIN campaigns c ON c.id=i.campaign
+       WHERE ${OK} AND NOT (i.actual IS NOT NULL AND coalesce(i.payment,'')='별도 계약') AND i.mgmt_rate IS NOT NULL AND i.mgmt_agency=? AND c.creator=? AND ${KM}=?`,
       x.agency,
       x.creator,
       x.month,
@@ -470,13 +472,21 @@ export function growthChange(u: Row, action: string, b: Row): Row | undefined {
       check(c && (admin || (brand && c.brand === u.id && !c.tap)))
       const f = z.object({ points: maybe, must: maybe, banned: maybe, hashtags: maybe, due: z.union([z.literal(''), date]).default('') }).parse(b)
       valid(f.points || f.must, '촬영 포인트나 필수 문구를 입력해 주세요.')
-      const targets = b.copy ? rows('SELECT id FROM campaigns WHERE product=?' + (brand ? ' AND tap IS NULL' : ''), c.product).map((r) => r.id) : [c.id]
-      for (const t of targets)
+      // 복사는 끝나지 않은 제휴에만 합니다.
+      const targets: number[] = b.copy
+        ? rows(`SELECT id FROM campaigns WHERE product=? AND (id=? OR ${LIVE_DEAL})` + (brand ? ' AND tap IS NULL' : ''), c.product, c.id).map((r) => r.id)
+        : [c.id]
+      for (const t of targets) {
+        const old = one('SELECT * FROM briefs WHERE campaign=?', t)
         run(
           `INSERT INTO briefs(campaign,points,must,banned,hashtags,due,by) VALUES(?,?,?,?,?,?,?)
            ON CONFLICT(campaign) DO UPDATE SET points=excluded.points,must=excluded.must,banned=excluded.banned,hashtags=excluded.hashtags,due=excluded.due,by=excluded.by,updated=CURRENT_TIMESTAMP`,
           t, f.points, f.must, f.banned, f.hashtags, f.due, u.id,
         )
+        // 내용이 달라졌을 때만 크리에이터(와 소속사)에게 알립니다.
+        if ((!old || (['points', 'must', 'banned', 'hashtags', 'due'] as const).some((k) => (old[k] || '') !== f[k])) && one(`SELECT 1 FROM campaigns WHERE id=? AND ${LIVE_DEAL}`, t))
+          campaignNotice(t, ['creator'], 'brief', { 결과: old ? '변경' : '도착', 마감일: f.due || '없음' })
+      }
       return { ok: true }
     }
     case 'contentReview': {
@@ -486,6 +496,8 @@ export function growthChange(u: Row, action: string, b: Row): Row | undefined {
       const status = z.enum(['승인', '수정 요청']).parse(b.status)
       const note = maybe.parse(b.note)
       valid(status === '승인' || note, '수정 요청 내용을 적어 주세요.')
+      // 끝난 제휴에서는 크리에이터가 다시 제출할 수 없으므로 수정 요청을 막습니다.
+      valid(status === '승인' || one(`SELECT 1 FROM campaigns WHERE id=? AND ${LIVE_DEAL}`, c.id), '끝난 제휴라 크리에이터가 다시 제출할 수 없습니다. 제휴 기간을 늘린 뒤 수정 요청해 주세요.')
       const checks = z.array(z.string().max(100)).max(20).default([]).parse(b.checks || [])
       run('UPDATE campaigns SET content_review=?,review_note=?,review_checks=? WHERE id=?', status, note, checks.join('|'), c.id)
       // 수정 요청이면 크리에이터가 다시 제출할 수 있도록 샘플 단계는 '수령'으로 돌립니다.

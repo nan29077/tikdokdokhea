@@ -662,7 +662,7 @@ export function BriefBlock({ u, data, action, x }: Kit & { x: Row }) {
           x.content &&
           x.content_review !== '승인' &&
           action('콘텐츠 승인', 'contentReview', { campaign: x.id, status: '승인', checks: items }, items.map((it, i): Field => [`c${i}`, '확인: ' + it, 'checkbox', true]))}
-        {editable && x.content && action('수정 요청', 'contentReview', { campaign: x.id, status: '수정 요청' }, [['note', '수정 요청 내용', 'textarea']])}
+        {editable && x.content && x.stage !== '종료' && action('수정 요청', 'contentReview', { campaign: x.id, status: '수정 요청' }, [['note', '수정 요청 내용', 'textarea']])}
       </div>
     </div>
   )

@@ -105,7 +105,11 @@ export function matchChange(u: Row, action: string, b: Row): Row | undefined {
   check(status !== '반려' || !!reply, '반려 사유를 입력해 주세요.', 400)
   if (status === '제안 완료') {
     const owner = one('SELECT id,role FROM users WHERE id=?', r.owner)
-    check(owner)
+    // 요청 뒤 상품이 내려갔거나 품절·비공개가 되었거나, 셀러의 소속·공개 상태가 바뀌면 이유를 알려 줍니다.
+    const c = one("SELECT * FROM users WHERE id=? AND role='creator'", r.creator)
+    check(owner && c && (owner.role !== 'brand' || c.visible) && (owner.role !== 'agency' || c.agency === owner.id), '셀러가 비공개이거나 소속이 바뀌어 이 요청을 승인할 수 없습니다. 반려하거나 지정 제휴에서 직접 제안해 주세요.', 400)
+    const p = one(`SELECT p.* FROM products p WHERE p.id=? AND ${eligible}`, r.product)
+    check(p && (owner.role === 'brand' ? p.brand === owner.id : p.visible), '상품이 판매 승인·공개 상태가 아니거나 재고가 없어 승인할 수 없습니다. 상품을 확인하거나 반려해 주세요.', 400)
     pair(owner, r.product, r.creator)
     change(u, 'offer', { id: r.product, creator: r.creator, format: '영상+LIVE', sample_rule: '무료 샘플' })
   }
