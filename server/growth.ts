@@ -498,7 +498,8 @@ export function growthChange(u: Row, action: string, b: Row): Row | undefined {
       valid(status === '승인' || note, '수정 요청 내용을 적어 주세요.')
       // 끝난 제휴에서는 크리에이터가 다시 제출할 수 없으므로 수정 요청을 막습니다.
       valid(status === '승인' || one(`SELECT 1 FROM campaigns WHERE id=? AND ${LIVE_DEAL}`, c.id), '끝난 제휴라 크리에이터가 다시 제출할 수 없습니다. 제휴 기간을 늘린 뒤 수정 요청해 주세요.')
-      const checks = z.array(z.string().max(100)).max(20).default([]).parse(b.checks || [])
+      // 확인 칸(c0, c1…)에서 체크를 푼 항목은 확인한 것으로 기록하지 않습니다.
+      const checks = z.array(z.string().max(1000)).max(2000).default([]).parse(b.checks || []).filter((_, i) => b['c' + i] !== false)
       run('UPDATE campaigns SET content_review=?,review_note=?,review_checks=? WHERE id=?', status, note, checks.join('|'), c.id)
       // 수정 요청이면 크리에이터가 다시 제출할 수 있도록 샘플 단계는 '수령'으로 돌립니다.
       if (status === '수정 요청') run("UPDATE campaigns SET sample='수령' WHERE id=?", c.id)

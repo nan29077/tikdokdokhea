@@ -60,7 +60,8 @@ function paidLive(u: Row = harin) {
   return { c, l, g: g.id as number, u }
 }
 const endLive = (l: number, day: string) => {
-  run("UPDATE lives SET at=?,status='방송 예정' WHERE id=?", day + 'T20:00', l)
+  // 매달 1일에 돌려도 이미 지난 시각이 되도록 0시로 둡니다.
+  run("UPDATE lives SET at=?,status='방송 예정' WHERE id=?", day + 'T00:00', l)
   act(admin, 'liveClose', { id: l, result: '종료' })
 }
 

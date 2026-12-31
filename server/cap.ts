@@ -360,6 +360,7 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
       })
       valid(f.starts >= today() || admin, '시작일은 오늘 이후로 정해 주세요.')
       valid(f.expires > f.starts, '만료일은 시작일보다 늦어야 합니다.')
+      valid(f.expires >= today(), '만료일이 이미 지났습니다. 오늘 이후로 정해 주세요.')
       const renewal = !!one(
         "SELECT 1 FROM agency_links WHERE agency=? AND creator=? AND responded IS NOT NULL AND status IN ('연결','만료','해지')",
         owner,
@@ -500,7 +501,7 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
       valid(f.expires > f.starts, '만료일은 시작일보다 늦어야 합니다.')
       if (f.status !== l.status && ['요청', '승인 대기', '연결'].includes(f.status))
         valid(!one(`SELECT 1 FROM agency_links WHERE creator=? AND id<>? AND status IN ${open}`, l.creator, l.id), '이 크리에이터에게 진행 중인 다른 계약이 있습니다.')
-      if (f.status === '연결' && l.status !== '연결') fits(l)
+      if (f.status === '연결' && l.status !== '연결') fits({ ...l, expires: f.expires })
       const ending = !['요청', '승인 대기', '연결'].includes(f.status)
       run(
         `UPDATE agency_links SET starts=?,expires=?,fee=?,live_fee=?,status=?,tiktok=?,memo=?,responded=coalesce(responded,CASE WHEN ?='연결' THEN ? END),
@@ -509,6 +510,15 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
       )
       if (f.status === '연결' && l.status !== '연결') connected(l)
       if (l.status === '연결' && ending) linkClosed(l)
+      // 수수료·기간·상태는 두 당사자의 정산에 바로 영향을 주므로 바뀐 내용을 알립니다(메모·TikTok 상태만 바꾸면 알리지 않음).
+      const live = f.live_fee ?? null
+      const changed = [
+        f.status !== l.status && `상태 ${l.status} → ${f.status}`,
+        f.fee !== l.fee && `관리 수수료 ${l.fee}% → ${f.fee}%`,
+        live !== l.live_fee && `LIVE 수수료 ${l.live_fee == null ? '없음' : l.live_fee + '%'} → ${live == null ? '없음' : live + '%'}`,
+        (f.starts !== l.starts || f.expires !== l.expires) && `기간 ${f.starts} ~ ${f.expires}`,
+      ].filter(Boolean)
+      if (changed.length) tell([l.creator, l.agency], 'link_result', linkVars(l, '최고 관리자 수정', changed.join(', ')))
       log('linkEdit', l.id)
       return { ok: true }
     }
@@ -562,12 +572,14 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
       valid(target, '크리에이터를 선택해 주세요.')
       check(admin || target.agency === u.id || one("SELECT 1 FROM agency_links WHERE agency=? AND creator=? AND status='연결'", u.id, target.id))
       const owner = linkFor(target.id)?.agency ?? target.agency ?? null
+      const old = b.id ? one('SELECT * FROM violations WHERE id=?', id.parse(b.id)) : undefined
       const tellViolation = (결과: string) =>
         notifyMany([target.id, owner].filter((x) => x !== u.id), 'violation', { 셀러: target.name, 종류: f.kind, 결과, 메모: f.retrain && 결과 === '등록' ? '재교육이 필요합니다. 샘플·교육·리허설 메뉴를 확인해 주세요.' : '' })
-      const values = [f.creator, owner, f.at, f.kind, f.detail, f.action, f.retrain ? 1 : 0, f.status]
+      const values = [f.creator, old && old.creator === target.id ? old.agency : owner, f.at, f.kind, f.detail, f.action, f.retrain ? 1 : 0, f.status]
       if (b.id) {
-        const v = one('SELECT * FROM violations WHERE id=?', id.parse(b.id))
+        const v = old
         check(v && (admin || v.by === u.id))
+        // 크리에이터가 그대로면 발생 당시 소속사를 유지합니다(나중에 소속이 바뀐 뒤 고쳐도 기록이 옮겨 가지 않음).
         run('UPDATE violations SET creator=?,agency=?,at=?,kind=?,detail=?,action=?,retrain=?,status=? WHERE id=?', ...values, v.id)
         if (v.status !== '완료' && f.status === '완료') tellViolation('처리 완료')
       } else {
@@ -575,7 +587,8 @@ export function capChange(u: Row, action: string, b: Row): Row | undefined {
         run('INSERT INTO violations(creator,agency,at,kind,detail,action,retrain,status,by) VALUES(?,?,?,?,?,?,?,?,?)', ...values, u.id)
       }
       // 재교육이 필요하면 진행 중인 제휴의 교육 상태를 '교육 전'으로 되돌려 샘플·교육 메뉴에서 다시 진행합니다.
-      if (f.retrain) run("UPDATE campaigns SET lesson='교육 전' WHERE creator=? AND accepted=1 AND lesson<>'교육 전'", target.id)
+      // 기록을 고치거나 완료로 바꿀 때마다 다시 되돌리지 않도록, 새로 체크했을 때만 적용합니다.
+      if (f.retrain && (!old?.retrain || old.creator !== target.id)) run("UPDATE campaigns SET lesson='교육 전' WHERE creator=? AND accepted=1 AND lesson<>'교육 전'", target.id)
       return { ok: true }
     }
     case 'removeViolation': {
@@ -691,6 +704,7 @@ export function releaseAgency(creator: number, reason: string) {
 /** 요청을 보낸 뒤 크리에이터의 소속이 바뀌었으면 계약을 연결하지 않습니다(MCN 계약은 무소속이거나 그 MCN 소속, 직속 계약은 무소속일 때만). */
 function fits(l: Row) {
   const now = one('SELECT agency FROM users WHERE id=?', l.creator)?.agency
+  valid(l.expires >= today(), `계약 만료일(${l.expires})이 이미 지났습니다. 이 요청을 거절·취소하고 새 기간으로 다시 요청해 주세요.`)
   valid(!now || now === l.agency, '크리에이터가 다른 MCN에 소속되어 있어 이 계약을 연결할 수 없습니다. 지금 소속을 해제하거나 이 요청을 거절·취소해 주세요.')
 }
 /** 연결이 확정되면 MCN 계약은 크리에이터를 그 MCN 소속으로 이어 줍니다(팀·제휴·정산 메뉴가 같은 기준을 씀). */

@@ -273,6 +273,8 @@ function offsetRepay(payout: Row) {
   if (total) run('UPDATE statements SET net=?,lines=? WHERE id=?', left, JSON.stringify(lines), payout.id)
   return total
 }
+const repayUpdate = (s: Row, 결과: string, 메모: string) =>
+  notify(s.uid, 'repay_update', { 월: s.month, 금액: Number(s.net).toLocaleString('ko-KR') + '원', 결과, 메모 })
 const dueText = (t: string) => new Date(new Date(t.replace(' ', 'T') + 'Z').getTime() + 9 * 3600000).toISOString().slice(0, 16).replace('T', ' ')
 /** 기한이 지난 입금 요청을 최고 관리자에게 한 번 알립니다. */
 export function overdueRepay() {
@@ -485,6 +487,8 @@ export function taxChange(u: Row, action: string, b: Row): Row | undefined {
       valid(!(JSON.parse(s.lines || '[]') as Row[]).some((l) => l.offset), '정산금에서 일부 상계한 환수 요청은 되돌릴 수 없습니다. 남은 금액은 입금 확인으로 정리해 주세요.')
       // 되돌리면 이 명세서로 넘긴 조정·차감도 함께 풀리고, 다음 확정 때 다시 계산됩니다.
       run('DELETE FROM statements WHERE id=?', s.id)
+      // 입금 요청을 받은 사람이 없어진 요청에 돈을 보내지 않도록 알립니다.
+      if (s.direction === '입금') repayUpdate(s, '취소', '정산을 다시 계산하느라 이 요청을 취소했습니다. 새 요청이 오기 전에는 입금하지 마세요.')
       return { ok: true }
     }
     case 'statementPaid': {
@@ -530,6 +534,16 @@ export function taxChange(u: Row, action: string, b: Row): Row | undefined {
       valid(s.direction === '입금' && ['입금 요청', '입금 확인 중'].includes(s.status), '입금 확인할 수 있는 요청이 아닙니다.')
       run("UPDATE statements SET status='입금 완료',paid=CURRENT_TIMESTAMP,memo=? WHERE id=?", text(200).parse(b.memo), s.id)
       notify(s.uid, 'repay_done', { 월: s.month, 금액: Number(s.net).toLocaleString('ko-KR') + '원' })
+      return { ok: true }
+    }
+    case 'statementDepositReject': {
+      // 입금했다고 알렸지만 실제 입금이 없으면 입금 요청으로 되돌립니다. 기한은 그대로라 지났으면 다음 정산금에서 상계됩니다.
+      check(admin)
+      const s = one('SELECT * FROM statements WHERE id=?', id.parse(b.id))
+      check(s)
+      valid(s.direction === '입금' && s.status === '입금 확인 중', '입금 확인 중인 요청이 아닙니다.')
+      run("UPDATE statements SET status='입금 요청',depositor='' WHERE id=?", s.id)
+      repayUpdate(s, '입금 미확인', '입금 내역을 찾지 못해 입금 요청으로 되돌렸습니다. 입금 여부와 입금자명을 확인해 주세요.')
       return { ok: true }
     }
     case 'statementInvoice': {

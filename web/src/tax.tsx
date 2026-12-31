@@ -101,6 +101,7 @@ function StatementBody({ s, admin, action, setup }: { s: Row; admin: boolean; ac
           {admin && s.draft && action('확정하고 입금 요청', 'statementConfirm', { month: s.month, uid: s.uid, force: true })}
           {s.status === '입금 요청' && action('입금했어요', 'statementDeposit', { id: s.id }, [['depositor', '입금자명']])}
           {admin && ['입금 요청', '입금 확인 중'].includes(s.status) && action('입금 확인', 'statementReceived', { id: s.id }, [['memo', '확인 메모 (선택)']])}
+          {admin && s.status === '입금 확인 중' && action('입금 미확인 (입금 요청으로)', 'statementDepositReject', { id: s.id })}
           {admin && business && action(s.invoice ? '세금계산서 기록 수정' : '수정세금계산서 수취 기록', 'statementInvoice', { id: s.id, invoice_no: s.invoice_no }, [['invoice_no', '승인번호']])}
           {admin && s.status === '입금 요청' && !s.invoice && action('확정 되돌리기', 'statementReopen', { id: s.id })}
         </div>

@@ -885,7 +885,8 @@ export function change(u: Row, action: string, b: Row) {
         valid(!(admin && b.visible) || now.brand_ok === 1, '브랜드가 일정을 승인한 뒤 공개할 수 있습니다. 승인 전에는 비공개로 저장해 주세요.')
         valid(l.status !== '방송 중' || now.brand_ok === 1, '브랜드가 승인하고 고정비가 청구된 방송만 방송 중으로 바꿀 수 있습니다.')
       }
-      if (pending) {
+      // 종료로 정리하거나 하이라이트로 남긴 기록은 승인할 수 없으므로 예정 방송만 요청합니다.
+      if (pending && l.status === '방송 예정') {
         const info = one('SELECT p.brand,p.name,u.name person,c.tap FROM campaigns c JOIN products p ON p.id=c.product JOIN users u ON u.id=c.creator WHERE c.id=?', c.id)
         notify(info?.brand, 'live_approval', { 셀러: info?.tap ? 'TAP 참여 셀러' : info?.person, 상품: info?.name, 일정: l.at.replace('T', ' ').slice(0, 16) })
       }
